@@ -30,7 +30,7 @@
 
 | 스크립트 | 내용 |
 |---|---|
-| `Common.loom`(바로 아래) | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
+| `Common.loom`(바로 아래) | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area`, 레벨을 레벨 표 행 번호로 바꾸는 `LevelRow`, 레벨업·보정치 변경에 처음 상태 `On` 을 다시 시작하는 스킬 바탕 `RestartingSkill`(`Aura`·`Orbit`·`Slash` 가 상속한다) |
 | `Run/Director.loom` | 웨이브 시간표와 런 규칙. 물결마다 트랙 하나로, 런 시각(`RunTicks`)에서 계산한 다음 스폰 칸을 기다렸다가 `SpawnRing`·`SpawnSquad`·`SpawnScriptedEnemy` 한다. 그래서 핫 리로드로 다시 띄워도 칸이 밀리거나 겹치지 않는다. 군체 물결은 단일 레코드 상수(`RingWave`)를 받는 함수 `Wave` 가 돌린다. 적이 많으면 상시 물결을 쉰다. 박쥐·좀비·해골 투척병·덩치는 군체 물결, 포위 박쥐는 무리다. 엘리트는 보스가 나올 때까지 주기적으로, 보스는 정한 시각에 한 번 나오고, 클리어 시각이 되면 `ClearRun` 한다 |
 | `Enemies/Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
 | `Enemies/Charger.loom` | 엘리트 돌격 기사(개체). 다가오다 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 쉰다(`Approach` → `Windup` → `Dash`) |
@@ -197,7 +197,7 @@
 ## 스킬 실행 모델
 
 - **스킬 하나 = 스크립트 하나.** 플레이어가 가진 스킬마다 그 이름의 스크립트 인스턴스가 하나 돈다. 레벨은 호스트가 갖고, 스크립트는 자기 레벨을 `Level` 로 읽는다
-- `GrantSkill(이름)` 이 없던 스킬이면 인스턴스를 띄우고(레벨 1), 있던 스킬이면 레벨을 올리고 `Upgraded(int level)` 을 보낸다. 보통 스킬은 `on Upgraded` 에서 `go` 로 상태를 다시 시작해 새 레벨 수치로 다시 띄운다
+- `GrantSkill(이름)` 이 없던 스킬이면 인스턴스를 띄우고(레벨 1), 있던 스킬이면 레벨을 올리고 `Upgraded(int level)` 을 보낸다. 보통 스킬은 `on Upgraded` 에서 `go` 로 상태를 다시 시작해 새 레벨 수치로 다시 띄운다(공격 스킬은 바탕 `RestartingSkill` 이 `StatsChanged` 와 함께 받는다)
 - 공격 스킬은 히트박스를 띄운다. 히트박스는 띄운 인스턴스의 것이고, 인스턴스가 없어지면(리셋·핫 리로드·진화로 바뀜) 함께 없어진다. 끊겨도 남지 않게 오래 사는 히트박스는 `defer` 로 지운다
 - `EvolveSkill` 은 스킬 칸 하나의 스크립트 이름만 바꾼다. 옛 인스턴스를 없애고 새 이름으로 띄우며 레벨은 그대로라, 진화 스크립트는 원래 스크립트의 레벨 표를 그대로 읽는다
 - 호스트가 스킬에 보내는 이벤트: `Upgraded(int level)`, 보정치가 바뀌면 `StatsChanged`, 그 스킬의 히트박스가 적을 쓰러뜨리면 `Killed(vec2 pos)`, 플레이어가 맞으면 `PlayerHurt(int damage)`. 받지 않는 스킬은 무시된다
@@ -236,12 +236,12 @@
 | 스킬 | 동작 | 검증하는 것 |
 |---|---|---|
 | `Bolt` (Magic Bolt) | 가장 가까운 적에게 탄을 쏜다. 레벨마다 발 수·관통·피해 | `wait until`(대상이 생길 때까지), `for` 연사와 `wait`, 레벨 표 `const record[]` |
-| `Orbit` (Orbit Blades) | 칼날 여러 개가 정해진 시간 동안 플레이어 둘레를 돌고 쉰다 | 블록 `defer`(칼날 지우기), `go` 같은 상태로 다시 시작(`Upgraded`·`StatsChanged`) |
+| `Orbit` (Orbit Blades) | 칼날 여러 개가 정해진 시간 동안 플레이어 둘레를 돌고 쉰다 | 블록 `defer`(칼날 지우기), 바탕 스크립트(`RestartingSkill`)의 `go On` 으로 같은 상태 다시 시작(`Upgraded`·`StatsChanged`, 조상의 `go` 가 자손의 상태를 가리킨다) |
 | `Aura` (Ward Aura) | 플레이어를 따라다니며 주변 적을 주기적으로 때린다 | 따라가기 히트박스, 재타격 간격, `defer` |
 | `Slash` (Slash) | 바라보는 쪽을 주기적으로 벤다. 레벨이 오르면 반대쪽도 반 주기 엇갈려 벤다 | 병렬 `track` 두 개가 `enter` 지역 변수(레벨 수치)를 함께 읽는다, 레코드 `bool` 필드 |
 | `Firebomb` (Firebomb) | 범위 안 무작위 적 쪽으로 피해 없는 병을 던지고, 병이 떨어진 자리에 불 장판을 남긴다. 레벨이 오르면 여러 병을 차례로 던진다 | 멈추는 호스트 함수(`WaitHitboxEnd` 가 떨어진 자리를 돌려준다)를 스크립트 함수 안에서 기다리는 사슬 |
 | `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` | 패시브. 피해·쿨타임·범위·이동 속도·자석 범위·최대 체력 보정치를 건다 | 상속(`script Might : Passive`, 필드 초기값 덮어쓰기), 인스턴스별 보정치 기여 |
-| `HolyBolt` (Bolt + Might) | 더 굵고 더 많이 관통하는 탄을 더 많이 쏘고, 탄이 쓰러뜨린 자리에서 터진다 | 상속(`script HolyBolt : Bolt`): 필드 초기값(크기·관통 배율)과 함수(`ShotCount`) 덮어쓰기, 상수 더하기, `on Killed(vec2 pos)` 더하기 |
+| `HolyBolt` (Bolt + Might) | 더 굵고 더 많이 관통하는 탄을 더 많이 쏘고, 탄이 쓰러뜨린 자리에서 터진다 | 상속(`script HolyBolt : Bolt`): 필드 초기값(탄 크기 배수, 레벨 표에 더하는 발 수·관통) 덮어쓰기, 상수 더하기, `on Killed(vec2 pos)` 더하기 |
 | `SoulAura` (Aura + Vigor) | 더 넓은 오라가 적을 쓰러뜨리면 체력을 채운다 | 상속(`script SoulAura : Aura`): 필드 초기값 덮어쓰기, `on Killed` 더하기 |
 | 레벨업 선택 | 후보 뽑기·적용 | 레코드 표 순회, 레코드 행을 돌려주는 함수(`EvolutionOf`), 스크립트 함수, 표준 난수, 문자열 잇기 |
 | 웨이브와 런 규칙 | 시간표대로 적을 띄우고, 클리어 시각에 런을 끝낸다 | `track` 병렬, 멈출 수 있는 맨 바깥 함수(`Wave`)와 단일 레코드 상수, 런 시각에서 계산한 절대 시각 `wait until RunTicks >= next`(핫 리로드 뒤에도 시간표가 맞는다) |

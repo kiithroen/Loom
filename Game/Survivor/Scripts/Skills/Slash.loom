@@ -8,7 +8,7 @@ record SlashLevel
     bool back;   // 반대쪽도 벤다
 }
 
-script Slash
+script Slash : RestartingSkill
 {
     const SlashLevel[] LEVELS = {
         { damage = 5, size = 14.0, period = 1.2s, back = false },
@@ -29,11 +29,11 @@ script Slash
         SetHitboxKnockback(cut, KNOCKBACK);
     }
 
-    initial state Swing
+    initial state On
     {
         enter
         {
-            SlashLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+            SlashLevel lv = LEVELS[LevelRow(LEVELS.Length)];
             int damage = lv.damage;
             float size = lv.size;
             bool back = lv.back;
@@ -59,16 +59,5 @@ script Slash
                 }
             }
         }
-    }
-
-    // 새 레벨·보정치로 두 트랙을 다시 띄운다
-    on Upgraded(int level)
-    {
-        go Swing;
-    }
-
-    on StatsChanged
-    {
-        go Swing;
     }
 }

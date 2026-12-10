@@ -36,6 +36,15 @@ script Lich
         SpawnShot(self.Pos, vec2(Cos(angle), Sin(angle)) * SHOT_SPEED, SHOT_RADIUS, SHOT_DAMAGE, SHOT_TICKS);
     }
 
+    // offset 라디안부터 사방으로 고르게 count 발을 쏜다
+    void ShootRing(int count, float offset)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Shoot(offset + TAU * i / count);
+        }
+    }
+
     initial state Hunt
     {
         update
@@ -54,15 +63,12 @@ script Lich
                 {
                     wait VOLLEY_GAP;
                     _hold = true;
+                    defer _hold = false;
                     SetMove(vec2(0.0, 0.0));
                     Telegraph(WARN);
                     defer Telegraph(0);
                     wait WARN;
-                    for (int i = 0; i < RING_SHOTS; i++)
-                    {
-                        Shoot(TAU * i / RING_SHOTS);
-                    }
-                    _hold = false;
+                    ShootRing(RING_SHOTS, 0.0);
                 }
             }
             go Rage;
@@ -92,10 +98,7 @@ script Lich
                 float angle = 0.0;
                 while (true)
                 {
-                    for (int i = 0; i < SPIRAL_ARMS; i++)
-                    {
-                        Shoot(angle + TAU * i / SPIRAL_ARMS);
-                    }
+                    ShootRing(SPIRAL_ARMS, angle);
                     angle += SPIRAL_TURN;
                     wait SPIRAL_GAP;
                 }

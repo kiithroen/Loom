@@ -43,7 +43,7 @@ script Firebomb
             {
                 wait until HasEnemyWithin(RANGE);
                 // 레벨은 던질 때마다 다시 읽는다
-                FirebombLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+                FirebombLevel lv = LEVELS[LevelRow(LEVELS.Length)];
                 for (int i = 0; i < lv.count; i++)
                 {
                     if (!HasEnemyWithin(RANGE))

@@ -7,7 +7,7 @@ record AuraLevel
     int rehit;  // 같은 적을 다시 때리기까지(틱)
 }
 
-script Aura
+script Aura : RestartingSkill
 {
     const AuraLevel[] LEVELS = {
         { damage = 2, radius = 22.0, rehit = 0.8s },
@@ -25,7 +25,7 @@ script Aura
     {
         enter
         {
-            AuraLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+            AuraLevel lv = LEVELS[LevelRow(LEVELS.Length)];
             int aura = SpawnHitbox(HitboxLook.Aura, PlayerPos, Area(lv.radius * _radiusScale), Damage(lv.damage), 0);
             defer RemoveHitbox(aura);
             SetHitboxFollow(aura, true);
@@ -37,16 +37,6 @@ script Aura
                 wait 10s;
             }
         }
-    }
-
-    on Upgraded(int level)
-    {
-        go On;
-    }
-
-    on StatsChanged
-    {
-        go On;
     }
 }
 

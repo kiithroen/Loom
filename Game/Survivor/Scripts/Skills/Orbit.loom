@@ -9,7 +9,7 @@ record OrbitLevel
     int rest;      // 쉬는 틱
 }
 
-script Orbit
+script Orbit : RestartingSkill
 {
     const OrbitLevel[] LEVELS = {
         { damage = 4, blades = 2, spin = 3.6, duration = 3s, rest = 3s },
@@ -23,11 +23,11 @@ script Orbit
     const int REHIT = 0.5s;
     const float KNOCKBACK = 90.0;  // 초당 픽셀
 
-    initial state Spin
+    initial state On
     {
         enter
         {
-            OrbitLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+            OrbitLevel lv = LEVELS[LevelRow(LEVELS.Length)];
             while (true)
             {
                 {
@@ -45,16 +45,5 @@ script Orbit
                 wait Cooldown(lv.rest);
             }
         }
-    }
-
-    // 새 레벨·보정치로 칼날을 다시 띄운다
-    on Upgraded(int level)
-    {
-        go Spin;
-    }
-
-    on StatsChanged
-    {
-        go Spin;
     }
 }
