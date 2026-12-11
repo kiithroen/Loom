@@ -359,6 +359,44 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         }
         return rng->NextDouble() < p;
     });
+
+    host.Bind("BitAnd(a, b)", [](int64_t a, int64_t b) -> int64_t {
+        return static_cast<int64_t>(static_cast<uint64_t>(a) & static_cast<uint64_t>(b));
+    });
+    host.Bind("BitOr(a, b)", [](int64_t a, int64_t b) -> int64_t {
+        return static_cast<int64_t>(static_cast<uint64_t>(a) | static_cast<uint64_t>(b));
+    });
+    host.Bind("BitXor(a, b)", [](int64_t a, int64_t b) -> int64_t {
+        return static_cast<int64_t>(static_cast<uint64_t>(a) ^ static_cast<uint64_t>(b));
+    });
+    host.Bind("BitNot(a)", [](int64_t a) -> int64_t { return static_cast<int64_t>(~static_cast<uint64_t>(a)); });
+    host.Bind("BitShl(a, shift)", [](int64_t a, int64_t shift) -> int64_t {
+        if (shift < 0 || shift >= 64) {
+            return 0;
+        }
+        return static_cast<int64_t>(static_cast<uint64_t>(a) << static_cast<uint64_t>(shift));
+    });
+    host.Bind("BitShr(a, shift)", [](int64_t a, int64_t shift) -> int64_t {
+        if (shift < 0 || shift >= 64) {
+            return 0;
+        }
+        return static_cast<int64_t>(static_cast<uint64_t>(a) >> static_cast<uint64_t>(shift));
+    });
+    host.Bind("HasFlag(flags, mask)", [](int64_t flags, int64_t mask) -> bool {
+        return (static_cast<uint64_t>(flags) & static_cast<uint64_t>(mask)) == static_cast<uint64_t>(mask);
+    });
+    host.Bind("HasAnyFlag(flags, mask)", [](int64_t flags, int64_t mask) -> bool {
+        return (static_cast<uint64_t>(flags) & static_cast<uint64_t>(mask)) != 0;
+    });
+    host.Bind("SetFlag(flags, mask)", [](int64_t flags, int64_t mask) -> int64_t {
+        return static_cast<int64_t>(static_cast<uint64_t>(flags) | static_cast<uint64_t>(mask));
+    });
+    host.Bind("ClearFlag(flags, mask)", [](int64_t flags, int64_t mask) -> int64_t {
+        return static_cast<int64_t>(static_cast<uint64_t>(flags) & ~static_cast<uint64_t>(mask));
+    });
+    host.Bind("ToggleFlag(flags, mask)", [](int64_t flags, int64_t mask) -> int64_t {
+        return static_cast<int64_t>(static_cast<uint64_t>(flags) ^ static_cast<uint64_t>(mask));
+    });
     return rng;
 }
 

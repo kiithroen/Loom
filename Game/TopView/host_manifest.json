@@ -693,6 +693,127 @@
       "formatParam": -1
     },
     {
+      "name": "BitAnd",
+      "params": ["int", "int"],
+      "paramNames": ["a", "b"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BitOr",
+      "params": ["int", "int"],
+      "paramNames": ["a", "b"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BitXor",
+      "params": ["int", "int"],
+      "paramNames": ["a", "b"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BitNot",
+      "params": ["int"],
+      "paramNames": ["a"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BitShl",
+      "params": ["int", "int"],
+      "paramNames": ["a", "shift"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BitShr",
+      "params": ["int", "int"],
+      "paramNames": ["a", "shift"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HasFlag",
+      "params": ["int", "int"],
+      "paramNames": ["flags", "mask"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HasAnyFlag",
+      "params": ["int", "int"],
+      "paramNames": ["flags", "mask"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetFlag",
+      "params": ["int", "int"],
+      "paramNames": ["flags", "mask"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ClearFlag",
+      "params": ["int", "int"],
+      "paramNames": ["flags", "mask"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ToggleFlag",
+      "params": ["int", "int"],
+      "paramNames": ["flags", "mask"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "Pos",
       "params": ["object"],
       "paramNames": [],

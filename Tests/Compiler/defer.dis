@@ -31,25 +31,25 @@
 0006  7:9    RETURN    r1
 0007  5:16   UNDEFER   1
 0008  9:11   LOADK     r1 k1       ; "끝"
-0009  9:10   CALLHOST  r1 h59      ; print
+0009  9:10   CALLHOST  r1 h70      ; print
 0010  3:15   UNDEFER   1
 0011  3:6    LOADNIL   r1
 0012  3:6    RETURN    r1
 == defer f2 12:5(받은 변수 1)
 레지스터 2, 상수 0
 0000  12:17  MOVE      r1 r0
-0001  12:16  CALLHOST  r1 h59      ; print
+0001  12:16  CALLHOST  r1 h70      ; print
 0002  12:5   LOADNIL   r1
 0003  12:5   RETURN    r1
 == defer f3 4:5(받은 변수 1)
 레지스터 2, 상수 0
 0000  4:17   MOVE      r1 r0
-0001  4:16   CALLHOST  r1 h59      ; print
+0001  4:16   CALLHOST  r1 h70      ; print
 0002  4:5    LOADNIL   r1
 0003  4:5    RETURN    r1
 == defer f4 6:9(받은 변수 1)
 레지스터 2, 상수 1
 0000  6:21   LOADK     r1 k0       ; "안쪽"
-0001  6:20   CALLHOST  r1 h59      ; print
+0001  6:20   CALLHOST  r1 h70      ; print
 0002  6:9    LOADNIL   r1
 0003  6:9    RETURN    r1

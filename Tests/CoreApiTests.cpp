@@ -1572,6 +1572,46 @@ bool TestInvalidTickRate(std::string& reason) {
     return true;
 }
 
+bool TestStdlibBitflags(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    const char* src = R"(
+int f = SetFlag(0, 1);
+f = SetFlag(f, BitShl(1, 2));
+if (!HasFlag(f, 5) || HasFlag(f, 7) || !HasAnyFlag(f, 6)) { return false; }
+f = ClearFlag(f, 1);
+if (f != 4) { return false; }
+f = ToggleFlag(f, 4);
+if (f != 0) { return false; }
+if (BitAnd(6, 3) != 2 || BitOr(4, 1) != 5 || BitXor(5, 3) != 6) { return false; }
+if (BitNot(0) != -1) { return false; }
+if (BitShl(1, -1) != 0 || BitShl(1, 64) != 0 || BitShr(1, -1) != 0 || BitShr(1, 64) != 0) { return false; }
+if (BitShr(-1, 63) != 1) { return false; }
+return true;
+)";
+    loom::CompileResult compiled = loom::CompileSource(src, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*compiled.module, host, strings);
+    int id = sched.Spawn(0);
+    while (!sched.Idle()) {
+        sched.Tick();
+    }
+    if (!sched.TakeErrors().empty()) {
+        reason = "런타임 오류 발생";
+        return false;
+    }
+    const loom::Value& res = sched.At(id).Result();
+    if (res.type != loom::ValueType::Bool || !res.boolean) {
+        reason = "비트 연산/플래그 검증 실패";
+        return false;
+    }
+    return true;
+}
+
 void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_and_scheduler", TestHostAndSchedulerApi, passed, failed);
     RunTest("Api/multi_file", TestMultiFileCompilation, passed, failed);
@@ -1588,4 +1628,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/builtin_names", TestBuiltinNames, passed, failed);
     RunTest("Api/invalid_tick_rate", TestInvalidTickRate, passed, failed);
     RunTest("Api/exported_constants", TestExportedConstants, passed, failed);
+    RunTest("Api/stdlib_bitflags", TestStdlibBitflags, passed, failed);
 }

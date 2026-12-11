@@ -4,19 +4,19 @@
 == 함수 f1 Base.Cry(인자 0)
 레지스터 1, 상수 1
 0000  7:24   LOADK     r0 k0       ; "base"
-0001  7:23   CALLHOST  r0 h59      ; print
+0001  7:23   CALLHOST  r0 h70      ; print
 0002  7:10   LOADNIL   r0
 0003  7:10   RETURN    r0
 == 함수 f2 Child.Cry(인자 0)
 레지스터 1, 상수 1
 0000  25:24  LOADK     r0 k0       ; "child"
-0001  25:23  CALLHOST  r0 h59      ; print
+0001  25:23  CALLHOST  r0 h70      ; print
 0002  25:10  LOADNIL   r0
 0003  25:10  RETURN    r0
 == 함수 f3 Grand.Cry(인자 0)
 레지스터 1, 상수 1
 0000  25:24  LOADK     r0 k0       ; "child"
-0001  25:23  CALLHOST  r0 h59      ; print
+0001  25:23  CALLHOST  r0 h70      ; print
 0002  25:10  LOADNIL   r0
 0003  25:10  RETURN    r0
 == 핸들러 f4 Base.on Hit
@@ -50,7 +50,7 @@
 == 핸들러 f9 Child.Idle.enter
 레지스터 1, 상수 0
 0000  27:23  GETF      r0 2        ; extra
-0001  27:22  CALLHOST  r0 h59      ; print
+0001  27:22  CALLHOST  r0 h70      ; print
 0002  27:9   LOADNIL   r0
 0003  27:9   RETURN    r0
 == 핸들러 f10 Child.Stagger.enter
@@ -74,7 +74,7 @@
 == 핸들러 f13 Grand.Idle.enter
 레지스터 1, 상수 0
 0000  27:23  GETF      r0 2        ; extra
-0001  27:22  CALLHOST  r0 h59      ; print
+0001  27:22  CALLHOST  r0 h70      ; print
 0002  27:9   LOADNIL   r0
 0003  27:9   RETURN    r0
 == 핸들러 f14 Grand.Stagger.enter

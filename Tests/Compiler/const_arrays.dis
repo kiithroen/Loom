@@ -1,11 +1,11 @@
 레지스터 1, 상수 3
 0000  8:7    LOADK     r0 k0       ; 10
-0001  8:6    CALLHOST  r0 h59      ; print
+0001  8:6    CALLHOST  r0 h70      ; print
 0002  9:12   LOADK     r0 k1       ; 3
-0003  9:6    CALLHOST  r0 h59      ; print
+0003  9:6    CALLHOST  r0 h70      ; print
 0004  10:13  LOADK     r0 k2       ; 2
 0005  10:12  CALL      r0 f1       ; GetAt
-0006  10:6   CALLHOST  r0 h59      ; print
+0006  10:6   CALLHOST  r0 h70      ; print
 0007  10:1   LOADNIL   r0
 0008  10:1   RETURN    r0
 == 함수 f1 GetAt(인자 1)
