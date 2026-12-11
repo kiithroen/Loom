@@ -3587,31 +3587,6 @@
 							"__worldY": -168
 						},
 						{
-							"__identifier": "Turret",
-							"__grid": [
-								22,
-								9
-							],
-							"__pivot": [
-								0.5,
-								1
-							],
-							"__tags": [],
-							"__tile": null,
-							"__smartColor": "#2CA6A0",
-							"iid": "f66bb4c0-fbe6-40d3-af3b-f138066c7744",
-							"width": 16,
-							"height": 16,
-							"defUid": 20,
-							"px": [
-								360,
-								160
-							],
-							"fieldInstances": [],
-							"__worldX": 2200,
-							"__worldY": -112
-						},
-						{
 							"__identifier": "Walker",
 							"__grid": [
 								8,
@@ -3664,7 +3639,7 @@
 						{
 							"__identifier": "Walker",
 							"__grid": [
-								34,
+								31,
 								12
 							],
 							"__pivot": [
@@ -3679,11 +3654,11 @@
 							"height": 16,
 							"defUid": 7,
 							"px": [
-								552,
+								504,
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2392,
+							"__worldX": 2344,
 							"__worldY": -64
 						},
 						{
@@ -3714,7 +3689,7 @@
 						{
 							"__identifier": "Checkpoint",
 							"__grid": [
-								30,
+								34,
 								12
 							],
 							"__pivot": [
@@ -3729,11 +3704,11 @@
 							"height": 192,
 							"defUid": 31,
 							"px": [
-								488,
+								552,
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2328,
+							"__worldX": 2392,
 							"__worldY": -64
 						}
 					]
@@ -4509,10 +4484,10 @@
 						0,
 						0,
 						0,
-						0,
-						0,
-						0,
 						1,
+						0,
+						0,
+						0,
 						0,
 						0,
 						0,
