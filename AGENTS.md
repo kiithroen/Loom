@@ -16,6 +16,7 @@
 - 게임 엔티티(C++)에 ECS·동적 컴포넌트 시스템이나 깊은 OOP 상속 계층을 도입하지 않는다. 엔티티는 단순 값 구조체(관련 필드는 하위 `struct`로 묶음)로 유지하고, 행동·상태 머신·다형성은 `.loom` 스크립트와 호스트 바인딩으로 제어한다
 - 테스트·디버그 패널 전용 기능은 `LOOM_DEV`(개발 구성 Debug·RelWithDebInfo에서 정의) 안에 두어 출시 구성에서 빠지게 한다([`Docs/build.md`](Docs/build.md) "구성")
 - 같은 작업 트리에서 여러 세션이 동시에 일할 수 있다. 공용 파일(`CMakeLists.txt`·`build.bat`·`Docs/roadmap.md`·`Docs/build.md`·`AGENTS.md`)은 고치기 전에 `git diff` 로 남의 미커밋 변경이 있는지 보고, 있으면 그 덩어리를 건드리지도 스테이징하지도 않는다(파일째 `git add` 금지, 내 덩어리만 스테이징)
+- 코어·런타임 소스(`Source/Loom/`)는 유니티 빌드에서도 컴파일돼야 한다. 익명 네임스페이스·`static` 이름도 파일끼리 겹치지 않게 짓는다(`loom_unity_check`, [`Docs/build.md`](Docs/build.md))
 - 새 빌드 대상은 소스 파일을 만든 뒤에 등록하고, 게임·테스트 대상은 `loom_sources_exist` 로 감싼다
 - 변형 검사(일부러 깨뜨린 사본)는 짧게 끝내고 바로 원복한 뒤 수정 시각을 갱신한다. 그동안 다른 세션의 전체 빌드가 실패로 보일 수 있다
 - 푸시 전에 `git log origin/main..HEAD` 로 남의 커밋이 섞였는지 본다

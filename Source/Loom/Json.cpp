@@ -49,9 +49,9 @@ void AppendUtf8(std::string& out, unsigned codePoint) {
 }
 
 // 재귀 하강 파서. 실패하면 error_ 에 위치와 까닭을 넣고 false 를 돌려주며, 호출한 쪽은 그대로 위로 전달한다
-class Parser {
+class JsonParser {
 public:
-    explicit Parser(std::string_view text) : text_(text) {}
+    explicit JsonParser(std::string_view text) : text_(text) {}
 
     bool ParseDocument(JsonValue& out, std::string& error) {
         if (text_.size() >= 3 && static_cast<unsigned char>(text_[0]) == 0xEF && static_cast<unsigned char>(text_[1]) == 0xBB &&
@@ -615,7 +615,7 @@ bool JsonValue::GetInt64(int64_t& out) const {
 }
 
 bool ParseJson(std::string_view text, JsonValue& out, std::string& error) {
-    Parser parser(text);
+    JsonParser parser(text);
     return parser.ParseDocument(out, error);
 }
 

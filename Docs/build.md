@@ -20,7 +20,7 @@ PC·웹·안드로이드 빌드, 테스트 실행, 구성, 배포 묶음을 다�
 | 대상 | 빌드하고 돌리는 것 |
 |---|---|
 | (없음) | 모든 타깃, 매니페스트, 테스트 실행 파일 |
-| `common` | `loom.exe`, `loom_tests_common`(언어·VM, 런타임, 프레임워크, 언어 서버), `loom_tests_render`(그리기 GPU) |
+| `common` | `loom.exe`, `loom_tests_common`(언어·VM, 런타임, 프레임워크, 언어 서버), `loom_tests_render`(그리기 GPU), `loom_unity_check`(유니티 빌드 검사) |
 | `topview`·`sideview`·`survivor` | 그 샘플, 캡처 도구(서바이버는 벤치도), 매니페스트, `loom_tests_<대상>` |
 
 - 결과: 실행 파일마다 `N 통과, 0 실패` 줄을 찍고 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 실패가 있으면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다
@@ -81,6 +81,7 @@ PC·웹·안드로이드 빌드, 테스트 실행, 구성, 배포 묶음을 다�
 
 - 테스트 실행 파일(`loom_tests_<이름>`)마다 `Tests/TestMain.cpp` 에 묶음 파일(`*Bundle.cpp`) 하나를 링크하고, 그 `RunTestBundle` 이 `RunTestGroup("묶음", RunXxxTests)` 로 돌릴 것을 정한다. 새 테스트 파일은 `CMakeLists.txt` 소스 목록(`loom_sources_exist`)과 묶음 파일에 더한다
 - 공통 실행 파일은 게임 코드를 링크하지 않고, 공통 테스트와 `TestSupport.h` 는 게임 헤더를 include 하지 않는다
+- `loom_unity_check` 는 코어·런타임 소스(`loom_core`·`loom_runtime`)를 한 파일로 묶어 컴파일만 한다. 엔진에 소스째 넣으면 유니티 빌드로 묶이므로, 파일끼리 익명 네임스페이스·`static` 이름이 겹치면 여기서 빌드가 실패한다
 - 그리기 테스트는 숨긴 창의 GL 3.3 컨텍스트로 그려 비교한다. GLES·WebGL 셰이더는 돌지 않으므로 셰이더를 고치면 웹·안드로이드에서 띄워 본다
 
 ## 골든 테스트

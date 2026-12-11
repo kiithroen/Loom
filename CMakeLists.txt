@@ -380,6 +380,17 @@ if(LOOM_BUILD_TESTS)
     # 테스트 실행 파일은 계층·게임마다 따로 둔다. 한 게임의 코드가 깨져 있어도 다른 쪽은 빌드·검증할 수 있다.
     # 모두 Tests/TestMain.cpp 의 main 을 쓰고, 묶음 파일(*Bundle.cpp)이 돌릴 테스트를 정한다
     enable_testing()
+
+    # 엔진(언리얼)에 소스째 넣으면 cpp 여러 개를 한 파일로 묶어 컴파일한다(유니티 빌드). 코어·런타임 소스를 모두 한 파일로 묶어
+    # 컴파일해 보고, 파일끼리 익명 네임스페이스·static 이름이 겹치면 빌드를 실패시킨다. 이 라이브러리를 링크하는 곳은 없다
+    get_target_property(_loom_core_sources loom_core SOURCES)
+    get_target_property(_loom_runtime_sources loom_runtime SOURCES)
+    add_library(loom_unity_check STATIC ${_loom_core_sources} ${_loom_runtime_sources})
+    target_compile_features(loom_unity_check PRIVATE cxx_std_20)
+    target_include_directories(loom_unity_check PRIVATE Include Source)
+    target_link_libraries(loom_unity_check PRIVATE loom_project_options)
+    set_target_properties(loom_unity_check PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+
     loom_sources_exist(_ok Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp Tests/FrameworkDataTests.cpp Tests/JsonTests.cpp Tests/SpriteAnimTests.cpp Tests/TileCollisionTests.cpp Tests/LspTests.cpp)
     if(_ok)
         add_executable(loom_tests_common Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp
