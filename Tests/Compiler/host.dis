@@ -10,13 +10,13 @@
 0008  9:15   MOVE      r4 r1
 0009  9:14   CALLHOST  r4 h5       ; Floor
 0010  11:7   MOVE      r5 r0
-0011  11:6   CALLHOST  r5 h70      ; print
+0011  11:6   CALLHOST  r5 h80      ; print
 0012  13:5   LOADK     r5 k3       ; "{0} {1}"
 0013  13:16  MOVE      r6 r0
 0014  13:19  MOVE      r7 r1
-0015  13:4   CALLHOSTV r5 3 h71    ; Log
+0015  13:4   CALLHOSTV r5 3 h81    ; Log
 0017  14:5   LOADK     r5 k4       ; "인자 없음"
-0018  14:4   CALLHOSTV r5 1 h71    ; Log
+0018  14:4   CALLHOSTV r5 1 h81    ; Log
 0020  14:1   LOADNIL   r5
 0021  14:1   RETURN    r5
 ---

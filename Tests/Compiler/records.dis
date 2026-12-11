@@ -1,13 +1,13 @@
 레지스터 1, 상수 4
 0000  19:7   LOADK     r0 k0       ; 3
-0001  19:6   CALLHOST  r0 h70      ; print
+0001  19:6   CALLHOST  r0 h80      ; print
 0002  20:7   LOADK     r0 k1       ; 1.0
-0003  20:6   CALLHOST  r0 h70      ; print
+0003  20:6   CALLHOST  r0 h80      ; print
 0004  21:13  LOADK     r0 k2       ; 2
-0005  21:6   CALLHOST  r0 h70      ; print
+0005  21:6   CALLHOST  r0 h80      ; print
 0006  22:16  LOADK     r0 k3       ; 1
 0007  22:15  CALL      r0 f1       ; GetEnemy
-0008  22:6   CALLHOST  r0 h70      ; print
+0008  22:6   CALLHOST  r0 h80      ; print
 0009  24:1   LOADNIL   r0
 0010  24:1   RETURN    r0
 == 함수 f1 GetEnemy(인자 1)
@@ -21,9 +21,9 @@
 == 핸들러 f2 Spawner.Idle.enter
 레지스터 1, 상수 2
 0000  29:34  LOADK     r0 k0       ; 5
-0001  29:18  CALLHOST  r0 h70      ; print
+0001  29:18  CALLHOST  r0 h80      ; print
 0002  30:34  LOADK     r0 k1       ; "Rat"
-0003  30:18  CALLHOST  r0 h70      ; print
+0003  30:18  CALLHOST  r0 h80      ; print
 0004  27:9   LOADNIL   r0
 0005  27:9   RETURN    r0
 == 스크립트 Spawner

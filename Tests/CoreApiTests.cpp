@@ -1612,6 +1612,61 @@ return true;
     return true;
 }
 
+bool TestStdlibMathAndWeighted(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    const char* src = R"(
+vec2 r = Rotate2(vec2(1.0, 0.0), DegToRad(90.0));
+if (Abs(r.x) > 0.001 || Abs(r.y - 1.0) > 0.001) { return false; }
+float da = DeltaAngle(DegToRad(350.0), DegToRad(10.0));
+if (Abs(RadToDeg(da) - 20.0) > 0.001) { return false; }
+float la = LerpAngle(DegToRad(350.0), DegToRad(10.0), 0.5);
+if (Abs(RadToDeg(DeltaAngle(0.0, la))) > 0.001) { return false; }
+float ma = MoveTowardsAngle(DegToRad(350.0), DegToRad(10.0), DegToRad(15.0));
+if (Abs(RadToDeg(DeltaAngle(DegToRad(5.0), ma))) > 0.001) { return false; }
+vec2 m2 = MoveTowards2(vec2(0.0, 0.0), vec2(3.0, 4.0), 2.5);
+if (Abs(m2.x - 1.5) > 0.001 || Abs(m2.y - 2.0) > 0.001) { return false; }
+vec3 m3 = MoveTowards3(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 10.0), 3.0);
+if (Abs(m3.z - 3.0) > 0.001) { return false; }
+if (SignInt(-5) != -1 || SignInt(0) != 0 || SignInt(42) != 1) { return false; }
+if (Abs(Repeat(-0.5, 3.0) - 2.5) > 0.001 || Abs(Repeat(3.0, 3.0)) > 0.001) { return false; }
+if (Abs(PingPong(4.0, 3.0) - 2.0) > 0.001) { return false; }
+if (RandomWeighted() != -1 || RandomWeighted(0.0, -5.0, 0.0) != -1) { return false; }
+if (RandomWeighted(0.0, 10.0, 0.0) != 1) { return false; }
+RandomSeed(123);
+int c0 = 0;
+int c1 = 0;
+for (int i = 0; i < 1000; i++) {
+    int idx = RandomWeighted(70.0, 30.0);
+    if (idx == 0) { c0++; }
+    else if (idx == 1) { c1++; }
+    else { return false; }
+}
+return c0 > c1;
+)";
+    loom::CompileResult compiled = loom::CompileSource(src, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*compiled.module, host, strings);
+    int id = sched.Spawn(0);
+    while (!sched.Idle()) {
+        sched.Tick();
+    }
+    if (!sched.TakeErrors().empty()) {
+        reason = "런타임 오류 발생";
+        return false;
+    }
+    const loom::Value& res = sched.At(id).Result();
+    if (res.type != loom::ValueType::Bool || !res.boolean) {
+        reason = "수학/가중치 랜덤 검증 실패";
+        return false;
+    }
+    return true;
+}
+
 void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_and_scheduler", TestHostAndSchedulerApi, passed, failed);
     RunTest("Api/multi_file", TestMultiFileCompilation, passed, failed);
@@ -1629,4 +1684,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/invalid_tick_rate", TestInvalidTickRate, passed, failed);
     RunTest("Api/exported_constants", TestExportedConstants, passed, failed);
     RunTest("Api/stdlib_bitflags", TestStdlibBitflags, passed, failed);
+    RunTest("Api/stdlib_math_and_weighted", TestStdlibMathAndWeighted, passed, failed);
 }

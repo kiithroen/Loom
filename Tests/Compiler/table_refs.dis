@@ -10,18 +10,18 @@
 0008  22:13  LOADK     r3 k2       ; 2
 0009  22:16  MOVE      r4 r1
 0010  22:12  CALL      r3 f1       ; AtAny
-0011  22:6   CALLHOST  r3 h70      ; print
+0011  22:6   CALLHOST  r3 h80      ; print
 0012  23:12  LOADBOOL  r3 false
 0013  23:11  CALL      r3 f2       ; Pick
 0014  23:19  LOADK     r4 k1       ; 1
 0015  23:18  INDEX     r3 r3 r4
-0016  23:6   CALLHOST  r3 h70      ; print
+0016  23:6   CALLHOST  r3 h80      ; print
 0017  24:12  LOADBOOL  r3 true
 0018  24:11  CALL      r3 f2       ; Pick
 0019  24:18  LEN       r3 r3
-0020  24:6   CALLHOST  r3 h70      ; print
+0020  24:6   CALLHOST  r3 h80      ; print
 0021  25:15  LOADK     r3 k3       ; 4
-0022  25:6   CALLHOST  r3 h70      ; print
+0022  25:6   CALLHOST  r3 h80      ; print
 0023  25:1   LOADNIL   r3
 0024  25:1   RETURN    r3
 == 함수 f1 AtAny(인자 2)
@@ -64,7 +64,7 @@ a1 int FAR[2] = {9, 8}
 0005  40:31  LOADK     r1 k0       ; 1
 0006  40:30  CALL      r1 f1       ; Sum
 0007  40:25  ADDI      r0 r0 r1
-0008  40:6   CALLHOST  r0 h70      ; print
+0008  40:6   CALLHOST  r0 h80      ; print
 0009  40:1   LOADNIL   r0
 0010  40:1   RETURN    r0
 == 함수 f1 Sum(인자 1)
@@ -96,7 +96,7 @@ a2 int P2[1] = {2}
 0000  49:19  GETF      r0 0        ; pattern
 0001  49:27  LOADK     r1 k0       ; 1
 0002  49:26  INDEX     r0 r0 r1
-0003  49:18  CALLHOST  r0 h70      ; print
+0003  49:18  CALLHOST  r0 h80      ; print
 0004  50:23  LOADK     r0 k0       ; 1
 0005  50:21  SETF      0 r0        ; pattern
 0006  48:9   LOADNIL   r0

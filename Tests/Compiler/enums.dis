@@ -1,11 +1,11 @@
 레지스터 1, 상수 3
 0000  12:11  LOADK     r0 k0       ; 0
-0001  12:6   CALLHOST  r0 h70      ; print
+0001  12:6   CALLHOST  r0 h80      ; print
 0002  13:7   LOADK     r0 k1       ; 16
-0003  13:6   CALLHOST  r0 h70      ; print
+0003  13:6   CALLHOST  r0 h80      ; print
 0004  14:18  LOADK     r0 k2       ; 7
 0005  14:13  CALL      r0 f1       ; ToCode
-0006  14:6   CALLHOST  r0 h70      ; print
+0006  14:6   CALLHOST  r0 h80      ; print
 0007  14:1   LOADNIL   r0
 0008  14:1   RETURN    r0
 == 함수 f1 ToCode(인자 1)

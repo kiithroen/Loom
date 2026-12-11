@@ -782,6 +782,116 @@
       "formatParam": -1
     },
     {
+      "name": "Rotate2",
+      "params": ["vec2", "float"],
+      "paramNames": ["vector", "radians"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DeltaAngle",
+      "params": ["float", "float"],
+      "paramNames": ["from", "to"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "LerpAngle",
+      "params": ["float", "float", "float"],
+      "paramNames": ["from", "to", "t"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MoveTowardsAngle",
+      "params": ["float", "float", "float"],
+      "paramNames": ["current", "target", "maxDelta"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MoveTowards2",
+      "params": ["vec2", "vec2", "float"],
+      "paramNames": ["current", "target", "maxDelta"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MoveTowards3",
+      "params": ["vec3", "vec3", "float"],
+      "paramNames": ["current", "target", "maxDelta"],
+      "variadic": false,
+      "returns": "vec3",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SignInt",
+      "params": ["int"],
+      "paramNames": ["x"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Repeat",
+      "params": ["float", "float"],
+      "paramNames": ["t", "length"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PingPong",
+      "params": ["float", "float"],
+      "paramNames": ["t", "length"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomWeighted",
+      "params": ["float"],
+      "paramNames": ["weights"],
+      "variadic": true,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "Pos",
       "params": ["object"],
       "paramNames": [],

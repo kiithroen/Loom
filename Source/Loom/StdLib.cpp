@@ -45,6 +45,24 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+double DeltaAngleRad(double from, double to) {
+    double d = std::fmod(to - from, 2.0 * kPi);
+    if (d > kPi) {
+        d -= 2.0 * kPi;
+    } else if (d < -kPi) {
+        d += 2.0 * kPi;
+    }
+    return d;
+}
+
+double RepeatVal(double t, double length) {
+    if (length <= 0.0) {
+        return 0.0;
+    }
+    double r = t - std::floor(t / length) * length;
+    return r >= length ? 0.0 : r;
+}
+
 // "{}" / "{{}}" 이스케이프와 순차 인자 인덱스를 검사하며 포맷 문자열을 순회한다
 template <typename OnChar, typename OnArg>
 std::optional<std::string> ParseFormatString(std::string_view format, size_t argCount, OnChar&& onChar,
@@ -397,6 +415,91 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
     host.Bind("ToggleFlag(flags, mask)", [](int64_t flags, int64_t mask) -> int64_t {
         return static_cast<int64_t>(static_cast<uint64_t>(flags) ^ static_cast<uint64_t>(mask));
     });
+
+    host.Bind("Rotate2(vector, radians)", [](Vec2 v, double radians) -> Vec2 {
+        double c = std::cos(radians);
+        double s = std::sin(radians);
+        return {static_cast<float>(v.x * c - v.y * s), static_cast<float>(v.x * s + v.y * c)};
+    });
+    host.Bind("DeltaAngle(from, to)", [](double from, double to) -> double { return DeltaAngleRad(from, to); });
+    host.Bind("LerpAngle(from, to, t)",
+              [](double from, double to, double t) -> double { return from + DeltaAngleRad(from, to) * t; });
+    host.Bind("MoveTowardsAngle(current, target, maxDelta)", [](double current, double target, double maxDelta) -> double {
+        if (maxDelta <= 0.0) {
+            return current;
+        }
+        double d = DeltaAngleRad(current, target);
+        if (std::abs(d) <= maxDelta) {
+            return target;
+        }
+        return current + (d > 0.0 ? maxDelta : -maxDelta);
+    });
+    host.Bind("MoveTowards2(current, target, maxDelta)", [](Vec2 current, Vec2 target, double maxDelta) -> Vec2 {
+        if (maxDelta <= 0.0) {
+            return current;
+        }
+        double dx = static_cast<double>(target.x) - current.x;
+        double dy = static_cast<double>(target.y) - current.y;
+        double dist = std::sqrt(dx * dx + dy * dy);
+        if (dist <= maxDelta || dist <= 1e-12) {
+            return target;
+        }
+        double scale = maxDelta / dist;
+        return {static_cast<float>(current.x + dx * scale), static_cast<float>(current.y + dy * scale)};
+    });
+    host.Bind("MoveTowards3(current, target, maxDelta)", [](Vec3 current, Vec3 target, double maxDelta) -> Vec3 {
+        if (maxDelta <= 0.0) {
+            return current;
+        }
+        double dx = static_cast<double>(target.x) - current.x;
+        double dy = static_cast<double>(target.y) - current.y;
+        double dz = static_cast<double>(target.z) - current.z;
+        double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist <= maxDelta || dist <= 1e-12) {
+            return target;
+        }
+        double scale = maxDelta / dist;
+        return {static_cast<float>(current.x + dx * scale), static_cast<float>(current.y + dy * scale),
+                static_cast<float>(current.z + dz * scale)};
+    });
+    host.Bind("SignInt(x)", [](int64_t x) -> int64_t { return x > 0 ? 1 : (x < 0 ? -1 : 0); });
+    host.Bind("Repeat(t, length)", [](double t, double length) -> double { return RepeatVal(t, length); });
+    host.Bind("PingPong(t, length)", [](double t, double length) -> double {
+        if (length <= 0.0) {
+            return 0.0;
+        }
+        return length - std::abs(RepeatVal(t, length * 2.0) - length);
+    });
+    host.Add({"RandomWeighted(weights)", {HostType::Float}, true, HostType::Int,
+              [rng](HostCall& call, std::string&) -> bool {
+                  double total = 0.0;
+                  int64_t lastPositive = -1;
+                  for (size_t i = 0; i < call.args.size(); ++i) {
+                      double w = call.args[i].number;
+                      if (std::isfinite(w) && w > 0.0) {
+                          total += w;
+                          lastPositive = static_cast<int64_t>(i);
+                      }
+                  }
+                  if (total <= 0.0) {
+                      call.result = Value::Int(-1);
+                      return true;
+                  }
+                  double pick = rng->NextDouble() * total;
+                  double acc = 0.0;
+                  for (size_t i = 0; i < call.args.size(); ++i) {
+                      double w = call.args[i].number;
+                      if (std::isfinite(w) && w > 0.0) {
+                          acc += w;
+                          if (pick < acc) {
+                              call.result = Value::Int(static_cast<int64_t>(i));
+                              return true;
+                          }
+                      }
+                  }
+                  call.result = Value::Int(lastPositive);
+                  return true;
+              }});
     return rng;
 }
 
