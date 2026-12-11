@@ -169,7 +169,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     ClearEnemies();
     gameMode_.Forget();
     player_.instance = -1;
-    for (framework::ScriptSlot& relic : relicScripts_) {
+    for (loom::ScriptSlot& relic : relicScripts_) {
         relic.Forget();
     }
     lastAttackHitbox_ = {};

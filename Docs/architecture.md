@@ -29,7 +29,7 @@ flowchart TD
 | 플랫폼 셸 | `game_framework`, `game_debug_ui` | 플랫폼별 메인 루프(`framework::RunApp`), 캔버스와 출력, 입력 장치·터치, 오디오, 에셋, 저장 파일, 디버그 패널 |
 
 - 헤드리스 쪽 파일은 raylib 을 include 하지 않는다(`*_sim` 과 공통 테스트가 raylib 없이 링크한다). 헤더만인 도구는 `game_framework_headers`, 소스가 있는 것은 `game_framework_data` 에 둔다. 파일별 역할은 [`framework.md`](framework.md) 에 있다
-- `loom_runtime` 은 스크립트 컴파일·실행, 개발 도구, 스크립트 인스턴스와 게임 오브젝트를 짝짓는 바인딩 도구(`Loom/ObjectTable.h`)를 갖는다. 엔진에 붙일 때 가져가는 것은 `Include/Loom`·`Source/Loom` 이다. `Framework/` 는 게임 폴더를 include 경로로 열지 않는다
+- `loom_runtime` 은 스크립트 컴파일·실행, 개발 도구, 스크립트 인스턴스를 게임 오브젝트와 짝짓거나 한 칸에 붙잡는 바인딩 도구(`Loom/ObjectTable.h`·`Loom/ScriptSlot.h`)를 갖는다. 엔진에 붙일 때 가져가는 것은 `Include/Loom`·`Source/Loom` 이다. `Framework/` 는 게임 폴더를 include 경로로 열지 않는다
 - `ScriptRuntime` 의 `Load*` 는 새 모듈이 컴파일, `SetModuleCheck` 검사, 스케줄러 생성(`CheckHost`)을 모두 통과해야 바꾸고, 바꿀 때 옛 스케줄러를 `KillAll` 로 끊는다. 실패하면 돌던 모듈을 그대로 두므로 핫 리로드가 실패해도 게임이 계속 돈다
 
 ## 스레드

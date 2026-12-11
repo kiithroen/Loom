@@ -34,7 +34,7 @@ const Pedestal* NearestPedestal(const std::vector<Pedestal>& list, int roomIndex
 
 // 장착한 유물 스크립트 인스턴스 전체에 같은 이벤트를 슬롯 순서대로 보낸다
 void World::NotifyRelics(std::string_view eventName, std::span<const loom::Value> args) {
-    for (const framework::ScriptSlot& relic : relicScripts_) {
+    for (const loom::ScriptSlot& relic : relicScripts_) {
         relic.Send(runtime_.Scheduler(), eventName, args);
     }
 }
@@ -143,7 +143,7 @@ void World::SpawnRelicScript(size_t slot) {
     if (!sched || slot >= kMaxRelicSlots) {
         return;
     }
-    framework::ScriptSlot& relic = relicScripts_[slot];
+    loom::ScriptSlot& relic = relicScripts_[slot];
     relic.Despawn(sched);
     const RelicDef* def = relicSlots_[slot].empty() ? nullptr : data_.FindRelic(relicSlots_[slot]);
     if (def && !def->script.empty() && HasScript(def->script)) {

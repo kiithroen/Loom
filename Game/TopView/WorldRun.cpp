@@ -74,7 +74,7 @@ void World::Reset() {
         slot.clear();
     }
     // 아래 ResetScheduler 가 스크립트 인스턴스를 모두 끊으므로 지우지 않고 칸만 비운다
-    for (framework::ScriptSlot& relic : relicScripts_) {
+    for (loom::ScriptSlot& relic : relicScripts_) {
         relic.Forget();
     }
     skillScript_.Forget();

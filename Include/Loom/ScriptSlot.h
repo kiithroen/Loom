@@ -1,7 +1,7 @@
 #pragma once
 
 // 엔티티 없이 띄우는 스크립트 인스턴스 하나를 붙잡는 칸(게임 모드·방 컨트롤러·스킬·유물처럼 한 칸에 하나만 도는 것).
-// 엔티티와 짝짓는 스크립트는 loom::ObjectTable 을 쓴다. 헤드리스(raylib 없음)라 시뮬레이션과 테스트가 같이 쓴다
+// 엔티티와 짝짓는 스크립트는 ObjectTable 을 쓴다. 2계층 런타임 헤더라 엔진과 상관없이 어느 호스트에서나 쓴다
 
 #include <span>
 #include <string_view>
@@ -9,7 +9,7 @@
 #include "Loom/Scheduler.h"
 #include "Loom/Value.h"
 
-namespace framework {
+namespace loom {
 
 // 인스턴스 번호와 함께 세대가 붙은 핸들을 들고, 살아 있는지·지우기·보내기는 핸들로 한다. 스크립트가 스스로 끝난 뒤
 // 스케줄러가 번호를 다른 인스턴스에 다시 줘도 이 칸이 그 인스턴스를 지우거나 이벤트를 보내지 않는다.
@@ -69,4 +69,4 @@ private:
     loom::ObjectHandle handle_;
 };
 
-}  // namespace framework
+}  // namespace loom

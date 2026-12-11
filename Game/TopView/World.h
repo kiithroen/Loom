@@ -14,7 +14,7 @@
 #include "Framework/ChoicePrompt.h"
 #include "Loom/ObjectTable.h"
 #include "Framework/ScreenFx.h"
-#include "Framework/ScriptSlot.h"
+#include "Loom/ScriptSlot.h"
 #include "Loom/ScriptRuntime.h"
 #include "GameData.h"
 #include "MetaProgress.h"
@@ -960,10 +960,10 @@ private:
     std::shared_ptr<loom::StandardRandom> random_;  // 스크립트 표준 라이브러리 난수. Reset 이 런 시드로 맞춘다
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";
-    framework::ScriptSlot gameMode_;
+    loom::ScriptSlot gameMode_;
     // 유물 슬롯마다 그 유물 스크립트. 스크립트가 없는 유물이면 비어 있다
-    std::array<framework::ScriptSlot, kMaxRelicSlots> relicScripts_{};
-    framework::ScriptSlot skillScript_;
+    std::array<loom::ScriptSlot, kMaxRelicSlots> relicScripts_{};
+    loom::ScriptSlot skillScript_;
     Input currentInput_{};
     AttackHitbox lastAttackHitbox_{};
     RoomTemplateSet roomTemplates_;
@@ -987,7 +987,7 @@ private:
     std::vector<UnlockAltar> unlockAltars_;
     MetaProgress meta_;
     bool metaChanged_ = false;
-    framework::ScriptSlot altarScript_;  // 지금 방의 제단 스크립트(Altar 또는 CurseAltar)
+    loom::ScriptSlot altarScript_;  // 지금 방의 제단 스크립트(Altar 또는 CurseAltar)
     CurseAltar curseAltar_;
     int runRoomsCleared_ = 0;   // 이번 런에서 클리어한 전투 방 수
     int runBossesKilled_ = 0;
@@ -1008,7 +1008,7 @@ private:
     Player player_;
     loom::ObjectTable<Enemy> enemies_;  // 방 단위. 죽은 적은 시체로 남고 방을 나갈 때 비운다
     loom::ObjectTable<SpikeTrap> spikeTraps_;
-    framework::ScriptSlot roomController_;
+    loom::ScriptSlot roomController_;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;
     framework::ScreenShake shake_{};

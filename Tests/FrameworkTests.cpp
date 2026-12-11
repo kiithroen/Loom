@@ -1,5 +1,5 @@
 // 2계층 프레임워크 헤드리스 테스트. loom::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
-// framework::ScriptSlot 이 끝난 인스턴스의 번호를 다시 받은 인스턴스를 건드리지 않는지,
+// loom::ScriptSlot 이 끝난 인스턴스의 번호를 다시 받은 인스턴스를 건드리지 않는지,
 // framework::ChoicePrompt 의 커서 규칙과 MakeWaitChoose 대기의 답·밀려남·끊김 처리,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
@@ -32,7 +32,7 @@
 #include "Framework/Options.h"
 #include "Framework/OptionsMenu.h"
 #include "Framework/ScreenFx.h"
-#include "Framework/ScriptSlot.h"
+#include "Loom/ScriptSlot.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
 #include "Framework/SpriteGlow.h"
@@ -350,7 +350,7 @@ script Other {
         return false;
     }
     loom::Scheduler* sched = runtime.Scheduler();
-    framework::ScriptSlot slot;
+    loom::ScriptSlot slot;
     if (!slot.Spawn(*sched, "Skill") || !slot.IsAlive(sched)) {
         reason = "칸에 스크립트를 띄우지 못했다";
         return false;
@@ -1097,7 +1097,7 @@ bool RunChoicePromptAndSlotReentryEdgeTest(std::string& reason) {
 
     // ScriptSlot: exit 안 재진입 Spawn 시 새 핸들을 지우지 않는다
     loom::ScriptRuntime runtime;
-    framework::ScriptSlot slot;
+    loom::ScriptSlot slot;
     runtime.Host().Bind("RespawnSlot", [&]() { slot.Spawn(*runtime.Scheduler(), "Next"); });
     const char* src = R"(
 script First {

@@ -11,7 +11,7 @@
 
 #include "Framework/ChoicePrompt.h"
 #include "Loom/ObjectTable.h"
-#include "Framework/ScriptSlot.h"
+#include "Loom/ScriptSlot.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
@@ -165,7 +165,7 @@ inline constexpr bool IsSkillStat(Stat stat) { return stat == Stat::Might || sta
 struct Skill {
     std::string name;
     int level = 0;
-    framework::ScriptSlot script;
+    loom::ScriptSlot script;
 };
 
 struct Player {
