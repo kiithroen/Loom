@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -62,7 +64,7 @@ enum class TrackMode {
 // 트랙 하나. 자기 값 스택과 프레임을 가진 코루틴이다.
 // Resume 은 멈춘 자리부터 wait·TRACK·JOIN 을 만나거나 끝날 때까지 돈다. 스크립트 함수 호출이 C++ 재귀가 아니라 frames_ 에 쌓이기만 하므로,
 // 함수 몇 단 안에서 wait 해도 Resume 에서 빠져나오기만 하면 그대로 멈춘 것이다(색 없는 코루틴)
-class Track {
+class LOOM_API Track {
 public:
     // module 의 function 번 함수를 처음부터 돌릴 트랙. captured 를 r0.. 에 복사해 둔다(트랙 블록이 받는 바깥 변수).
     // owner 는 이 트랙이 속한 스크립트 인스턴스다
@@ -185,6 +187,6 @@ private:
 };
 
 // CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다. 이름 목록이 다르면 false 를 돌려준다
-bool CheckHost(const Module& module, const Host& host, std::string* error = nullptr);
+LOOM_API bool CheckHost(const Module& module, const Host& host, std::string* error = nullptr);
 
 }  // namespace loom

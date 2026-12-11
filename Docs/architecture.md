@@ -30,6 +30,7 @@ flowchart TD
 
 - 헤드리스 쪽 파일은 raylib 을 include 하지 않는다(`*_sim` 과 공통 테스트가 raylib 없이 링크한다). 헤더만인 도구는 `game_framework_headers`, 소스가 있는 것은 `game_framework_data` 에 둔다. 파일별 역할은 [`framework.md`](framework.md) 에 있다
 - `loom_runtime` 은 스크립트 컴파일·실행과 개발 도구를 갖는다. 엔진과 상관없이 호스트가 쓰는 헤더만인 임베딩 도구(오브젝트 바인딩, 스크립트 칸, 답 기다리기, 고정 틱 루프)는 `Include/Loom/Embed/` 에 둔다([`host.md`](host.md) "호스트 쪽 도구"). 엔진에 붙일 때 가져가는 것은 `Include/Loom`·`Source/Loom` 이다. `Framework/` 는 게임 폴더를 include 경로로 열지 않는다
+- 공개 헤더(`Include/Loom/*.h`)의 클래스와 `.cpp` 에 정의가 있는 자유 함수에는 `LOOM_API`(`Loom/Api.h`)를 단다. 기본은 빈 매크로라 정적 라이브러리 빌드는 그대로이고, Loom 을 DLL 로 나눠 쓰는 임베더(Unreal 에디터 빌드는 모듈마다 DLL 이다)가 컴파일 정의로 내보내기·가져오기 표시를 채운다. 헤더에만 있는 인라인·템플릿 코드와 `Source/Loom` 내부 헤더에는 달지 않는다. `LOOM_API` 클래스가 복사할 수 없는 멤버를 가지면 복사 연산을 명시적으로 지운다(MSVC 는 내보내는 클래스의 특수 멤버를 모두 만들려 한다). 새 공개 함수·클래스를 더할 때 함께 단다
 - `ScriptRuntime` 의 `Load*` 는 새 모듈이 컴파일, `SetModuleCheck` 검사, 스케줄러 생성(`CheckHost`)을 모두 통과해야 바꾸고, 바꿀 때 옛 스케줄러를 `KillAll` 로 끊는다. 실패하면 돌던 모듈을 그대로 두므로 핫 리로드가 실패해도 게임이 계속 돈다
 
 ## 스레드

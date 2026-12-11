@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -124,7 +126,7 @@ static_assert(sizeof(Value) == 24);
 
 // 문자열 인터닝. 같은 내용의 문자열은 한 번만 저장하고 같은 StringId 를 돌려준다.
 // 그래서 문자열 비교가 정수 비교 한 번이다. 상수는 영구(pinned)로 두고, 실행 중 생긴 동적 문자열만 표시-청소 GC 로 회수한다
-class StringPool {
+class LOOM_API StringPool {
 public:
     StringPool() = default;
     StringPool(const StringPool&) = delete;
@@ -159,23 +161,23 @@ private:
     size_t totalCount_ = 0;
 };
 
-const char* TypeName(ValueType type);
+LOOM_API const char* TypeName(ValueType type);
 
 // 실수를 찍는다. 정수처럼 보이면 .0 을 붙인다(1.0 이 1 로 찍히면 정수와 구분이 안 된다)
-std::string FormatFloat(double value);
-std::string FormatFloat(float value);
+LOOM_API std::string FormatFloat(double value);
+LOOM_API std::string FormatFloat(float value);
 
 // 문자열을 이스케이프해 따옴표로 감싼다
-std::string QuoteString(std::string_view value);
+LOOM_API std::string QuoteString(std::string_view value);
 
 // 출력에 쓰는 글자 표현. 문자열은 따옴표 없이 그대로다
-std::string ToDisplayString(const Value& value, const StringPool& strings);
+LOOM_API std::string ToDisplayString(const Value& value, const StringPool& strings);
 
 // 디버그 표현. 문자열은 따옴표로 감싼다
-std::string Repr(const Value& value, const StringPool& strings);
+LOOM_API std::string Repr(const Value& value, const StringPool& strings);
 
 // ==. 정수와 실수는 수로 정확히 비교하고(1 == 1.0, 2^53 을 넘는 정수도 정확하다), 종류가 다르면 거짓이다. 문자열은 인터닝 덕에 포인터 비교다
-bool ValuesEqualSlow(const Value& a, const Value& b);
+LOOM_API bool ValuesEqualSlow(const Value& a, const Value& b);
 
 inline bool ValuesEqual(const Value& a, const Value& b) {
     if (a.type == b.type) {
