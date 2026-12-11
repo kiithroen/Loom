@@ -819,6 +819,122 @@ bool RunRoomPlatformWidthTest(std::string& reason) {
     return true;
 }
 
+// 걸어서 순찰하는 땅 잡몹(Walker·ShieldGuard) 스폰 가운데 순찰 구간이 즉사 지형에 닿는 스폰을 방 스폰 순서대로 "방 (x, y) 까닭" 꼴로 모은다.
+// 순찰 구간은 스폰 칸에서 좌우로, 스폰 줄이 빈칸·원웨이이고 발밑이 빈칸이 아닌 동안 넓힌다. 잡몹은 가시를 밟고 걸으므로 가시도 발밑이다.
+// 스폰 줄이 막히면 벽 끝, 발밑이 빈칸이면 낭떠러지 끝이고, 낭떠러지 열을 아래로 따라가 가시나 방 아래 바깥에 닿으면 즉사 끝이다.
+// 몸통 높이는 보지 않는다. 설 수 있는 자리는 머리 위가 플레이어 몸통보다 한 칸 더 비어(room_headroom) 잡몹 몸통이 들기 때문이다.
+// 구간의 발밑에 가시가 있으면 "가시 바닥", 즉사 끝이면 "왼쪽 끝"·"오른쪽 끝"이다
+std::vector<std::string> PatrolHazards(const loomzero::Room& room) {
+    using framework::TileShape;
+    const auto passable = [&room](int tx, int ty) {
+        const TileShape shape = room.ShapeAt(tx, ty);
+        return shape == TileShape::Empty || shape == TileShape::OneWay;
+    };
+    const auto deadlyDrop = [&room](int tx, int fromY) {
+        for (int y = fromY;; ++y) {
+            if (y >= room.height || room.IsSpike(tx, y)) {
+                return true;
+            }
+            if (room.ShapeAt(tx, y) != TileShape::Empty) {
+                return false;
+            }
+        }
+    };
+    std::vector<std::string> out;
+    for (const loomzero::SpawnPoint& spawn : room.spawns) {
+        if (spawn.script != "Walker" && spawn.script != "ShieldGuard") {
+            continue;
+        }
+        const std::string at = room.name + " (" + std::to_string(spawn.tx) + ", " + std::to_string(spawn.ty) + ")";
+        bool spikeFloor = false;
+        bool deadlyEnd[2] = {false, false};
+        for (const int side : {-1, 1}) {
+            int tx = spawn.tx;
+            while (true) {
+                spikeFloor = spikeFloor || room.IsSpike(tx, spawn.ty + 1);
+                const int next = tx + side;
+                if (!passable(next, spawn.ty)) {
+                    break;
+                }
+                if (room.ShapeAt(next, spawn.ty + 1) == TileShape::Empty) {
+                    deadlyEnd[side > 0 ? 1 : 0] = deadlyDrop(next, spawn.ty + 1);
+                    break;
+                }
+                tx = next;
+            }
+        }
+        if (spikeFloor) {
+            out.push_back(at + " 가시 바닥");
+        }
+        if (deadlyEnd[0]) {
+            out.push_back(at + " 왼쪽 끝");
+        }
+        if (deadlyEnd[1]) {
+            out.push_back(at + " 오른쪽 끝");
+        }
+    }
+    return out;
+}
+
+// 방 묶음(개발 방 포함)의 걷는 땅 잡몹은 순찰 구간이 가시 바닥을 지나지 않고 양 끝이 벽이거나 즉사하지 않는 낙차다. 플레이어는 구덩이·가시
+// 가장자리에 착지해 서므로, 그 자리까지 걸어오는 잡몹에 부딪혀 밀리면 떨어져 죽는다. 그래서 착지 자리와 순찰 구간 사이에 턱을 둔다.
+// 검사 함수는 벽 사이(잡지 않는다), 구덩이 끝, 가시 바닥, 바닥으로 떨어지는 턱(잡지 않는다), 가시로 떨어지는 턱, 구덩이 끝의 ShieldGuard 를
+// 넣은 시험 방에서 먼저 본다
+bool RunRoomPatrolHazardTest(std::string& reason) {
+    const std::string_view top =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n";
+    struct Case {
+        const char* name;
+        const char* rows;  // top 아래 네 줄
+        std::vector<std::string> expect;
+    };
+    const std::vector<Case> cases = {
+        {"walls", "#..................#\n#..................#\n#.P.......w........#\n####################\n", {}},
+        {"pit", "#..................#\n#..................#\n#.P.......w........#\n##############..####\n", {"pit (10, 8) 오른쪽 끝"}},
+        {"spikes", "#..................#\n#..................#\n#.P.......w........#\n##############^^####\n", {"spikes (10, 8) 가시 바닥"}},
+        {"drop", "#.........w........#\n#.....#########....#\n#.P...#########....#\n####################\n", {}},
+        {"spikedrop", "#.........w........#\n#.....#########....#\n#.P...#########....#\n###############^^^^#\n", {"spikedrop (10, 6) 오른쪽 끝"}},
+        {"guard", "#..................#\n#..................#\n#.P.......s........#\n####..##############\n", {"guard (10, 8) 왼쪽 끝"}},
+    };
+    for (const Case& test : cases) {
+        loomzero::Room probe;
+        std::string err;
+        if (!loomzero::ParseRoom(test.name, std::string(top) + test.rows, probe, err)) {
+            reason = std::string(test.name) + ": " + err;
+            return false;
+        }
+        if (PatrolHazards(probe) != test.expect) {
+            reason = std::string("시험 방 ") + test.name + " 에서 즉사 지형에 닿는 순찰 구간을 정확히 잡지 못했다";
+            return false;
+        }
+    }
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    std::vector<std::string> hazards;
+    for (const loomzero::Room& room : world.Rooms()) {
+        const std::vector<std::string> found = PatrolHazards(room);
+        hazards.insert(hazards.end(), found.begin(), found.end());
+    }
+    if (!hazards.empty()) {
+        reason = "땅 잡몹 순찰 구간이 즉사 지형에 닿는다:";
+        for (const std::string& h : hazards) {
+            reason += " " + h + ";";
+        }
+        return false;
+    }
+    return true;
+}
+
 bool RunLdtkSampleProjectTest(std::string& reason) {
     // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다. 체크포인트 배치도 본다
     loomzero::World world;
@@ -2523,6 +2639,7 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
     RunTest("LoomZero/room_headroom", RunRoomHeadroomTest, passed, failed);
     RunTest("LoomZero/room_platform_width", RunRoomPlatformWidthTest, passed, failed);
+    RunTest("LoomZero/room_patrol_hazard", RunRoomPatrolHazardTest, passed, failed);
     RunTest("LoomZero/stage1_chain_and_room_guards", RunStage1ChainAndRoomGuardsTest, passed, failed);
     RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
     RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);

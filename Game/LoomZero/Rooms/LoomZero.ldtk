@@ -3664,7 +3664,7 @@
 						{
 							"__identifier": "Walker",
 							"__grid": [
-								35,
+								34,
 								12
 							],
 							"__pivot": [
@@ -3679,36 +3679,11 @@
 							"height": 16,
 							"defUid": 7,
 							"px": [
-								568,
+								552,
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2408,
-							"__worldY": -64
-						},
-						{
-							"__identifier": "Walker",
-							"__grid": [
-								44,
-								12
-							],
-							"__pivot": [
-								0.5,
-								1
-							],
-							"__tags": [],
-							"__tile": null,
-							"__smartColor": "#E43B44",
-							"iid": "a0c63ec5-8868-4fd3-880f-f6d36d079fc9",
-							"width": 16,
-							"height": 16,
-							"defUid": 7,
-							"px": [
-								712,
-								208
-							],
-							"fieldInstances": [],
-							"__worldX": 2552,
+							"__worldX": 2392,
 							"__worldY": -64
 						},
 						{
@@ -4537,6 +4512,7 @@
 						0,
 						0,
 						0,
+						1,
 						0,
 						0,
 						0,
@@ -4555,8 +4531,7 @@
 						0,
 						0,
 						0,
-						0,
-						0,
+						1,
 						0,
 						0,
 						0,
@@ -4848,31 +4823,6 @@
 							"fieldInstances": [],
 							"__worldX": 3448,
 							"__worldY": -168
-						},
-						{
-							"__identifier": "Walker",
-							"__grid": [
-								40,
-								12
-							],
-							"__pivot": [
-								0.5,
-								1
-							],
-							"__tags": [],
-							"__tile": null,
-							"__smartColor": "#E43B44",
-							"iid": "5ef9d3f7-6476-43d0-be76-b5d86e21fd8f",
-							"width": 16,
-							"height": 16,
-							"defUid": 7,
-							"px": [
-								648,
-								208
-							],
-							"fieldInstances": [],
-							"__worldX": 3448,
-							"__worldY": -64
 						},
 						{
 							"__identifier": "MovingPlatform",
@@ -7733,7 +7683,7 @@
 						0,
 						0,
 						0,
-						0,
+						1,
 						0,
 						0,
 						0,
@@ -9070,7 +9020,7 @@
 						{
 							"__identifier": "ShieldGuard",
 							"__grid": [
-								16,
+								13,
 								10
 							],
 							"__pivot": [
@@ -9085,11 +9035,11 @@
 							"height": 16,
 							"defUid": 38,
 							"px": [
-								264,
+								216,
 								176
 							],
 							"fieldInstances": [],
-							"__worldX": 5624,
+							"__worldX": 5576,
 							"__worldY": -416
 						},
 						{
@@ -9685,7 +9635,7 @@
 						0,
 						0,
 						0,
-						0,
+						1,
 						0,
 						0,
 						0,
@@ -10284,34 +10234,9 @@
 							"__worldY": -384
 						},
 						{
-							"__identifier": "Walker",
-							"__grid": [
-								6,
-								12
-							],
-							"__pivot": [
-								0.5,
-								1
-							],
-							"__tags": [],
-							"__tile": null,
-							"__smartColor": "#E43B44",
-							"iid": "4d4efb49-7f8a-4274-8a4a-780846f51f1a",
-							"width": 16,
-							"height": 16,
-							"defUid": 7,
-							"px": [
-								104,
-								208
-							],
-							"fieldInstances": [],
-							"__worldX": 6232,
-							"__worldY": -368
-						},
-						{
 							"__identifier": "ShieldGuard",
 							"__grid": [
-								30,
+								26,
 								12
 							],
 							"__pivot": [
@@ -10326,17 +10251,17 @@
 							"height": 16,
 							"defUid": 38,
 							"px": [
-								488,
+								424,
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 6616,
+							"__worldX": 6552,
 							"__worldY": -368
 						},
 						{
 							"__identifier": "Checkpoint",
 							"__grid": [
-								25,
+								30,
 								12
 							],
 							"__pivot": [
@@ -10351,11 +10276,11 @@
 							"height": 64,
 							"defUid": 31,
 							"px": [
-								408,
+								488,
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 6536,
+							"__worldX": 6616,
 							"__worldY": -368
 						},
 						{
@@ -11043,7 +10968,7 @@
 						0,
 						0,
 						0,
-						0,
+						1,
 						0,
 						0,
 						0,
@@ -11078,7 +11003,7 @@
 						0,
 						0,
 						0,
-						0,
+						1,
 						0,
 						0,
 						0,
