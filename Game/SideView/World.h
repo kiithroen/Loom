@@ -162,6 +162,8 @@ public:
     World(const World&) = delete;
     World& operator=(const World&) = delete;
 
+    // LoadScripts·ReloadScripts 가 스크립트 폴더 위에 얹을 모드 스크립트 폴더(framework::ModScriptDirs, ScriptRuntime::LoadDirectory 의 mods)
+    void SetScriptMods(std::vector<std::filesystem::path> mods) { scriptMods_ = std::move(mods); }
     // dir 의 스크립트를 read 로 읽어 컴파일해 바꾸고 방을 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
     bool LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadSource(std::string_view source, std::string& error);
@@ -312,6 +314,7 @@ private:
     CharacterAnim* FindAnim(int instance);
 
     loom::ScriptRuntime runtime_;
+    std::vector<std::filesystem::path> scriptMods_;
     std::shared_ptr<loom::StandardRandom> scriptRandom_;  // 스크립트 표준 라이브러리 난수. Reset 이 seed_ 로 되돌린다
     uint64_t seed_ = 1;
     std::vector<CharacterSheet> sprites_;  // 재생기가 가리키므로 플레이어·잡몹보다 먼저 만들고 늦게 없앤다

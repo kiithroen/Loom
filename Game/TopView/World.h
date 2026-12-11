@@ -590,6 +590,8 @@ public:
     void SetGameMode(std::string scriptName);
     std::string_view GameMode() const { return gameModeScript_; }
 
+    // LoadScripts·ReloadScripts 가 스크립트 폴더 위에 얹을 모드 스크립트 폴더(framework::ModScriptDirs, ScriptRuntime::LoadDirectory 의 mods)
+    void SetScriptMods(std::vector<std::filesystem::path> mods) { scriptMods_ = std::move(mods); }
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadScript(const std::filesystem::path& path, std::string& error);
@@ -947,6 +949,7 @@ private:
     void FxSpin(float x, float y);
 
     loom::ScriptRuntime runtime_;
+    std::vector<std::filesystem::path> scriptMods_;
     std::shared_ptr<loom::StandardRandom> random_;  // 스크립트 표준 라이브러리 난수. Reset 이 런 시드로 맞춘다
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";

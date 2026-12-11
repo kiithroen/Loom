@@ -42,7 +42,7 @@ World::World() {
 }
 
 bool World::LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read, scriptMods_)) {
         return false;
     }
     ForgetInstances();
@@ -60,7 +60,7 @@ bool World::LoadSource(std::string_view source, std::string& error) {
 }
 
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read, scriptMods_)) {
         return false;
     }
     ForgetInstances();

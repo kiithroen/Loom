@@ -452,6 +452,66 @@ static bool TestReadFolderFiles(std::string& reason) {
     return true;
 }
 
+// ScriptRuntime::LoadDirectory 의 mods: 같은 상대 경로는 뒤 폴더 것이 이기고 새 파일은 더해지며, 모드 파일 오류에는 모드 폴더 경로가 보인다.
+// 돌던 모듈이 있으면 깨진 모드는 실패로 끝나 모듈을 그대로 두고, 첫 로드에서는 모드를 빼고 읽은 뒤 모드 오류를 남긴다
+static bool TestLoadDirectoryMods(std::string& reason) {
+    const fs::path root = fs::temp_directory_path() / "loom_load_directory_mods_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path base = root / "Scripts";
+    const fs::path modA = root / "Mods" / "A" / "Scripts";
+    const fs::path modB = root / "Mods" / "B" / "Scripts";
+    const fs::path broken = root / "Mods" / "C" / "Scripts";
+    for (const fs::path& d : {base / "Enemies", modA / "Enemies", modB, broken}) {
+        fs::create_directories(d, ec);
+    }
+    auto writeFile = [](const fs::path& path, std::string_view text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+    auto script = [](std::string_view name) { return "script " + std::string(name) + " {\n    initial state Idle {\n    }\n}\n"; };
+    writeFile(base / "Player.loom", script("Player"));
+    writeFile(base / "Enemies" / "Walker.loom", script("Walker"));
+    writeFile(modA / "Enemies" / "Walker.loom", script("WalkerA"));  // 기본 파일을 바꾼다
+    writeFile(modA / "Bat.loom", script("Bat"));                     // 새 파일
+    writeFile(modB / "Bat.loom", script("BatB"));                    // 앞 모드의 파일을 바꾼다
+    writeFile(broken / "Bad.loom", "script Bad {\n");
+    auto fail = [&](std::string why) {
+        reason = std::move(why);
+        fs::remove_all(root, ec);
+        return false;
+    };
+
+    loom::ScriptRuntime rt;
+    loom::AddStandardLibrary(rt.Host());
+    std::string err;
+    const std::vector<fs::path> mods{modA, modB};
+    if (!rt.LoadDirectory(base, err, 60, loom::ReadFolderFiles, mods) || !err.empty()) {
+        return fail("모드 두 개를 얹은 읽기가 실패했다: " + err);
+    }
+    const loom::Module* module = rt.Module();
+    if (module->FindScript("Player") < 0 || module->FindScript("Walker") >= 0 || module->FindScript("WalkerA") < 0 ||
+        module->FindScript("Bat") >= 0 || module->FindScript("BatB") < 0) {
+        return fail("같은 상대 경로는 뒤 폴더 파일로 바꾸고 새 파일은 더해야 한다");
+    }
+    const std::vector<fs::path> brokenMods{modA, broken};
+    if (rt.LoadDirectory(base, err, 60, loom::ReadFolderFiles, brokenMods) || rt.Module() != module ||
+        err.find("Mods/C/Scripts/Bad.loom") == std::string::npos) {
+        return fail("돌던 모듈이 있을 때 깨진 모드는 실패하고 모듈을 두며 오류에 모드 파일 경로가 보여야 한다: " + err);
+    }
+
+    loom::ScriptRuntime fresh;
+    loom::AddStandardLibrary(fresh.Host());
+    err.clear();
+    if (!fresh.LoadDirectory(base, err, 60, loom::ReadFolderFiles, brokenMods) || !fresh.Module() ||
+        fresh.Module()->FindScript("Walker") < 0 || fresh.Module()->FindScript("WalkerA") >= 0 ||
+        err.find("모드를 빼고") == std::string::npos || err.find("Bad.loom") == std::string::npos) {
+        return fail("첫 로드에서 깨진 모드는 빼고 기본 폴더만 읽은 뒤 모드 오류를 남겨야 한다: " + err);
+    }
+    fs::remove_all(root, ec);
+    return true;
+}
+
 static bool TestCoreTickStats(std::string& reason) {
     const char* src = R"(
 script Counter {
@@ -1379,6 +1439,7 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
     RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);
+    RunTest("Api/load_directory_mods", TestLoadDirectoryMods, passed, failed);
     RunTest("Api/runtime_error_sink", TestRuntimeErrorSink, passed, failed);
     RunTest("Scheduler/flush_inside_tick", TestFlushEventsInsideTick, passed, failed);
 }

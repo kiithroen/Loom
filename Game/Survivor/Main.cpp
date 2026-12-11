@@ -66,10 +66,11 @@ int main(int argc, char** argv) {
 
     auto loadAssets = [&](bool initial) {
         std::string error;
+        world.SetScriptMods(framework::ModScriptDirs(assetRoot));
         if (initial || !loaded) {
             world.SetSeed(NewSeed());
             loaded = world.LoadScripts(assetRoot / "Scripts", error, framework::ReadAssetFolder);
-            hotReload.Watch({assetRoot / "Scripts", assetRoot / "Assets"});
+            hotReload.Watch({assetRoot / "Scripts", assetRoot / "Mods", assetRoot / "Assets"});
         } else {
             world.ReloadScripts(assetRoot / "Scripts", error, framework::ReadAssetFolder);
         }

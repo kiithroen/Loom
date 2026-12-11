@@ -94,11 +94,11 @@ host.BindWait("WaitMoveTo(target)", [world](HostSelf self, int64_t target) -> Wa
 
 - `Host::ExportManifestJson()` 은 enum 과 함수 시그니처(`paramNames` 포함)를 등록 순서의 JSON 으로 낸다. 게임 실행 파일은 `--dump-host <경로>` 면 이것만 쓰고 끝나고, `build.bat` 이 이렇게 `Game/<게임>/host_manifest.json` 을 다시 쓴다
 - `Host::ImportManifestJson()` 은 호스트에 합친다. 있는 이름은 시그니처가 같아야 하고, 새 함수는 부르면 런타임 오류를 내는 자리표시자다. 실패하면 `Host` 를 바꾸지 않는다
-- `loom check --host Game/<게임>/host_manifest.json <파일|폴더>...` 는 게임 빌드 없이 컴파일 검사한다. `--host` 가 없으면 표준 함수만, `--test-host` 는 테스트 함수를 더한다. 스크립트를 고칠 때는 C++ 대신 매니페스트에서 이름을 찾는다
+- `loom check --host Game/<게임>/host_manifest.json <파일|폴더>...` 는 게임 빌드 없이 컴파일 검사한다. `--host` 가 없으면 표준 함수만, `--test-host` 는 테스트 함수를 더한다. `--mod <모드 폴더>`(여러 번)는 기본 스크립트 폴더 하나 위에 게임과 같은 규칙으로 모드를 얹어 검사한다([`framework.md`](framework.md) "모드"). 스크립트를 고칠 때는 C++ 대신 매니페스트에서 이름을 찾는다
 
 ## 호스트 쪽 도구
 
-- `ScriptRuntime` 은 호스트·모듈·스케줄러·런타임 오류를 묶는다. 스크립트 폴더(하위 폴더까지 상대 경로 순서)나 바이트코드를 읽어 모듈을 바꾸고, 컴파일이 실패하거나 `ModuleCheck` 가 거절하면 돌던 모듈과 스케줄러를 그대로 둔다. 그래서 핫 리로드가 실패해도 게임은 계속 돈다. 바꾸면 옛 트랙을 끊고 문자열 풀도 새로 만들므로 옛 `StringId` 를 들고 있지 않는다
+- `ScriptRuntime` 은 호스트·모듈·스케줄러·런타임 오류를 묶는다. 스크립트 폴더(하위 폴더까지 상대 경로 순서, `LoadDirectory` 의 `mods` 로 모드 폴더를 얹는다)나 바이트코드를 읽어 모듈을 바꾸고, 컴파일이 실패하거나 `ModuleCheck` 가 거절하면 돌던 모듈과 스케줄러를 그대로 둔다. 그래서 핫 리로드가 실패해도 게임은 계속 돈다. 바꾸면 옛 트랙을 끊고 문자열 풀도 새로 만들므로 옛 `StringId` 를 들고 있지 않는다
 - `RuntimeTools.h`: `TraceRecorder` 는 상태 전환·이벤트·시그널의 최근 줄을 남긴다(건 스케줄러보다 오래 살아야 한다). `FormatRuntimeError` 는 오류와 호출 스택을 로그 여러 줄로 적는다. `ReadFolderFiles` 는 순회 순서에 기대지 않는 폴더 읽기, `SourceWatcher` 는 핫 리로드 감지, `DumpHostManifest` 는 `--dump-host` 처리다
 - `HeadlessTest.h` 는 테스트 실행 파일의 러너 도우미다. 테스트 함수는 실패하면 `reason` 에 사유를 적고 `false` 를 돌려준다
 - `Loom/Json.h` 는 매니페스트·LDtk·데이터 파일을 읽는 DOM 이다(쓰기는 없다). RFC 8259 를 엄격히 따르고 중첩 깊이에 한도가 있으며, 소수점·지수 없는 정수 리터럴은 정확한 int64 로 든다. 오류는 `줄:칸: 까닭`, `JsonReader` 는 `경로: 까닭` 으로 자리를 알린다

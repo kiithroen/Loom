@@ -85,5 +85,5 @@
 
 - 검증은 `build.bat topview`(묶음 하나는 `build.bat topview combat`). `.loom` 만 고쳤으면 `build\Debug\loom.exe check --host Game/TopView/host_manifest.json Game/TopView/Scripts/`.
 - 캡처: `build\Debug\loom_topview_capture.exe <장면> <출력.png>`(데스크톱). 고른 틱들을 게임과 같은 CRT 설정으로 한 시트에 찍는다. 인자 없이 실행하면 장면 목록이 나온다.
-- 핫 리로드: 데스크톱 개발 구성에서 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 가 바뀌거나 F5 를 누르면 다시 읽고, 실패하면 이전 상태를 둔다.
+- 핫 리로드: 데스크톱 개발 구성에서 `Scripts/`·`Mods/`·`Rooms/`·`Data/`·`Assets/` 가 바뀌거나 F5 를 누르면 다시 읽고, 실패하면 이전 상태를 둔다.
 - 디버그 패널(`DebugUi.*`, [`framework.md`](framework.md))은 개발 구성에만 링크한다. 게임 탭 `Player`·`Gear`·`Combat`·`Dungeon` 이 무적·장비 교체·적 소환·강제 클리어·층 점프를 준다. 프로파일러를 켜면 스킬 버튼이 부하 시험 적을 띄운다(`SpawnStressEnemies`).

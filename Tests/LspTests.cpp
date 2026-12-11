@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdint>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -500,6 +501,76 @@ bool RunLspServerRoundTripTest(std::string& reason) {
                   "인자 타입 오류의 진단: " + diagnostics);
 }
 
+// 모드 폴더(<매니페스트 폴더>/Mods/<모드>/Scripts)의 파일은 기본 Scripts 위에 그 모드를 얹은 프로젝트로 묶는다: 기본 파일의 상수로 가고,
+// 같은 상대 경로의 기본 파일은 모드 파일로 바뀌어 스크립트 이름이 겹치지 않으며, 진단은 모드 폴더 파일에만 보낸다
+bool RunLspModProjectTest(std::string& reason) {
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_mod_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const fs::path mod = dir / "Mods" / "More" / "Scripts";
+    fs::create_directories(dir / "Scripts", ec);
+    fs::create_directories(mod / "Enemies", ec);
+    loom::FakeWorld world;
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << MakeLspHost(world).ExportManifestJson();
+    auto script = [](std::string_view name, std::string_view field) {
+        return "script " + std::string(name) + "\n{\n    " + std::string(field) + "\n\n    initial state Idle\n    {\n    }\n}\n";
+    };
+    std::ofstream(dir / "Scripts" / "consts.loom", std::ios::binary) << "const int SPEED = 3;\n";
+    std::ofstream(dir / "Scripts" / "enemy.loom", std::ios::binary) << script("Enemy", "int hp = 1;");
+    const std::string enemy = script("Enemy", "int hp = SPEED;");
+    std::ofstream(mod / "enemy.loom", std::ios::binary) << enemy;
+    std::ofstream(mod / "Enemies" / "bat.loom", std::ios::binary) << script("Bat", "int hp = SPEED + true;");  // 타입 오류
+
+    const std::string uri = Uri(mod / "enemy.loom");
+    const size_t at = enemy.find("SPEED");
+    const int line = static_cast<int>(std::count(enemy.begin(), enemy.begin() + static_cast<long long>(at), '\n'));
+    const int col = static_cast<int>(at - enemy.rfind('\n', at) - 1);
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    in += Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + uri +
+                                                   "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" + Escape(enemy) + "\"}}");
+    in += Request(2, "textDocument/definition", PositionParams(uri, line, col + 1));
+    in += Request(3, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+
+    std::string definition;
+    if (const loom::JsonValue* m = ResponseTo(messages, 2)) {
+        Flatten(*m, definition);
+    }
+    // URI 꼬리 → 그 URI 로 마지막에 보낸 진단 수
+    std::map<std::string, size_t> published;
+    for (const loom::JsonValue& m : messages) {
+        const loom::JsonValue* method = m.Find("method");
+        const loom::JsonValue* params = m.Find("params");
+        if (!method || method->AsString() != "textDocument/publishDiagnostics" || !params) {
+            continue;
+        }
+        const std::string& u = params->Find("uri")->AsString();
+        const size_t mods = u.find("/Mods/");
+        const size_t scripts = u.find("/Scripts/");
+        published[mods != std::string::npos ? u.substr(mods) : scripts != std::string::npos ? u.substr(scripts) : u] =
+            params->Find("diagnostics")->Items().size();
+    }
+    auto count = [&](const std::string& tail) {
+        auto it = published.find(tail);
+        return it == published.end() ? std::string("없음") : std::to_string(it->second);
+    };
+    return Expect(definition.find("/Scripts/consts.loom") != std::string::npos && definition.find("Mods") == std::string::npos,
+                  reason, "모드 파일의 SPEED 는 기본 폴더의 consts.loom 으로 간다: " + definition) &&
+           Expect(count("/Mods/More/Scripts/enemy.loom") == "0", reason,
+                  "기본 enemy.loom 을 바꾼 모드 파일은 이름이 겹치지 않아 진단이 없다: " + count("/Mods/More/Scripts/enemy.loom")) &&
+           Expect(count("/Mods/More/Scripts/Enemies/bat.loom") != "0" && count("/Mods/More/Scripts/Enemies/bat.loom") != "없음", reason,
+                  "모드 하위 폴더 파일의 타입 오류를 보낸다") &&
+           Expect(count("/Scripts/consts.loom") == "없음" && count("/Scripts/enemy.loom") == "없음", reason,
+                  "모드 프로젝트는 기본 폴더 파일의 진단을 보내지 않는다");
+}
+
 bool RunLspEdgeCasesTest(std::string& reason) {
     // 1. 초기값에 TokenKind::Error 가 있어도 InitializerText 가 크래시하지 않는다
     {
@@ -636,6 +707,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/references_rename", RunLspReferencesRenameTest, passed, failed);
     RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
+    RunTest("Lsp/mod_project", RunLspModProjectTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
 }

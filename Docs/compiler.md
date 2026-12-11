@@ -14,7 +14,7 @@
 - 진입점은 `CompileSource`(원문 하나)와 `CompileUnits`(여러 파일)다. `CompileUnits` 는 모든 파일의 파싱 오류를 파일 순서대로 모으고, 하나라도 있으면 컴파일하지 않는다. 없으면 맨 바깥 문장을 파일 순서대로 이어 붙여 한 프로그램(이름 공간 하나, main 하나)으로 컴파일한다
 - 명령마다 만든 토큰의 줄·열·파일(`Token::file`)을 `Proto::positions` 에 넣는다. 이항 연산은 연산자 토큰이라 런타임 오류가 연산자를 가리킨다
 - 명령 목록과 형식은 `Include/Loom/Opcode.h` 의 `LOOM_OPCODES` 가 원본이다
-- CLI(`Source/Cli/Main.cpp`): `loom tokens|ast|dis|run|ticks [--no-fold] <파일>...` 은 단계별 덤프·실행, `loom check` 는 검사만, `loom build -o <출력>` 은 바이트코드를 쓴다
+- CLI(`Source/Cli/Main.cpp`): `loom tokens|ast|dis|run|ticks [--no-fold] <파일>...` 은 단계별 덤프·실행, `loom check` 는 검사만(`--mod` 로 모드 폴더를 얹는다), `loom build -o <출력>` 은 바이트코드를 쓴다
 
 ## 렉서
 

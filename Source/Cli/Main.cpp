@@ -58,6 +58,7 @@ int Usage() {
     std::fputs(
         "사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n"
         "        loom check [--host <manifest.json>] [--test-host] [--tick-rate N] [--no-fold] <파일|디렉터리>...\n"
+        "        loom check [옵션] --mod <모드 폴더> [--mod <모드 폴더>]... <기본 스크립트 폴더>\n"
         "        loom build [--no-fold] [--tick-rate N] [--host <manifest.json>] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]\n"
         "        loom lsp [--stdio]\n",
         stderr);
@@ -82,6 +83,28 @@ bool CollectSourceFiles(const std::vector<const char*>& inputs, std::vector<std:
         } else {
             outPaths.push_back(raw);
         }
+    }
+    return true;
+}
+
+// 기본 스크립트 폴더 위에 모드 폴더를 차례로 얹은 파일 목록. 게임 런타임(ScriptRuntime::LoadDirectory 의 mods)과 같은 규칙이다
+bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods, std::vector<std::string>& outPaths) {
+    std::vector<std::vector<loom::FolderEntry>> layers;
+    for (size_t i = 0; i <= mods.size(); i++) {
+        const std::filesystem::path dir(i == 0 ? base : mods[i - 1]);
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec)) {
+            std::fprintf(stderr, "스크립트 폴더가 아니다: %s\n", dir.string().c_str());
+            return false;
+        }
+        std::string error;
+        if (!loom::ListFolderFiles(dir, ".loom", "스크립트", layers.emplace_back(), error)) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return false;
+        }
+    }
+    for (const loom::FolderEntry& f : loom::OverlayByName(std::move(layers))) {
+        outPaths.push_back(f.path.string());
     }
     return true;
 }
@@ -120,6 +143,7 @@ int RunCheck(int argc, char** argv) {
     bool testHost = false;
     std::string hostManifestPath;
     std::vector<const char*> inputs;
+    std::vector<const char*> mods;
 
     for (int i = 2; i < argc; i++) {
         std::string_view arg = argv[i];
@@ -129,6 +153,8 @@ int RunCheck(int argc, char** argv) {
             testHost = true;
         } else if (arg == "--host" && i + 1 < argc) {
             hostManifestPath = argv[++i];
+        } else if (arg == "--mod" && i + 1 < argc) {
+            mods.push_back(argv[++i]);
         } else if (arg == "--tick-rate" && i + 1 < argc) {
             options.tickRate = std::atoi(argv[++i]);
             if (options.tickRate <= 0) {
@@ -148,7 +174,15 @@ int RunCheck(int argc, char** argv) {
     }
 
     std::vector<std::string> paths;
-    if (!CollectSourceFiles(inputs, paths)) {
+    if (!mods.empty()) {
+        if (inputs.size() != 1) {
+            std::fputs("--mod 는 기본 스크립트 폴더 하나와 함께 쓴다\n", stderr);
+            return 2;
+        }
+        if (!CollectLayeredFiles(inputs[0], mods, paths)) {
+            return 1;
+        }
+    } else if (!CollectSourceFiles(inputs, paths)) {
         return 1;
     }
     if (paths.empty()) {

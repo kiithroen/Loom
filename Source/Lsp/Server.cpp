@@ -58,6 +58,13 @@ std::string NormalizePath(std::string path) {
 // 대소문자를 가리지 않는 비교 열쇠(Windows 파일 시스템)
 std::string PathKey(std::string_view path) { return Lower(NormalizePath(std::string(path))); }
 
+// path 가 dir 이거나 그 아래인지 본다(대소문자를 가리지 않는다)
+bool UnderDir(std::string_view path, std::string_view dir) {
+    const std::string pathKey = PathKey(path);
+    const std::string dirKey = PathKey(dir);
+    return pathKey == dirKey || pathKey.starts_with(dirKey + "/");
+}
+
 fs::path ToFsPath(std::string_view utf8) {
     std::u8string u8(utf8.begin(), utf8.end());
     return fs::path(u8);
@@ -381,9 +388,10 @@ struct OpenDoc {
 };
 
 // 함께 컴파일하는 묶음 하나. 매니페스트가 있으면 스크립트 뿌리 폴더(매니페스트 폴더 바로 아래 폴더, 예: Game/X/Scripts)와
-// 그 하위 폴더의 .loom 전부, 없으면 파일 하나(테스트 호스트)다
+// 그 하위 폴더의 .loom 전부, 없으면 파일 하나(테스트 호스트)다. 모드 프로젝트는 기본 뿌리(baseDir) 위에 모드 폴더(dir)를 얹는다
 struct ProjectEntry {
-    std::string dir;  // 스크립트 뿌리 폴더(매니페스트가 없으면 파일의 폴더)
+    std::string dir;  // 스크립트 뿌리 폴더(매니페스트가 없으면 파일의 폴더, 모드 프로젝트면 모드 스크립트 폴더)
+    std::string baseDir;  // 모드 프로젝트일 때만: 그 아래 깔리는 기본 스크립트 뿌리(<매니페스트 폴더>/Scripts)
     std::string singleFile;  // 매니페스트가 없을 때만
     std::string manifestPath;
     fs::file_time_type manifestTime{};
@@ -630,8 +638,7 @@ void Server::Handle(const JsonValue& message) {
                             entry->dirty = entry->diagnosticsDirty = true;
                         }
                     } else if (!entry->dir.empty()) {
-                        const std::string entryDirKey = PathKey(entry->dir);
-                        if (dirKey == entryDirKey || dirKey.starts_with(entryDirKey + "/")) {
+                        if (UnderDir(dirKey, entry->dir) || (!entry->baseDir.empty() && UnderDir(dirKey, entry->baseDir))) {
                             entry->dirty = entry->diagnosticsDirty = true;
                         }
                     }
@@ -751,7 +758,40 @@ static std::string ScriptRootFor(const std::string& dir, const std::string& mani
     return dir;
 }
 
+// 모드 스크립트 폴더 규약은 <매니페스트 폴더>/Mods/<모드>/Scripts 다. dir 에서 위로 올라가며 이 꼴의 폴더를 찾는다. 못 찾으면 빈 값이다
+struct ModRoot {
+    std::string scriptsDir;
+    std::string manifestDir;
+};
+
+static ModRoot FindModRoot(const std::string& dir) {
+    std::string current = dir;
+    for (int depth = 0; depth < 8 && !current.empty(); depth++) {
+        const std::string mods = ParentDir(ParentDir(current));
+        const std::string manifestDir = ParentDir(mods);
+        if (!manifestDir.empty() && Lower(FileName(current)) == "scripts" && Lower(FileName(mods)) == "mods") {
+            std::error_code ec;
+            if (fs::is_regular_file(ToFsPath(manifestDir + "/host_manifest.json"), ec)) {
+                return {current, manifestDir};
+            }
+        }
+        current = ParentDir(current);
+    }
+    return {};
+}
+
 ProjectEntry& Server::ProjectFor(const std::string& path) {
+    // 모드 폴더 아래 파일은 기본 Scripts 위에 그 모드 하나를 얹은 프로젝트로 묶는다
+    if (ModRoot mod = FindModRoot(ParentDir(path)); !mod.scriptsDir.empty()) {
+        auto& slot = projects_[PathKey(mod.scriptsDir)];
+        if (!slot) {
+            slot = std::make_unique<ProjectEntry>();
+            slot->dir = mod.scriptsDir;
+            slot->baseDir = mod.manifestDir + "/Scripts";
+            slot->manifestPath = mod.manifestDir + "/host_manifest.json";
+        }
+        return *slot;
+    }
     std::string manifest = FindManifest(ParentDir(path));
     std::string dir = manifest.empty() ? ParentDir(path) : ScriptRootFor(ParentDir(path), manifest);
     std::string key = manifest.empty() ? PathKey(path) : PathKey(dir);
@@ -774,6 +814,12 @@ void Server::MarkDirty(const std::string& path) {
     ProjectEntry& entry = ProjectFor(path);
     entry.dirty = true;
     entry.diagnosticsDirty = true;
+    // 기본 폴더 파일이 바뀌면 그 위에 모드를 얹은 프로젝트도 다시 묶는다
+    for (auto& [key, other] : projects_) {
+        if (!other->baseDir.empty() && UnderDir(path, other->baseDir)) {
+            other->dirty = other->diagnosticsDirty = true;
+        }
+    }
 }
 
 void Server::LoadHost(ProjectEntry& entry) {
@@ -822,31 +868,36 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
     if (!entry.singleFile.empty()) {
         paths.push_back(entry.singleFile);
     } else {
-        // 게임 런타임(loom::ReadFolderFiles)과 같이 하위 폴더까지 뿌리 기준 상대 경로 순서로 컴파일한다.
-        // 디스크에 아직 없는 열린 문서도 뿌리 아래면 넣는다
-        std::vector<FolderEntry> listed;
-        std::string listError;
-        ListFolderFiles(ToFsPath(entry.dir), ".loom", "스크립트", listed, listError);
-        for (const FolderEntry& item : listed) {
+        // 게임 런타임(ScriptRuntime::LoadDirectory)과 같이 층(기본 뿌리, 모드 폴더)마다 하위 폴더까지 나열하고, 같은 상대 경로는
+        // 위 층 것으로 바꿔 상대 경로 순서로 컴파일한다. 디스크에 아직 없는 열린 문서도 층 폴더 아래면 넣는다
+        std::vector<std::string> layerDirs;
+        if (!entry.baseDir.empty()) {
+            layerDirs.push_back(entry.baseDir);
+        }
+        layerDirs.push_back(entry.dir);
+        std::vector<std::vector<FolderEntry>> layers;
+        for (const std::string& layerDir : layerDirs) {
+            std::vector<FolderEntry>& listed = layers.emplace_back();
+            std::string listError;
+            ListFolderFiles(ToFsPath(layerDir), ".loom", "스크립트", listed, listError);
+            const std::string dirKey = PathKey(layerDir) + "/";
+            for (const auto& [key, doc] : docs_) {
+                if (!key.starts_with(dirKey) || !doc.path.ends_with(".loom")) {
+                    continue;
+                }
+                const std::string rel = NormalizePath(doc.path).substr(dirKey.size());
+                if (rel.starts_with('.') || rel.find("/.") != std::string::npos) {
+                    continue;
+                }
+                if (std::none_of(listed.begin(), listed.end(),
+                                 [&](const FolderEntry& f) { return PathKey(FromFsPath(f.path)) == key; })) {
+                    listed.push_back({ToFsPath(doc.path), rel});
+                }
+            }
+        }
+        for (const FolderEntry& item : OverlayByName(std::move(layers))) {
             paths.push_back(FromFsPath(item.path));
         }
-        const std::string dirKey = PathKey(entry.dir) + "/";
-        for (const auto& [key, doc] : docs_) {
-            if (!key.starts_with(dirKey) || !doc.path.ends_with(".loom")) {
-                continue;
-            }
-            const std::string_view rel = std::string_view(key).substr(dirKey.size());
-            if (rel.starts_with('.') || rel.find("/.") != std::string_view::npos) {
-                continue;
-            }
-            if (std::none_of(paths.begin(), paths.end(), [&](const std::string& p) { return PathKey(p) == key; })) {
-                paths.push_back(doc.path);
-            }
-        }
-        const size_t rootLength = dirKey.size();
-        std::sort(paths.begin(), paths.end(), [rootLength](const std::string& a, const std::string& b) {
-            return std::string_view(a).substr(std::min(rootLength, a.size())) < std::string_view(b).substr(std::min(rootLength, b.size()));
-        });
     }
     std::vector<Project::FileInput> inputs;
     for (const std::string& path : paths) {
@@ -918,6 +969,10 @@ void Server::PublishDiagnostics() {
         entry.diagnosticsDirty = false;
         EnsureBuilt(entry);
         const Project& project = entry.project;
+        // 모드 프로젝트는 모드 폴더 파일의 진단만 보낸다. 기본 폴더 파일은 기본 프로젝트가 맡고, 모드 때문에 기본 파일에서 난 오류는
+        // 모드의 첫 파일 맨 앞에 "기본 스크립트 <상대 경로>:줄:칸" 으로 모은다
+        auto own = [&](int file) { return entry.baseDir.empty() || UnderDir(project.File(file).path, entry.dir); };
+        std::vector<std::string> baseErrors;
         std::map<int, std::vector<std::string>> byFile;
         for (const Diagnostic& d : project.Compile()) {
             int file = -1;
@@ -931,6 +986,12 @@ void Server::PublishDiagnostics() {
                 continue;
             }
             const SourceFile& f = project.File(file);
+            if (!own(file)) {
+                const std::string rel = f.path.size() > entry.baseDir.size() ? f.path.substr(entry.baseDir.size() + 1) : f.path;
+                baseErrors.push_back("기본 스크립트 " + rel + ":" + std::to_string(d.line) + ":" + std::to_string(d.column) + ": " +
+                                     d.message);
+                continue;
+            }
             // 오류 자리의 토큰을 밑줄 범위로 쓴다
             Position start{std::max(d.line, 1), std::max(d.column, 1)};
             Position end{start.line, start.column + 1};
@@ -947,6 +1008,18 @@ void Server::PublishDiagnostics() {
         }
         std::set<std::string> now;
         for (int i = 0; i < project.FileCount(); i++) {
+            if (!own(i)) {
+                continue;
+            }
+            if (!baseErrors.empty()) {
+                for (const std::string& message : baseErrors) {
+                    byFile[i].push_back(JObj({{"range", JRange(project.File(i), {{1, 1}, {1, 1}})},
+                                              {"severity", JNum(1)},
+                                              {"source", JStr("loom")},
+                                              {"message", JStr(message)}}));
+                }
+                baseErrors.clear();
+            }
             std::string uri = UriOf(entry, i);
             now.insert(uri);
             Notify("textDocument/publishDiagnostics",
@@ -1128,7 +1201,8 @@ void Server::DiscoverProjects() {
                 firstLoom = FromFsPath(item.path());
             }
         }
-        if (!firstLoom.empty() && !FindManifest(ParentDir(firstLoom)).empty()) {
+        if (!firstLoom.empty() &&
+            (!FindModRoot(ParentDir(firstLoom)).scriptsDir.empty() || !FindManifest(ParentDir(firstLoom)).empty())) {
             ProjectFor(firstLoom);
         }
         if (depth > 0) {
@@ -1156,6 +1230,9 @@ std::string Server::WorkspaceSymbols(const JsonValue* params) {
         const Project& project = entry.project;
         for (int id : project.FindSymbols(query)) {
             const Symbol& s = project.Sym(id);
+            if (!entry.baseDir.empty() && !UnderDir(project.File(s.file).path, entry.dir)) {
+                continue;  // 모드 프로젝트에 깔린 기본 파일의 기호는 기본 프로젝트가 낸다
+            }
             std::string container = s.parent >= 0 ? project.Sym(s.parent).name : std::string();
             out.push_back(JObj({{"name", JStr(s.name)},
                                 {"kind", JNum(LspSymbolKind(s.kind))},

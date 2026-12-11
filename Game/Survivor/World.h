@@ -198,6 +198,8 @@ public:
     World();
     ~World();
 
+    // LoadScripts·ReloadScripts 가 스크립트 폴더 위에 얹을 모드 스크립트 폴더(framework::ModScriptDirs, ScriptRuntime::LoadDirectory 의 mods)
+    void SetScriptMods(std::vector<std::filesystem::path> mods) { scriptMods_ = std::move(mods); }
     // dir 의 스크립트를 read 로 읽어 컴파일해 바꾸고 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
     bool LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadSource(std::string_view source, std::string& error);
@@ -352,6 +354,7 @@ private:
     int SpawnRing(int kind, int count);
 
     loom::ScriptRuntime runtime_;
+    std::vector<std::filesystem::path> scriptMods_;
     std::shared_ptr<loom::StandardRandom> scriptRandom_;
     uint64_t seed_ = 1;
     loom::StandardRandom rng_{1};  // 월드 난수. C++ 이 정하는 스폰 위치에만 쓴다(스크립트 난수와 따로 둔다)

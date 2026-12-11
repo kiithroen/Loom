@@ -1,7 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
+#include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "raylib.h"
 
@@ -29,6 +33,35 @@ inline std::filesystem::path GameAssetRoot(const std::filesystem::path& devDir) 
     return "/";
 #else
     return DesktopAssetDir(devDir);
+#endif
+}
+
+// 게임 에셋 폴더의 모드 스크립트 폴더(Mods/<모드>/Scripts)들을 모드 폴더 이름(UTF-8 바이트) 오름차순으로 돌려준다. 이 순서로 Scripts 위에
+// 얹으므로(ScriptRuntime::LoadDirectory 의 mods) 이름이 뒤인 모드가 같은 파일을 이긴다. 점으로 시작하는 폴더와 Scripts 가 없는 모드는
+// 건너뛴다. 모드는 데스크톱만 읽는다(웹·안드로이드는 에셋이 묶여 있어 빈 목록)
+inline std::vector<std::filesystem::path> ModScriptDirs(const std::filesystem::path& assetRoot) {
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    (void)assetRoot;
+    return {};
+#else
+    std::vector<std::pair<std::string, std::filesystem::path>> found;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(assetRoot / "Mods", ec), end; !ec && it != end; it.increment(ec)) {
+        const std::u8string u8 = it->path().filename().u8string();
+        std::string name(u8.begin(), u8.end());
+        std::error_code dirEc;
+        if (name.starts_with('.') || !std::filesystem::is_directory(it->path() / "Scripts", dirEc)) {
+            continue;
+        }
+        found.emplace_back(std::move(name), it->path() / "Scripts");
+    }
+    std::sort(found.begin(), found.end());
+    std::vector<std::filesystem::path> dirs;
+    dirs.reserve(found.size());
+    for (auto& [name, dir] : found) {
+        dirs.push_back(std::move(dir));
+    }
+    return dirs;
 #endif
 }
 

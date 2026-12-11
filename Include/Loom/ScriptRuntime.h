@@ -31,9 +31,12 @@ public:
     // 모듈마다 문자열 풀을 새로 만든다. 바꾸면 옛 모듈의 문자열(옛 StringId)은 풀과 함께 버려진다. 실패한 모듈의 문자열도 남지 않는다
     bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
     bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
-    // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약)
+    // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약).
+    // mods 는 dir 위에 차례로 얹는 모드 스크립트 폴더다. 폴더마다 read 로 읽고 같은 상대 경로 파일은 뒤 폴더 것으로 바꾼다(OverlayByName).
+    // 모드 파일의 유닛 이름은 모드 폴더 경로를 붙인 경로라 오류 위치에 어느 모드 파일인지 보인다.
+    // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) mods 없이 다시 읽고, 그것이 성공하면 true 를 돌려주되 error 에 모드 오류를 남긴다
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60,
-                       FolderReader read = ReadFolderFiles);
+                       FolderReader read = ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 
     // 같은 모듈로 스케줄러를 새로 만든다. 옛 스케줄러의 트랙은 끊는다(KillAll)
@@ -58,6 +61,9 @@ public:
 
 private:
     static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
+    // LoadDirectory 의 본체: 되돌아가기 없이 dir 위에 mods 를 얹어 한 번 읽는다
+    bool LoadLayeredDirectory(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
+                              std::string& error, int tickRate, FolderReader read);
     bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::unique_ptr<loom::StringPool> nextStrings,
                         std::string& error);
 
