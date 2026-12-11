@@ -1,7 +1,7 @@
 #pragma once
 
 // 엔티티 없이 띄우는 스크립트 인스턴스 하나를 붙잡는 칸(게임 모드·방 컨트롤러·스킬·유물처럼 한 칸에 하나만 도는 것).
-// 엔티티와 짝짓는 스크립트는 ObjectTable 을 쓴다. 헤드리스(raylib 없음)라 시뮬레이션과 테스트가 같이 쓴다
+// 엔티티와 짝짓는 스크립트는 loom::ObjectTable 을 쓴다. 헤드리스(raylib 없음)라 시뮬레이션과 테스트가 같이 쓴다
 
 #include <span>
 #include <string_view>

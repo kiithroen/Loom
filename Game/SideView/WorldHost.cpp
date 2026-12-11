@@ -21,12 +21,12 @@ void World::RegisterHost() {
 
     // 플레이어·잡몹 몸통 공통. 단위는 Docs/framework.md "월드 좌표와 틱" 규약이다(위치는 몸통 가운데 월드 픽셀, 속도는 px/s).
     // Pos 는 몸통 가운데, Facing 은 -1 왼쪽, 1 오른쪽
-    framework::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) { return loom::Vec2{b.x, b.y}; });
-    framework::BindObjectProperty(runtime_, "Facing", bodies, [](const Body& b) -> int64_t { return b.facing; });
-    framework::BindSelf(host, "IsGrounded", bodies, [](const Body& b) { return b.grounded; });
+    loom::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) { return loom::Vec2{b.x, b.y}; });
+    loom::BindObjectProperty(runtime_, "Facing", bodies, [](const Body& b) -> int64_t { return b.facing; });
+    loom::BindSelf(host, "IsGrounded", bodies, [](const Body& b) { return b.grounded; });
 
     // 플레이어 점프. 점프할 수 있는지는 스크립트가 정한다. 대시 중에 뛰면 대시를 끝내고 착지할 때까지 대시 속도로 난다
-    framework::BindSelf(host, "Jump", players, [](Player& p) {
+    loom::BindSelf(host, "Jump", players, [](Player& p) {
         p.body.vy = -kTuning.jumpSpeed;
         p.body.grounded = false;
         if (p.dashTicks > 0) {
@@ -34,58 +34,58 @@ void World::RegisterHost() {
             p.dashJump = true;
         }
     });
-    framework::BindSelf(host, "CutJump", players, [](Player& p) {
+    loom::BindSelf(host, "CutJump", players, [](Player& p) {
         p.body.vy = std::max(p.body.vy, -kTuning.jumpCutSpeed);
     });
 
     // 잡몹 순찰. Walk 는 바라보는 쪽으로 걷는 속도(px/s)를 정한다
-    framework::BindSelf(host, "Walk(speed)", mobs_, [](Mob& m, double speed) { m.walkSpeed = static_cast<float>(speed); });
-    framework::BindSelf(host, "Turn", mobs_, [](Mob& m) { m.body.facing = -m.body.facing; });
-    framework::BindSelf(host, "BlockedAhead", mobs_, [this](const Mob& m) { return WallAt(m.body, m.body.facing); });
-    framework::BindSelf(host, "LedgeAhead", mobs_, [this](const Mob& m) { return LedgeAhead(m.body); });
+    loom::BindSelf(host, "Walk(speed)", mobs_, [](Mob& m, double speed) { m.walkSpeed = static_cast<float>(speed); });
+    loom::BindSelf(host, "Turn", mobs_, [](Mob& m) { m.body.facing = -m.body.facing; });
+    loom::BindSelf(host, "BlockedAhead", mobs_, [this](const Mob& m) { return WallAt(m.body, m.body.facing); });
+    loom::BindSelf(host, "LedgeAhead", mobs_, [this](const Mob& m) { return LedgeAhead(m.body); });
 
     // 플레이어 원웨이 내려가기·대시·벽 미끄럼·벽점프. 언제 쓸지는 스크립트가 정한다
-    framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
-    framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p.body); });
+    loom::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
+    loom::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p.body); });
     // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다
-    framework::BindSelf(host, "Dash", players, [](Player& p) {
+    loom::BindSelf(host, "Dash", players, [](Player& p) {
         if (p.moveX != 0) {
             p.body.facing = p.moveX;
         }
         p.dashTicks = kTuning.dashTicks;
         p.kickTicks = 0;
     });
-    framework::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
-    framework::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });
-    framework::BindSelf(host, "SetWallSlide(on)", players, [](Player& p, bool on) {
+    loom::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
+    loom::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });
+    loom::BindSelf(host, "SetWallSlide(on)", players, [](Player& p, bool on) {
         p.wallSliding = on;
         if (on) {
             p.dashJump = false;
         }
     });
-    framework::BindSelf(host, "WallJump", players, [this](Player& p) { return WallJump(p); });
+    loom::BindSelf(host, "WallJump", players, [this](Player& p) { return WallJump(p); });
 
     // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다
-    framework::BindSelf(host, "Fire(charged)", players, [this](const Player& p, bool charged) { return Fire(p, charged); });
-    framework::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
+    loom::BindSelf(host, "Fire(charged)", players, [this](const Player& p, bool charged) { return Fire(p, charged); });
+    loom::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
         p.charge = static_cast<ChargeLevel>(std::clamp<int64_t>(level, 0, kChargeLevelCount - 1));
     });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
-    framework::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) {
+    loom::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) {
         m.hp = static_cast<int>(hp);
         m.maxHp = m.hp;
     });
 
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
-    framework::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {
+    loom::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {
         m.contactDamage = static_cast<int>(std::max<int64_t>(damage, 0));
     });
-    framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
+    loom::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
 
     // 잡몹 사격과 막기. PlayerPos 는 플레이어 몸통 가운데이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 적 탄을 낸다
     host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });
-    framework::BindSelf(host, "Shoot(velocity, damage)", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
+    loom::BindSelf(host, "Shoot(velocity, damage)", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
         EnemyShot shot;
         shot.radius = kTuning.enemyShotRadius;
         shot.x = m.body.x;
@@ -95,21 +95,21 @@ void World::RegisterHost() {
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
         enemyShots_.push_back(shot);
     });
-    framework::BindSelf(host, "SetGuard(on)", mobs_, [](Mob& m, bool on) { m.guarded = on; });
+    loom::BindSelf(host, "SetGuard(on)", mobs_, [](Mob& m, bool on) { m.guarded = on; });
 
     // 보스용. Hp·MaxHp 는 잡몹 체력(페이즈 조건), SetSize 는 발 가운데를 그대로 두고 몸통 크기를 바꾼다.
     // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed(px/s)로 정해 뛴다(뛰었는지 돌려준다)
-    framework::BindObjectProperty(runtime_, "Hp", mobs_, [](const Mob& m) -> int64_t { return m.hp; });
-    framework::BindObjectProperty(runtime_, "MaxHp", mobs_, [](const Mob& m) -> int64_t { return m.maxHp; });
-    framework::BindSelf(host, "SetSize(w, h)", mobs_, [](Mob& m, double w, double h) {
+    loom::BindObjectProperty(runtime_, "Hp", mobs_, [](const Mob& m) -> int64_t { return m.hp; });
+    loom::BindObjectProperty(runtime_, "MaxHp", mobs_, [](const Mob& m) -> int64_t { return m.maxHp; });
+    loom::BindSelf(host, "SetSize(w, h)", mobs_, [](Mob& m, double w, double h) {
         Body& b = m.body;
         const float feet = Bottom(b);
         b.w = static_cast<float>(w);
         b.h = static_cast<float>(h);
         b.y = feet - b.h * 0.5f;
     });
-    framework::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) { m.body.facing = player_.body.x < m.body.x ? -1 : 1; });
-    framework::BindSelf(host, "Hop(speed)", mobs_, [](Mob& m, double speed) {
+    loom::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) { m.body.facing = player_.body.x < m.body.x ? -1 : 1; });
+    loom::BindSelf(host, "Hop(speed)", mobs_, [](Mob& m, double speed) {
         if (!m.body.grounded) {
             return false;
         }
@@ -128,8 +128,8 @@ void World::RegisterHost() {
     host.Bind("HasAbility(ability)", [this](int64_t ability) {
         return ability >= 0 && ability < kAbilityCount && HasAbility(static_cast<Ability>(ability));
     });
-    framework::BindSelf(host, "Slide", players, [this](Player& p) { StartSlide(p); });
-    framework::BindSelf(host, "IsSliding", players, [](const Player& p) { return p.sliding; });
+    loom::BindSelf(host, "Slide", players, [this](Player& p) { StartSlide(p); });
+    loom::BindSelf(host, "IsSliding", players, [](const Player& p) { return p.sliding; });
 
     // 애니메이션. 부른 플레이어·잡몹이 상태로 고른 태그 대신 스크립트가 고른 태그를 튼다(AnimOverride).
     // PlayAnim 은 한 번(태그 repeat 만큼) 돌고 풀리고, LoopAnim 은 StopAnim 하거나 다른 태그를 틀 때까지 돈다.
@@ -157,7 +157,7 @@ void World::RegisterHost() {
     };
     host.Add(animVerb("PlayAnim", AnimOverride::Once));
     host.Add(animVerb("LoopAnim", AnimOverride::Loop));
-    framework::BindSelf(host, "StopAnim", anims, [](CharacterAnim& a) { a.scripted = AnimOverride::None; });
+    loom::BindSelf(host, "StopAnim", anims, [](CharacterAnim& a) { a.scripted = AnimOverride::None; });
     host.BindWait("WaitAnim(tag)", [this, unknownTag](loom::HostSelf self, std::string_view tag) -> loom::WaitResult<> {
         CharacterAnim* anim = FindAnim(self.id);
         if (anim == nullptr || anim->animator.Set() == nullptr) {

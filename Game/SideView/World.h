@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "CharacterAnim.h"
-#include "Framework/ObjectTable.h"
+#include "Loom/ObjectTable.h"
 #include "Framework/ScreenFx.h"
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
@@ -60,7 +60,7 @@ struct Player {
     CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
 };
 
-// 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
+// 잡몹. 테이블(loom::ObjectTable)에 넣는 값이다
 struct Mob {
     int instance = -1;
     Body body;
@@ -236,7 +236,7 @@ public:
     bool MobAttackBox(const Mob& mob, HitBox& out) const;
     // 읽은 캐릭터 시트(LoadSprites). 플레이어, SpawnGlyphs 순서다. 읽기 전에는 비어 있다
     const std::vector<CharacterSheet>& Sprites() const { return sprites_; }
-    const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
+    const loom::ObjectTable<Mob>& Mobs() const { return mobs_; }
     const std::vector<Shot>& Shots() const { return shots_; }
     const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
@@ -323,7 +323,7 @@ private:
     int current_ = 0;
     Transition transition_;
     Player player_;
-    framework::ObjectTable<Mob> mobs_;
+    loom::ObjectTable<Mob> mobs_;
     std::vector<Shot> shots_;            // 쏜 순서
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서

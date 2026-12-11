@@ -1,4 +1,4 @@
-// 적·투사체 스폰과 액터 조회. 인스턴스 번호·핸들로 적·가시 함정을 찾는다(번호 대응은 framework::ObjectTable 이 갖는다)
+// 적·투사체 스폰과 액터 조회. 인스턴스 번호·핸들로 적·가시 함정을 찾는다(번호 대응은 loom::ObjectTable 이 갖는다)
 
 #include "WorldInternal.h"
 

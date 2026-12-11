@@ -81,7 +81,7 @@ void World::RegisterRoomHost() {
 
     host.Bind("AliveEnemyCount", [this]() -> int64_t { return static_cast<int64_t>(AliveEnemyCount()); });
 
-    framework::BindSelf(host, "SetBossPhase(phase)", enemies_, [this](Enemy& enemy, int64_t phase) {
+    loom::BindSelf(host, "SetBossPhase(phase)", enemies_, [this](Enemy& enemy, int64_t phase) {
         int nextPhase = static_cast<int>(phase);
         if (nextPhase >= 2 && enemy.phase < nextPhase) {
             EmitSfx(SfxId::BossPhase2);
@@ -89,7 +89,7 @@ void World::RegisterRoomHost() {
         enemy.phase = nextPhase;
     });
 
-    framework::BindSelf(host, "FireSpread(dir, count, spreadDeg, speed, damage)", enemies_, [this](Enemy& enemy, loom::Vec2 dir, int64_t count,
+    loom::BindSelf(host, "FireSpread(dir, count, spreadDeg, speed, damage)", enemies_, [this](Enemy& enemy, loom::Vec2 dir, int64_t count,
                                                              double spreadDeg, double speed, int64_t damage) {
         if (enemy.dead || enemy.stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
             return;
@@ -129,7 +129,7 @@ void World::RegisterRoomHost() {
     host.Bind("TriggerVictory", [this]() { TriggerVictory(); });
     host.Bind("RestoreGuardStamina(amount)", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });
 
-    framework::BindSelf(host, "FireRing(count, speed, damage, angleOffsetDeg)", enemies_, [this](Enemy& enemy, int64_t count, double speed, int64_t damage,
+    loom::BindSelf(host, "FireRing(count, speed, damage, angleOffsetDeg)", enemies_, [this](Enemy& enemy, int64_t count, double speed, int64_t damage,
                                                            double angleOffsetDeg) {
         if (enemy.dead || enemy.stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
             return;
@@ -144,7 +144,7 @@ void World::RegisterRoomHost() {
         EmitSfx(SfxId::EnemyShoot);
     });
 
-    framework::BindSelf(host, "TeleportNearPlayer(minDist, maxDist)", enemies_, [this](Enemy& enemy, double minDist,
+    loom::BindSelf(host, "TeleportNearPlayer(minDist, maxDist)", enemies_, [this](Enemy& enemy, double minDist,
                                                                      double maxDist) -> bool {
         if (enemy.dead || enemy.stunTicks > 0) {
             return false;

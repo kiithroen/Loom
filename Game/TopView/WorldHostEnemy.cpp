@@ -15,7 +15,7 @@ void World::RegisterEnemyHost() {
 
     // 시야가 가려지면 플레이어 BFS 거리장에서 더 가까운 이웃 타일로 향해 모서리를 우회한다.
     // 대각 이동은 인접한 두 직교 타일이 모두 막히지 않은 경우에만 후보로 삼는다
-    framework::BindSelf(host, "MoveTowardPlayer(speed)", enemies_, [this](Enemy& enemy, double speed) {
+    loom::BindSelf(host, "MoveTowardPlayer(speed)", enemies_, [this](Enemy& enemy, double speed) {
         if (enemy.dead || enemy.stunTicks > 0 || speed <= 0.0) {
             return;
         }
@@ -76,7 +76,7 @@ void World::RegisterEnemyHost() {
         enemy.move.chaseVy = (dy / dist) * v;
     });
 
-    framework::BindSelf(host, "MoveDir(dir, speed)", actors, [](Actor& actor, loom::Vec2 dir, double speed) {
+    loom::BindSelf(host, "MoveDir(dir, speed)", actors, [](Actor& actor, loom::Vec2 dir, double speed) {
         if (actor.dead || actor.stunTicks > 0 || speed <= 0.0) {
             return;
         }
@@ -89,7 +89,7 @@ void World::RegisterEnemyHost() {
         actor.move.chaseVy = (dir.y / len) * v;
     });
 
-    framework::BindSelf(host, "StopMove", actors, [](Actor& actor) {
+    loom::BindSelf(host, "StopMove", actors, [](Actor& actor) {
         actor.move.hasTarget = false;
         actor.move.chaseVx = 0.0f;
         actor.move.chaseVy = 0.0f;
@@ -102,7 +102,7 @@ void World::RegisterEnemyHost() {
     });
 
     // ticks 는 예고 길이다. 종류가 바뀔 때만 진행 틱을 0 으로 되돌린다
-    framework::BindSelf(host, "SetTelegraph(kind, ticks)", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
+    loom::BindSelf(host, "SetTelegraph(kind, ticks)", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
         TelegraphKind next = TelegraphKind::None;
         if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
             next = TelegraphKind::Normal;
@@ -121,7 +121,7 @@ void World::RegisterEnemyHost() {
         enemy.telegraph = next;
     });
 
-    framework::BindSelf(host, "MeleeAttack(range, damage, unparryable)", enemies_, [this](Enemy& enemy, double range, int64_t damage,
+    loom::BindSelf(host, "MeleeAttack(range, damage, unparryable)", enemies_, [this](Enemy& enemy, double range, int64_t damage,
                                                               bool unparryable) {
         if (enemy.dead || enemy.stunTicks > 0 || damage <= 0) {
             return;
@@ -144,7 +144,7 @@ void World::RegisterEnemyHost() {
         }
     });
 
-    framework::BindSelf(host, "FireProjectile(dir, speed, damage)", actors, [this](Actor& actor, loom::Vec2 dir, double speed,
+    loom::BindSelf(host, "FireProjectile(dir, speed, damage)", actors, [this](Actor& actor, loom::Vec2 dir, double speed,
                                                                int64_t damage) {
         if (actor.dead || actor.stunTicks > 0 || speed <= 0.0 || damage <= 0) {
             return;
@@ -183,7 +183,7 @@ void World::RegisterEnemyHost() {
         EmitSfx(actor.faction == Faction::Player ? SfxId::SwordBeam : SfxId::EnemyShoot);
     });
 
-    framework::BindSelf(host, "SetDead", actors, [this](Actor& actor) {
+    loom::BindSelf(host, "SetDead", actors, [this](Actor& actor) {
         const bool wasDead = actor.dead;
         actor.dead = true;
         actor.guard.active = false;
@@ -211,7 +211,7 @@ void World::RegisterEnemyHost() {
         {"Active", SpikePhase::Active},
     });
 
-    framework::BindSelf(host, "SetSpikeState(state)", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
+    loom::BindSelf(host, "SetSpikeState(state)", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
         if (state == static_cast<int64_t>(SpikePhase::Warning)) {
             trap.phase = SpikePhase::Warning;
         } else if (state == static_cast<int64_t>(SpikePhase::Active)) {

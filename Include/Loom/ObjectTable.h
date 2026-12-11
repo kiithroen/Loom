@@ -2,7 +2,7 @@
 
 // 스크립트 인스턴스와 게임 오브젝트(값 구조체)를 짝지어 두고 순회·조회와 호스트 바인딩 도우미만 제공한다.
 // ECS 라이브러리의 저장소처럼 넣기·빼기·순회·조회만 하며, 컴포넌트 없이 테이블 하나에 값 구조체 한 종류를 담는다.
-// 오브젝트 필드의 의미(위치·체력 등)는 모르고 게임이 정한다. 헤드리스(raylib 없음)라 시뮬레이션과 테스트가 같이 쓴다
+// 오브젝트 필드의 의미(위치·체력 등)는 모르고 게임이 정한다. 2계층 런타임 헤더라 엔진과 상관없이 어느 호스트에서나 쓴다
 
 #include <concepts>
 #include <cstddef>
@@ -22,7 +22,7 @@
 #include "Loom/ScriptRuntime.h"
 #include "Loom/Value.h"
 
-namespace framework {
+namespace loom {
 
 // ObjectTable 에 넣는 게임 오브젝트의 계약. 상속 없이 int instance 필드 하나만 있으면 된다.
 // instance 는 테이블이 채운다(스크립트가 없으면 -1)
@@ -323,4 +323,4 @@ int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& 
     return runtime.Host().Add(std::move(entry));
 }
 
-}  // namespace framework
+}  // namespace loom

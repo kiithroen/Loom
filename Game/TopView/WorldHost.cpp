@@ -28,21 +28,21 @@ void World::RegisterObjectHost() {
 
     // object 속성은 플레이어·적(Actor)에서 찾는다. 못 찾으면 런타임 오류
     auto actors = [this](int instance) { return FindActorByInstance(instance); };
-    framework::BindObjectProperty(runtime_, "Pos", actors, [](const Actor& a) { return loom::Vec2{a.x, a.y}; });
-    framework::BindObjectProperty(runtime_, "Hp", actors, [](const Actor& a) -> int64_t { return a.hp; });
+    loom::BindObjectProperty(runtime_, "Pos", actors, [](const Actor& a) { return loom::Vec2{a.x, a.y}; });
+    loom::BindObjectProperty(runtime_, "Hp", actors, [](const Actor& a) -> int64_t { return a.hp; });
     host.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
         auto* sched = runtime_.Scheduler();
         return sched && sched->IsAlive(target);
     });
-    framework::BindObjectProperty(runtime_, "MaxHp", actors, [](const Actor& a) -> int64_t { return a.maxHp; });
-    framework::BindObjectProperty(runtime_, "Speed", actors, [](const Actor& a) -> double { return a.speed; });
-    framework::BindObjectProperty(runtime_, "Damage", actors, [](const Actor& a) -> int64_t { return a.damage; });
-    framework::BindObjectProperty(runtime_, "Facing", actors, [](const Actor& a) {
+    loom::BindObjectProperty(runtime_, "MaxHp", actors, [](const Actor& a) -> int64_t { return a.maxHp; });
+    loom::BindObjectProperty(runtime_, "Speed", actors, [](const Actor& a) -> double { return a.speed; });
+    loom::BindObjectProperty(runtime_, "Damage", actors, [](const Actor& a) -> int64_t { return a.damage; });
+    loom::BindObjectProperty(runtime_, "Facing", actors, [](const Actor& a) {
         auto [fx, fy] = DirectionDelta(a.facing);
         return loom::Vec2{static_cast<float>(fx), static_cast<float>(fy)};
     });
     // 기절 중인지(stunTicks > 0). 기절 길이의 원본은 C++ 이고, 스크립트의 기절·그로기 상태는 이것이 꺼질 때까지 기다린다
-    framework::BindObjectProperty(runtime_, "IsStunned", actors, [](const Actor& a) { return a.stunTicks > 0; });
+    loom::BindObjectProperty(runtime_, "IsStunned", actors, [](const Actor& a) { return a.stunTicks > 0; });
     host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
     host.Bind("PlayerHp", [this]() -> int64_t { return player_.hp; });
     host.Bind("PlayerMaxHp", [this]() -> int64_t { return player_.maxHp; });

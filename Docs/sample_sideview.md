@@ -7,7 +7,7 @@
 
 ## 계층 분리
 
-앱 루프·입력·핫 리로드·디버그 UI 공통 탭, `framework::ObjectTable`, 타일 충돌, LDtk 읽기, 스프라이트 애니메이션, 캡처 시트는 프레임워크 것을 쓴다. `World`, 장르 물리, 방 규칙, 카메라, 호스트 함수, 캡처 장면은 이 게임에 둔다.
+앱 루프·입력·핫 리로드·디버그 UI 공통 탭, 타일 충돌, LDtk 읽기, 스프라이트 애니메이션, 캡처 시트는 프레임워크 것을, 오브젝트 테이블은 `loom::ObjectTable` 을 쓴다. `World`, 장르 물리, 방 규칙, 카메라, 호스트 함수, 캡처 장면은 이 게임에 둔다.
 
 ## 구성
 
@@ -109,7 +109,7 @@
 ## 호스트 바인딩
 
 - 시그니처는 `Game/SideView/host_manifest.json`(`build.bat` 이 `--dump-host` 로 갱신), 동작은 `WorldHost.cpp` 다
-- self 동사는 `framework::BindSelf`, 속성은 `BindObjectProperty` 로 건다. 애니메이션 동사는 없는 태그면 런타임 오류라 `loom::HostFunction`·`BindWait` 로 직접 건다
+- self 동사는 `loom::BindSelf`, 속성은 `BindObjectProperty` 로 건다. 애니메이션 동사는 없는 태그면 런타임 오류라 `loom::HostFunction`·`BindWait` 로 직접 건다
 - 스크립트 난수는 `Reset` 이 `SetSeed` 시드로 되돌리고 다시 시작은 수열을 잇는다. 테스트·캡처는 기본 시드다
 
 ## 입력과 개발 기능

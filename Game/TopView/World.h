@@ -12,7 +12,7 @@
 
 #include "Dungeon.h"
 #include "Framework/ChoicePrompt.h"
-#include "Framework/ObjectTable.h"
+#include "Loom/ObjectTable.h"
 #include "Framework/ScreenFx.h"
 #include "Framework/ScriptSlot.h"
 #include "Loom/ScriptRuntime.h"
@@ -698,7 +698,7 @@ public:
     std::string_view ShopShelfName(const ShopShelf& shelf) const;
     // 현재 방 slot 번호 진열대의 물건을 산다. 골드를 빼고 효과를 적용하고 sold 로 둔다
     BuyResult BuyShopItem(int slot);
-    const framework::ObjectTable<Npc>& Npcs() const { return npcs_; }
+    const loom::ObjectTable<Npc>& Npcs() const { return npcs_; }
     const Npc* NearbyNpc() const;
     const DialogueState& Dialogue() const { return dialogue_; }
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
@@ -735,10 +735,10 @@ public:
 
     const Player& PlayerState() const { return player_; }
     AttackHitbox PlayerAttackHitbox() const;
-    const framework::ObjectTable<Enemy>& Enemies() const { return enemies_; }
+    const loom::ObjectTable<Enemy>& Enemies() const { return enemies_; }
     const Enemy& EnemyState(size_t index = 0) const { return enemies_.At(index); }
     const std::vector<Projectile>& Projectiles() const { return projectiles_; }
-    const framework::ObjectTable<SpikeTrap>& SpikeTraps() const { return spikeTraps_; }
+    const loom::ObjectTable<SpikeTrap>& SpikeTraps() const { return spikeTraps_; }
     SpikePhase SpikePhaseAt(int tx, int ty) const;
     int AliveEnemyCount() const;
     std::string_view EnemyStateName(size_t index = 0) const;
@@ -998,7 +998,7 @@ private:
     // 이번 런의 해금 목록. Reset 이 메타 진행에서 복사하고(RetryRun 이면 그대로 두고) 제단에서 해금하면 더한다. 보상 풀은 이것만 본다
     std::vector<std::string> runUnlocks_;
     bool replay_ = false;
-    framework::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
+    loom::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
     DialogueState dialogue_;
     bool roomDamaged_ = false;
     std::vector<int> playerDistField_;
@@ -1006,8 +1006,8 @@ private:
     bool playerDistFieldDirty_ = true;
 
     Player player_;
-    framework::ObjectTable<Enemy> enemies_;  // 방 단위. 죽은 적은 시체로 남고 방을 나갈 때 비운다
-    framework::ObjectTable<SpikeTrap> spikeTraps_;
+    loom::ObjectTable<Enemy> enemies_;  // 방 단위. 죽은 적은 시체로 남고 방을 나갈 때 비운다
+    loom::ObjectTable<SpikeTrap> spikeTraps_;
     framework::ScriptSlot roomController_;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;

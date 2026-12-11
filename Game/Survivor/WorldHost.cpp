@@ -200,16 +200,16 @@ void World::RegisterHost() {
         return SpawnSquad(script, static_cast<int>(kind), static_cast<int>(std::clamp<int64_t>(count, 0, kTuning.maxEnemies)));
     });
     // 가운데를 한 자리에 둔다(따라가기를 끈다)
-    framework::BindSelf(host, "SetSquadCenter(center)", squads_, [](Squad& squad, loom::Vec2 center) {
+    loom::BindSelf(host, "SetSquadCenter(center)", squads_, [](Squad& squad, loom::Vec2 center) {
         squad.centerX = center.x;
         squad.centerY = center.y;
         squad.follow = false;
     });
-    framework::BindSelf(host, "SetSquadFollow(on)", squads_, [](Squad& squad, bool on) { squad.follow = on; });
-    framework::BindSelf(host, "SetSquadRadius(radius)", squads_,
+    loom::BindSelf(host, "SetSquadFollow(on)", squads_, [](Squad& squad, bool on) { squad.follow = on; });
+    loom::BindSelf(host, "SetSquadRadius(radius)", squads_,
                         [](Squad& squad, double radius) { squad.radius = static_cast<float>(std::max(radius, 0.0)); });
     // 구성원이 자리로 가는 속도(초당 픽셀)
-    framework::BindSelf(host, "SetSquadSpeed(speed)", squads_,
+    loom::BindSelf(host, "SetSquadSpeed(speed)", squads_,
                         [](Squad& squad, double speed) { squad.speed = static_cast<float>(std::max(speed, 0.0)); });
     // 부른 무리의 살아 있는 구성원 수. 무리가 아니면 0
     host.Property("SquadSize", [this](loom::HostSelf self) -> int64_t {
@@ -222,11 +222,11 @@ void World::RegisterHost() {
     host.Bind("SpawnScriptedEnemy(script, kind, pos)", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
         return SpawnScriptedEnemy(script, static_cast<int>(kind), pos.x, pos.y) >= 0;
     });
-    framework::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });
-    framework::BindObjectProperty(runtime_, "Speed", enemies_, [](const Enemy& e) -> double { return e.speed; });
-    framework::BindObjectProperty(runtime_, "Hp", enemies_, [](const Enemy& e) -> int64_t { return e.hp; });
+    loom::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });
+    loom::BindObjectProperty(runtime_, "Speed", enemies_, [](const Enemy& e) -> double { return e.speed; });
+    loom::BindObjectProperty(runtime_, "Hp", enemies_, [](const Enemy& e) -> int64_t { return e.hp; });
     // 부른 개체 적이 다음에 다시 정할 때까지 갈 속도(초당 픽셀). 넉백·밀어내기는 C++ 이 더한다
-    framework::BindSelf(host, "SetMove(velocity)", enemies_, [](Enemy& e, loom::Vec2 velocity) {
+    loom::BindSelf(host, "SetMove(velocity)", enemies_, [](Enemy& e, loom::Vec2 velocity) {
         e.scripted.moveX = velocity.x;
         e.scripted.moveY = velocity.y;
     });
@@ -277,10 +277,10 @@ void World::RegisterHost() {
     host.Bind("EvolveSkill(from, to)", [this](std::string_view from, std::string_view to) { return EvolveSkill(from, to); });
 
     // 엘리트·보스. 최대 체력은 종류 표의 체력이다
-    framework::BindObjectProperty(runtime_, "MaxHp", enemies_,
+    loom::BindObjectProperty(runtime_, "MaxHp", enemies_,
                                   [](const Enemy& e) -> int64_t { return kEnemyKinds[static_cast<size_t>(e.kind)].hp; });
     // 부른 개체 적에 ticks 동안 예고 표시를 건다(그리기만 한다)
-    framework::BindSelf(host, "Telegraph(ticks)", enemies_,
+    loom::BindSelf(host, "Telegraph(ticks)", enemies_,
                         [](Enemy& e, int64_t ticks) { e.scripted.warnTicks = static_cast<int>(std::max<int64_t>(ticks, 0)); });
     // 부른 인스턴스 소유 적 탄(속도는 초당 픽셀). 플레이어만 맞히고 맞히면 사라진다. ticks 가 0 이하면 무한
     host.Bind("SpawnShot(pos, velocity, radius, damage, ticks)", [this](loom::HostSelf self, loom::Vec2 pos, loom::Vec2 velocity, double radius, int64_t damage,

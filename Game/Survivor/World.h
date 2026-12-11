@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "Framework/ChoicePrompt.h"
-#include "Framework/ObjectTable.h"
+#include "Loom/ObjectTable.h"
 #include "Framework/ScriptSlot.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
@@ -51,7 +51,7 @@ struct ScriptedMove {
     int warnTicks = 0;   // Telegraph 로 건 예고의 남은 틱(그리기용)
 };
 
-// 적. 테이블(framework::ObjectTable)에 넣는 값이다. 군체·무리 적은 스크립트 없이(Add), 개체 적은 스크립트와 함께(Spawn) 넣는다.
+// 적. 테이블(loom::ObjectTable)에 넣는 값이다. 군체·무리 적은 스크립트 없이(Add), 개체 적은 스크립트와 함께(Spawn) 넣는다.
 // 층별 필드는 하위 구조체로 묶는다. 그 층이 아니면 기본값 그대로다
 struct Enemy {
     int instance = -1;
@@ -239,9 +239,9 @@ public:
                   loom::ObjectHandle ownerHandle = {}, HitboxLook look = HitboxLook::Shot);
 
     const Player& PlayerState() const { return player_; }
-    const framework::ObjectTable<Enemy>& Enemies() const { return enemies_; }
+    const loom::ObjectTable<Enemy>& Enemies() const { return enemies_; }
     int EnemyCount() const;
-    const framework::ObjectTable<Squad>& Squads() const { return squads_; }
+    const loom::ObjectTable<Squad>& Squads() const { return squads_; }
     int SquadCount() const;
     const std::vector<Hitbox>& Hitboxes() const { return hitboxes_; }
     const std::vector<Gem>& Gems() const { return gems_; }
@@ -359,8 +359,8 @@ private:
     uint64_t seed_ = 1;
     loom::StandardRandom rng_{1};  // 월드 난수. C++ 이 정하는 스폰 위치에만 쓴다(스크립트 난수와 따로 둔다)
     Player player_;
-    framework::ObjectTable<Enemy> enemies_;
-    framework::ObjectTable<Squad> squads_;
+    loom::ObjectTable<Enemy> enemies_;
+    loom::ObjectTable<Squad> squads_;
     std::vector<std::string> scriptNames_;  // 개체 적의 스크립트 이름. Enemy::script 가 가리킨다
     std::vector<Hitbox> hitboxes_;  // 띄운 순서
     std::vector<EndedHitbox> endedHitboxes_;

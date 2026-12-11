@@ -114,7 +114,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_include_directories(loom_runtime PUBLIC Include)
     target_link_libraries(loom_runtime PUBLIC loom_core PRIVATE loom_project_options)
 
-    # 2계층 게임 공통 헤더 경로("Framework/X.h"). 헤더만인 도구(ObjectTable.h)는 raylib 없는 헤드리스 타깃도 쓴다
+    # 2계층 게임 공통 헤더 경로("Framework/X.h"). 헤더만인 도구(WorldSpace.h 등)는 raylib 없는 헤드리스 타깃도 쓴다
     add_library(game_framework_headers INTERFACE)
     target_include_directories(game_framework_headers INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(game_framework_headers INTERFACE loom_runtime)

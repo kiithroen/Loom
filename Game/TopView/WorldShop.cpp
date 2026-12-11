@@ -353,7 +353,7 @@ void World::RegisterShopHost() {
 
     host.Bind("PlayerGold", [this]() -> int64_t { return player_.gold; });
     host.Bind("SpawnGold(pos, amount)", [this](loom::Vec2 pos, int64_t amount) { SpawnGold(pos.x, pos.y, static_cast<int>(amount)); });
-    framework::BindSelf(host, "DropGold(amount)", enemies_, [this](Enemy& enemy, int64_t amount) {
+    loom::BindSelf(host, "DropGold(amount)", enemies_, [this](Enemy& enemy, int64_t amount) {
         SpawnGold(enemy.x, enemy.y, static_cast<int>(amount));
     });
 

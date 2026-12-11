@@ -1,4 +1,4 @@
-// 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
+// 2계층 프레임워크 헤드리스 테스트. loom::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
 // framework::ScriptSlot 이 끝난 인스턴스의 번호를 다시 받은 인스턴스를 건드리지 않는지,
 // framework::ChoicePrompt 의 커서 규칙과 MakeWaitChoose 대기의 답·밀려남·끊김 처리,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
@@ -28,7 +28,7 @@
 #include "Framework/HotReload.h"
 #include "Framework/Input.h"
 #include "Framework/InputBindings.h"
-#include "Framework/ObjectTable.h"
+#include "Loom/ObjectTable.h"
 #include "Framework/Options.h"
 #include "Framework/OptionsMenu.h"
 #include "Framework/ScreenFx.h"
@@ -63,10 +63,10 @@ struct NoInstance {
 struct WrongInstanceType {
     long long instance = -1;
 };
-static_assert(framework::TableObject<Mob>);
-static_assert(framework::TableObject<InstanceOnly>);
-static_assert(!framework::TableObject<NoInstance>);
-static_assert(!framework::TableObject<WrongInstanceType>);
+static_assert(loom::TableObject<Mob>);
+static_assert(loom::TableObject<InstanceOnly>);
+static_assert(!loom::TableObject<NoInstance>);
+static_assert(!loom::TableObject<WrongInstanceType>);
 
 // Probe 는 테이블에 넣어 띄우면 자기를 찾고, 테이블 밖에서 띄우면 못 찾는다(BindSelf 기본값, 속성 오류)
 constexpr const char* kMobSource = R"(
@@ -88,7 +88,7 @@ script Probe {
 // 스크립트 런타임과 Mob 테이블 하나. 호스트 함수는 바인딩 도우미로 건다
 struct MobWorld {
     loom::ScriptRuntime runtime;
-    framework::ObjectTable<Mob> mobs;
+    loom::ObjectTable<Mob> mobs;
     std::vector<double> reports;
     std::vector<bool> tracked;
     std::vector<int64_t> hps;
@@ -96,9 +96,9 @@ struct MobWorld {
     bool Init(std::string& reason) {
         loom::Host& host = runtime.Host();
         // exit 의 ReportX 는 HostSelf 번호로 지워지는 중인 자기를 찾아 x 를 남긴다
-        framework::BindSelf(host, "ReportX", mobs, [this](const Mob& mob) { reports.push_back(mob.x); });
-        framework::BindSelf(host, "IsTracked", mobs, [](const Mob&) -> bool { return true; });
-        framework::BindObjectProperty(runtime, "Hp", mobs, [](const Mob& mob) -> int64_t { return mob.hp; });
+        loom::BindSelf(host, "ReportX", mobs, [this](const Mob& mob) { reports.push_back(mob.x); });
+        loom::BindSelf(host, "IsTracked", mobs, [](const Mob&) -> bool { return true; });
+        loom::BindObjectProperty(runtime, "Hp", mobs, [](const Mob& mob) -> int64_t { return mob.hp; });
         host.Bind("NoteTracked", [this](bool v) { tracked.push_back(v); });
         host.Bind("NoteHp", [this](int64_t v) { hps.push_back(v); });
         std::string err;
@@ -116,7 +116,7 @@ struct MobWorld {
     }
 };
 
-std::vector<float> LiveXs(const framework::ObjectTable<Mob>& table) {
+std::vector<float> LiveXs(const loom::ObjectTable<Mob>& table) {
     std::vector<float> xs;
     for (const Mob& m : table) {
         xs.push_back(m.x);
@@ -296,9 +296,9 @@ bool RunObjectTableReentryTest(std::string& reason) {
         int tag = 42;
     };
     loom::ScriptRuntime runtime;
-    framework::ObjectTable<Obj> table;
+    loom::ObjectTable<Obj> table;
     bool foundInExit = false;
-    framework::BindSelf(runtime.Host(), "CheckSelfInExit", table, [&](Obj& o) {
+    loom::BindSelf(runtime.Host(), "CheckSelfInExit", table, [&](Obj& o) {
         foundInExit = (o.tag == 42);
         table.Despawn(runtime.Scheduler(), table.IndexOf(o.instance));
     });

@@ -183,10 +183,10 @@ void World::RegisterPlayerActionHost() {
     auto& host = runtime_.Host();
     auto actors = [this](int instance) { return FindActorByInstance(instance); };
 
-    framework::BindSelf(host, "CanAttack", actors, [](const Actor& actor) -> bool {
+    loom::BindSelf(host, "CanAttack", actors, [](const Actor& actor) -> bool {
         return actor.hp > 0 && actor.attack.cooldownTicks == 0;
     });
-    framework::BindSelf(host, "CanRoll", actors, [](const Actor& actor) -> bool {
+    loom::BindSelf(host, "CanRoll", actors, [](const Actor& actor) -> bool {
         return actor.hp > 0 && actor.roll.cooldownTicks == 0 && actor.knockback.ticks == 0 &&
                !actor.IsRolling();
     });
@@ -194,16 +194,16 @@ void World::RegisterPlayerActionHost() {
         return player_.hp > 0 && player_.skillCooldownTicks == 0 &&
                data_.FindSkill(player_.equippedSkillId) != nullptr;
     });
-    framework::BindSelf(host, "CanGuardCancel", actors, [](const Actor& actor) -> bool {
+    loom::BindSelf(host, "CanGuardCancel", actors, [](const Actor& actor) -> bool {
         return actor.attack.visualTicks <= 5;
     });
     host.Bind("TryPlayerInteract", [this]() -> bool {
         return TryPickupNearbyReward() || TryUseStairs() || TryShopInteract();
     });
-    framework::BindSelf(host, "SetMoveScale(scale)", actors, [](Actor& actor, double scale) {
+    loom::BindSelf(host, "SetMoveScale(scale)", actors, [](Actor& actor, double scale) {
         actor.move.scale = static_cast<float>(scale);
     });
-    framework::BindSelf(host, "SetLockFacing(locked)", actors, [](Actor& actor, bool locked) {
+    loom::BindSelf(host, "SetLockFacing(locked)", actors, [](Actor& actor, bool locked) {
         actor.move.lockFacing = locked;
     });
     // 장착 무기의 공격 쿨타임(weapons.json cooldownTicks). 무기 정의가 없으면 combat.json 기본값이다
@@ -231,7 +231,7 @@ void World::RegisterPlayerActionHost() {
         }
     });
     // 가드 시작. 연속 입력할수록 패링 창이 줄고(감쇠 횟수는 상한까지), 복구 타이머가 감쇠 횟수를 되돌린다
-    framework::BindSelf(host, "BeginGuard", actors, [this](Actor& actor) {
+    loom::BindSelf(host, "BeginGuard", actors, [this](Actor& actor) {
         actor.attack.visualTicks = 0;
         actor.attack.lungeTicks = 0;
         if (&actor == &player_) {
@@ -244,13 +244,13 @@ void World::RegisterPlayerActionHost() {
         actor.guard.active = true;
         actor.guard.justStarted = true;
     });
-    framework::BindSelf(host, "EndGuard", actors, [](Actor& actor) {
+    loom::BindSelf(host, "EndGuard", actors, [](Actor& actor) {
         actor.guard.active = false;
         actor.guard.parryTicks = 0;
         actor.guard.justStarted = false;
     });
     // 가드 중에는 회복 대기 시간을 다시 채우고, 가드를 풀고 브레이크 상태가 아닐 때만 대기가 끝날 때마다 한 칸씩 회복한다
-    framework::BindSelf(host, "RegenGuardStamina", actors, [this](Actor& actor) {
+    loom::BindSelf(host, "RegenGuardStamina", actors, [this](Actor& actor) {
         if (actor.guard.active) {
             if (actor.guard.stamina < actor.guard.maxStamina) {
                 actor.guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
@@ -268,7 +268,7 @@ void World::RegisterPlayerActionHost() {
         }
     });
     // 구르기 시작. 플레이어는 입력 방향, 적은 추적 속도 방향으로 구르고 방향이 없으면 바라보는 방향으로 구른다
-    framework::BindSelf(host, "BeginRoll", actors, [this](Actor& actor) {
+    loom::BindSelf(host, "BeginRoll", actors, [this](Actor& actor) {
         actor.attack.visualTicks = 0;
         actor.attack.lungeTicks = 0;
         if (&actor == &player_) {
@@ -297,7 +297,7 @@ void World::RegisterPlayerActionHost() {
         EmitSfx(SfxId::Roll);
         FxRollDust(actor.x, actor.y + actor.radius * 0.6f, rdx, rdy);
     });
-    framework::BindSelf(host, "EndRoll", actors, [this](Actor& actor) {
+    loom::BindSelf(host, "EndRoll", actors, [this](Actor& actor) {
         CancelRoll(actor);
     });
     host.BindWait("WaitRoll", [this](loom::HostSelf self) -> loom::WaitResult<> {

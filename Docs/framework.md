@@ -101,7 +101,6 @@ raylib 없이 돌아 `*_sim` 과 헤드리스 테스트도 쓸 수 있다.
 | `Options.h`, `OptionsMenu.h` | 공통 옵션(`settings.txt`, 모르는 키를 남겨 게임이 같은 파일에 키를 더할 수 있다)과 설정 화면 규칙 |
 | `Ldtk.*` | LDtk 프로젝트 읽기(`ldtk::ParseProject`, 레벨 따로 저장·여러 월드·레이어 오프셋은 실패). JSON 은 `Loom/Json.h` 로 읽는다 |
 | `HitShapes.h` | 가운데 기준 원·사각형 겹침과 선분 진입 비율. 밀어내지 않는다 |
-| `ObjectTable.h` | 스크립트 인스턴스와 값 구조체(`int instance` 필드) 테이블. 원소가 `deque` 라 도는 중에 스폰해도 참조가 산다. 스케줄러를 바꾸면 `Clear` 로 Despawn 없이 버린다 |
 | `ScriptSlot.h`, `ChoicePrompt.h` | 엔티티 없는 스크립트 한 칸(세대 핸들로 다룬다), 답을 기다리는 질문과 `MakeWaitChoose`(질문마다 `serial` 이 늘어 밀린 대기는 답을 받지 못한다) |
 | `ScreenFx.h` | 남은 틱에 비례해 줄어드는 세기 `FxPulse`·`ScreenShake`. 난수를 쓰지 않는다 |
 

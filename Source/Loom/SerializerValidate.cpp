@@ -33,7 +33,7 @@ std::optional<std::string> ValidateState(const StateInfo& state, int scriptIndex
             return std::format("{} 스크립트의 {} 상태가 없는 이벤트 핸들러를 가리킨다", script.name, state.name);
         }
     }
-    auto check = [&](int handler, size_t params) -> std::optional<std::string> {
+    auto checkHandler = [&](int handler, size_t params) -> std::optional<std::string> {
         if (handler < 0) {
             return std::nullopt;
         }
@@ -49,12 +49,12 @@ std::optional<std::string> ValidateState(const StateInfo& state, int scriptIndex
         return std::nullopt;
     };
     for (int handler : {state.enter, state.exit, state.update}) {
-        if (auto error = check(handler, 0)) {
+        if (auto error = checkHandler(handler, 0)) {
             return error;
         }
     }
     for (size_t e = 0; e < state.on.size(); e++) {
-        if (auto error = check(state.on[e], script.events[e].params.size())) {
+        if (auto error = checkHandler(state.on[e], script.events[e].params.size())) {
             return error;
         }
     }
