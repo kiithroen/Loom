@@ -66,17 +66,47 @@ bool World::HasScript(std::string_view name) const {
 
 bool World::LoadData(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
     GameData next = GameData::BuiltinDefaults();
-    if (!next.LoadDirectory(dir, error, read)) {
+    if (!next.LoadDirectory(dir, error, read, dataMods_)) {
         return false;
     }
     data_ = std::move(next);
     return true;
 }
 
+bool World::LoadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir,
+                               std::string& error, loom::FolderReader read) {
+    // 데이터를 먼저 읽어야 스크립트 모듈 검사(CheckEnemyFields)가 새 데이터로 돈다. 데이터가 실패해도 스크립트는 읽는다.
+    // prefixed: 오류가 ScriptRuntime 이 스크립트 모드만 빼고 읽으며 성공과 함께 남긴 것이라 앞에 "모드를 빼고 읽었다" 가 이미 붙어 있다
+    bool prefixed = false;
+    auto loadBoth = [&](std::string& why) {
+        std::string dataError;
+        std::string scriptError;
+        const bool dataOk = LoadData(dataDir, dataError, read);
+        const bool scriptOk = LoadScripts(scriptsDir, scriptError, read);
+        prefixed = dataError.empty() && scriptOk && !scriptError.empty();
+        why = !dataError.empty() ? dataError : scriptError;
+        return dataOk && scriptOk;
+    };
+    if (loadBoth(error) && error.empty()) {
+        return true;
+    }
+    if (dataMods_.empty() && scriptMods_.empty()) {
+        return false;
+    }
+    const std::string modError = prefixed ? error : "모드를 빼고 읽었다: " + error;
+    dataMods_.clear();
+    scriptMods_.clear();
+    if (!loadBoth(error) || !error.empty()) {
+        return false;
+    }
+    error = modError;
+    return true;
+}
+
 bool World::ReloadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir,
                                  std::string& error, loom::FolderReader read) {
     GameData next = GameData::BuiltinDefaults();
-    if (!next.LoadDirectory(dataDir, error, read)) {
+    if (!next.LoadDirectory(dataDir, error, read, dataMods_)) {
         return false;
     }
     GameData prev = std::move(data_);

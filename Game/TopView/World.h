@@ -580,6 +580,12 @@ public:
     bool LoadRooms(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& error);
     bool LoadData(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
+    // 처음 읽기: 데이터와 스크립트를 모드를 얹어 읽는다. 어느 한쪽이라도 오류가 나면 데이터·스크립트 모두 모드를 빼고 다시 읽는다
+    // (모드 하나의 데이터와 스크립트는 서로를 기대할 수 있어 한쪽만 빼지 않는다). 그때 모드 목록을 비우고 error 에 "모드를 빼고 읽었다: <모드 오류>" 를 남긴다
+    bool LoadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir, std::string& error,
+                            loom::FolderReader read = loom::ReadFolderFiles);
+    // LoadData·LoadDataAndScripts·ReloadDataAndScripts 가 데이터 폴더 위에 얹을 모드 데이터 폴더(framework::ModDirs(.., "Data"))
+    void SetDataMods(std::vector<std::filesystem::path> mods) { dataMods_ = std::move(mods); }
     bool LoadDataUnits(std::span<const GameDataUnit> units, std::string& error);
     // 핫 리로드용: 데이터와 스크립트를 함께 검증하고, 실패하면 이전 데이터를 그대로 둔다
     bool ReloadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir,
@@ -590,7 +596,7 @@ public:
     void SetGameMode(std::string scriptName);
     std::string_view GameMode() const { return gameModeScript_; }
 
-    // LoadScripts·ReloadScripts 가 스크립트 폴더 위에 얹을 모드 스크립트 폴더(framework::ModScriptDirs, ScriptRuntime::LoadDirectory 의 mods)
+    // LoadScripts·ReloadScripts 가 스크립트 폴더 위에 얹을 모드 스크립트 폴더(framework::ModDirs, ScriptRuntime::LoadDirectory 의 mods)
     void SetScriptMods(std::vector<std::filesystem::path> mods) { scriptMods_ = std::move(mods); }
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles);
@@ -950,6 +956,7 @@ private:
 
     loom::ScriptRuntime runtime_;
     std::vector<std::filesystem::path> scriptMods_;
+    std::vector<std::filesystem::path> dataMods_;
     std::shared_ptr<loom::StandardRandom> random_;  // 스크립트 표준 라이브러리 난수. Reset 이 런 시드로 맞춘다
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";

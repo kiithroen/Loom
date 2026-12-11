@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
 
     auto loadAssets = [&](bool initial) {
         std::string error;
-        world.SetScriptMods(framework::ModScriptDirs(assetRoot));
+        world.SetScriptMods(framework::ModDirs(assetRoot, "Scripts"));
         if (initial || !loaded) {
             world.SetSeed(NewSeed());
             loaded = world.LoadScripts(assetRoot / "Scripts", error, framework::ReadAssetFolder);

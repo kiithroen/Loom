@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -36,12 +37,13 @@ inline std::filesystem::path GameAssetRoot(const std::filesystem::path& devDir) 
 #endif
 }
 
-// 게임 에셋 폴더의 모드 스크립트 폴더(Mods/<모드>/Scripts)들을 모드 폴더 이름(UTF-8 바이트) 오름차순으로 돌려준다. 이 순서로 Scripts 위에
-// 얹으므로(ScriptRuntime::LoadDirectory 의 mods) 이름이 뒤인 모드가 같은 파일을 이긴다. 점으로 시작하는 폴더와 Scripts 가 없는 모드는
-// 건너뛴다. 모드는 데스크톱만 읽는다(웹·안드로이드는 에셋이 묶여 있어 빈 목록)
-inline std::vector<std::filesystem::path> ModScriptDirs(const std::filesystem::path& assetRoot) {
+// 게임 에셋 폴더의 모드 하위 폴더(Mods/<모드>/<sub>, sub 는 "Scripts"·"Data" 등)들을 모드 폴더 이름(UTF-8 바이트) 오름차순으로 돌려준다.
+// 이 순서로 기본 폴더 위에 얹으므로(ScriptRuntime::LoadDirectory 의 mods) 이름이 뒤인 모드가 같은 파일을 이긴다. 점으로 시작하는 폴더와
+// sub 가 없는 모드는 건너뛴다. 모드는 데스크톱만 읽는다(웹·안드로이드는 에셋이 묶여 있어 빈 목록)
+inline std::vector<std::filesystem::path> ModDirs(const std::filesystem::path& assetRoot, std::string_view sub) {
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     (void)assetRoot;
+    (void)sub;
     return {};
 #else
     std::vector<std::pair<std::string, std::filesystem::path>> found;
@@ -50,10 +52,11 @@ inline std::vector<std::filesystem::path> ModScriptDirs(const std::filesystem::p
         const std::u8string u8 = it->path().filename().u8string();
         std::string name(u8.begin(), u8.end());
         std::error_code dirEc;
-        if (name.starts_with('.') || !std::filesystem::is_directory(it->path() / "Scripts", dirEc)) {
+        const std::filesystem::path dir = it->path() / std::filesystem::path(std::u8string(sub.begin(), sub.end()));
+        if (name.starts_with('.') || !std::filesystem::is_directory(dir, dirEc)) {
             continue;
         }
-        found.emplace_back(std::move(name), it->path() / "Scripts");
+        found.emplace_back(std::move(name), dir);
     }
     std::sort(found.begin(), found.end());
     std::vector<std::filesystem::path> dirs;

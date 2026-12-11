@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
         std::string spriteErr;
         std::string atlasErr;
         world.LoadRoomDirectory(assetRoot / "Rooms", roomErr, framework::ReadAssetFolder);
-        world.SetScriptMods(framework::ModScriptDirs(assetRoot));
+        world.SetScriptMods(framework::ModDirs(assetRoot, "Scripts"));
         if (initial) {
             world.LoadScripts(assetRoot / "Scripts", scriptErr, framework::ReadAssetFolder);
             hotReload.Watch({assetRoot / "Scripts", assetRoot / "Mods", assetRoot / "Rooms", assetRoot / "Assets"});

@@ -109,10 +109,10 @@ int main(int argc, char** argv) {
         const std::filesystem::path roomsDir = assetRoot / "Rooms";
         const std::filesystem::path dataDir = assetRoot / "Data";
         world.LoadRooms(roomsDir, roomErr, framework::ReadAssetFolder);
-        world.SetScriptMods(framework::ModScriptDirs(assetRoot));
+        world.SetScriptMods(framework::ModDirs(assetRoot, "Scripts"));
+        world.SetDataMods(framework::ModDirs(assetRoot, "Data"));
         if (initial) {
-            world.LoadData(dataDir, dataErr, framework::ReadAssetFolder);
-            world.LoadScripts(scriptsDir, scriptErr, framework::ReadAssetFolder);
+            world.LoadDataAndScripts(dataDir, scriptsDir, scriptErr, framework::ReadAssetFolder);
             hotReload.Watch({scriptsDir, assetRoot / "Mods", roomsDir, dataDir, assetRoot / "Assets"});
         } else {
             world.ReloadDataAndScripts(dataDir, scriptsDir, scriptErr, framework::ReadAssetFolder);

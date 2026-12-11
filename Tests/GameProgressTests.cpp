@@ -643,6 +643,84 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
     return true;
 }
 
+// 모드 데이터: 모드 폴더의 같은 이름 JSON 은 기본 데이터 파일을 바꾸고, 처음 읽기에서 모드의 데이터나 스크립트 한쪽이라도 실패하면
+// 데이터·스크립트 모두 모드를 빼고 읽는다. 돌던 상태가 있으면 깨진 모드 데이터로 다시 읽기는 실패하고 상태를 둔다
+static bool TestGameDataMods(std::string& reason) {
+    namespace fs = std::filesystem;
+    const fs::path topview(LOOM_TOPVIEW_DIR);
+    const fs::path root = fs::temp_directory_path() / "loom_topview_data_mods_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path goodData = root / "Good" / "Data";
+    const fs::path goodScripts = root / "Good" / "Scripts";
+    const fs::path badScripts = root / "BadScript" / "Scripts";
+    const fs::path badData = root / "BadData" / "Data";
+    for (const fs::path& d : {goodData, goodScripts, badScripts, badData}) {
+        fs::create_directories(d, ec);
+    }
+    auto writeFile = [](const fs::path& path, std::string_view text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+    auto fail = [&](std::string why) {
+        reason = std::move(why);
+        fs::remove_all(root, ec);
+        return false;
+    };
+    // 기본 enemies.json 의 배열 맨 앞에 적 정의 하나를 더한 사본. 나머지 정의는 원본 그대로다
+    std::string enemies;
+    {
+        std::ifstream in(topview / "Data" / "enemies.json", std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        enemies = ss.str();
+    }
+    const size_t open = enemies.find('[');
+    if (open == std::string::npos) {
+        return fail("enemies.json 이 배열이 아니다");
+    }
+    enemies.insert(open + 1, R"({"id":"ModGolem","script":"Enemy","hp":9,"radius":8.32,"isBoss":false,"spriteRow":2,"spriteStyle":"generic"},)");
+    writeFile(goodData / "enemies.json", enemies);
+    writeFile(goodScripts / "ModProbe.loom", "script ModProbe {\n    initial state Idle {\n    }\n}\n");
+    writeFile(badScripts / "Bad.loom", "script Bad {\n");
+    writeFile(badData / "relics.json", "{");
+
+    auto load = [&](game::World& world, std::vector<fs::path> dataMods, std::vector<fs::path> scriptMods, std::string& err) {
+        world.SetDataMods(std::move(dataMods));
+        world.SetScriptMods(std::move(scriptMods));
+        return world.LoadRooms(topview / "Rooms", err) && world.LoadDataAndScripts(topview / "Data", topview / "Scripts", err);
+    };
+    auto hasProbe = [](const game::World& world) { return world.ScriptModule() && world.ScriptModule()->FindScript("ModProbe") >= 0; };
+    std::string err;
+    game::World modded;
+    if (!load(modded, {goodData}, {goodScripts}, err) || !err.empty() || !modded.FindEnemyDef("ModGolem") ||
+        !modded.FindEnemyDef("Slime") || !hasProbe(modded)) {
+        return fail("모드 데이터는 기본 enemies.json 을 바꾸고 모드 스크립트는 더해져야 한다: " + err);
+    }
+    modded.SetDataMods({goodData, badData});
+    if (modded.ReloadDataAndScripts(topview / "Data", topview / "Scripts", err) ||
+        err.find("BadData/Data") == std::string::npos || !modded.FindEnemyDef("ModGolem")) {
+        return fail("깨진 모드 데이터로 다시 읽기는 실패하고 오류에 모드 폴더가 보이며 돌던 데이터를 둬야 한다: " + err);
+    }
+
+    err.clear();
+    game::World scriptBroken;
+    if (!load(scriptBroken, {goodData}, {goodScripts, badScripts}, err) || err.find("모드를 빼고") == std::string::npos ||
+        err.find("BadScript/Scripts/Bad.loom") == std::string::npos || scriptBroken.FindEnemyDef("ModGolem") ||
+        hasProbe(scriptBroken) || !scriptBroken.FindEnemyDef("Slime")) {
+        return fail("모드 스크립트가 깨지면 모드 데이터까지 빼고 읽어야 한다: " + err);
+    }
+
+    err.clear();
+    game::World dataBroken;
+    if (!load(dataBroken, {goodData, badData}, {goodScripts}, err) || err.find("모드를 빼고") == std::string::npos ||
+        err.find("BadData/Data") == std::string::npos || hasProbe(dataBroken) || dataBroken.FindEnemyDef("ModGolem")) {
+        return fail("모드 데이터가 깨지면 모드 스크립트까지 빼고 읽어야 한다: " + err);
+    }
+    fs::remove_all(root, ec);
+    return true;
+}
+
 static bool TestGameDataDriven(std::string& reason) {
     game::World world;
     std::string err;
@@ -2760,6 +2838,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);
+    RunTest("Game/data_mods", TestGameDataMods, passed, failed);
     RunTest("Game/game_mode_script", TestGameModeScript, passed, failed);
     RunTest("Game/combat_config_and_skill", TestGameCombatConfigAndSkill, passed, failed);
     RunTest("Game/new_relics_and_skill", RunGameNewRelicsAndSkillTest, passed, failed);

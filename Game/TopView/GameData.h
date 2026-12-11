@@ -12,9 +12,11 @@
 
 namespace game {
 
+// 데이터 파일 하나. name 은 데이터 폴더 기준 파일 이름(종류를 가린다), modDir 은 모드에서 온 파일이면 그 모드 데이터 폴더(오류 앞에 붙인다)
 struct GameDataUnit {
     std::string name;
     std::string content;
+    std::string modDir;
 };
 
 enum class EnemySpriteStyle : uint8_t {
@@ -272,8 +274,9 @@ struct GameData {
 
     static GameData BuiltinDefaults();
 
+    // dir 의 *.json 위에 mods(모드 데이터 폴더)를 차례로 얹어 같은 이름 파일은 뒤 폴더 것으로 바꾼 뒤 LoadUnits 에 넘긴다(loom::OverlayByName)
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error,
-                       loom::FolderReader read = loom::ReadFolderFiles);
+                       loom::FolderReader read = loom::ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
     bool LoadUnits(std::span<const GameDataUnit> units, std::string& error);
 
     // 적 정의의 fields 가 그 정의 스크립트에 있는 필드이고 타입이 맞는지 module 에 대조한다. 맞지 않으면 첫 오류를, 맞으면 빈 문자열을 돌려준다.

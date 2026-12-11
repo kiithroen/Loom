@@ -731,63 +731,73 @@ GameData GameData::BuiltinDefaults() {
     return d;
 }
 
-// 디렉터리의 *.json 을 read 로 파일 이름 순서대로 읽어 LoadUnits 에 넘긴다
-bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
-    std::vector<loom::FolderFile> files;
-    if (!read(dir, ".json", "데이터", files, error)) {
-        return false;
+// 층(기본 폴더, 모드 폴더들)마다 *.json 을 read 로 읽고 같은 이름은 위 층 것으로 바꿔 이름 순서대로 LoadUnits 에 넘긴다
+bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read,
+                             std::span<const std::filesystem::path> mods) {
+    std::vector<std::vector<GameDataUnit>> layers;
+    layers.reserve(mods.size() + 1);
+    for (size_t layer = 0; layer <= mods.size(); layer++) {
+        std::vector<loom::FolderFile> files;
+        if (!read(layer == 0 ? dir : mods[layer - 1], ".json", "데이터", files, error)) {
+            return false;
+        }
+        std::string modDir;
+        if (layer > 0) {
+            const std::u8string u8 = mods[layer - 1].generic_u8string();
+            modDir.assign(u8.begin(), u8.end());
+        }
+        std::vector<GameDataUnit>& units = layers.emplace_back();
+        units.reserve(files.size());
+        for (loom::FolderFile& file : files) {
+            units.push_back({std::move(file.name), std::move(file.text), modDir});
+        }
     }
-    std::vector<GameDataUnit> units;
-    units.reserve(files.size());
-    for (loom::FolderFile& file : files) {
-        units.push_back({std::move(file.name), std::move(file.text)});
-    }
+    const std::vector<GameDataUnit> units = loom::OverlayByName(std::move(layers));
     return LoadUnits(units, error);
 }
 
-// 파일 이름으로 종류를 가려 각 파서에 맡긴다. 목록에 없는 이름은 무시한다
+// 각 파일을 파서에 맡긴 뒤 파일끼리의 참조(저주 유물, 해금 대상)를 검사한다
 bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error) {
-    for (const GameDataUnit& u : units) {
+    // 파일 이름으로 종류를 가려 각 파서에 맡긴다. 목록에 없는 이름은 무시한다
+    auto parse = [this](const GameDataUnit& u, std::string& why) {
         if (u.name == "enemies.json") {
-            if (!ParseEnemiesJson(u.content, enemies, error)) {
-                return false;
+            return ParseEnemiesJson(u.content, enemies, why);
+        }
+        if (u.name == "encounters.json") {
+            return ParseEncountersJson(u.content, encounters, why);
+        }
+        if (u.name == "relics.json") {
+            return ParseRelicsJson(u.content, relics, why);
+        }
+        if (u.name == "skills.json") {
+            return ParseSkillsJson(u.content, skills, why);
+        }
+        if (u.name == "weapons.json") {
+            return ParseWeaponsJson(u.content, weapons, why);
+        }
+        if (u.name == "combat.json") {
+            return ParseCombatJson(u.content, combat, why);
+        }
+        if (u.name == "shop.json") {
+            return ParseShopJson(u.content, shop, why);
+        }
+        if (u.name == "upgrades.json") {
+            return ParseUpgradesJson(u.content, upgrades, why);
+        }
+        if (u.name == "unlocks.json") {
+            return ParseUnlocksJson(u.content, meta, why);
+        }
+        if (u.name == "curse.json") {
+            return ParseCurseJson(u.content, curse, why);
+        }
+        return true;
+    };
+    for (const GameDataUnit& u : units) {
+        if (!parse(u, error)) {
+            if (!u.modDir.empty()) {
+                error = u.modDir + ": " + error;
             }
-        } else if (u.name == "encounters.json") {
-            if (!ParseEncountersJson(u.content, encounters, error)) {
-                return false;
-            }
-        } else if (u.name == "relics.json") {
-            if (!ParseRelicsJson(u.content, relics, error)) {
-                return false;
-            }
-        } else if (u.name == "skills.json") {
-            if (!ParseSkillsJson(u.content, skills, error)) {
-                return false;
-            }
-        } else if (u.name == "weapons.json") {
-            if (!ParseWeaponsJson(u.content, weapons, error)) {
-                return false;
-            }
-        } else if (u.name == "combat.json") {
-            if (!ParseCombatJson(u.content, combat, error)) {
-                return false;
-            }
-        } else if (u.name == "shop.json") {
-            if (!ParseShopJson(u.content, shop, error)) {
-                return false;
-            }
-        } else if (u.name == "upgrades.json") {
-            if (!ParseUpgradesJson(u.content, upgrades, error)) {
-                return false;
-            }
-        } else if (u.name == "unlocks.json") {
-            if (!ParseUnlocksJson(u.content, meta, error)) {
-                return false;
-            }
-        } else if (u.name == "curse.json") {
-            if (!ParseCurseJson(u.content, curse, error)) {
-                return false;
-            }
+            return false;
         }
     }
     for (const std::string& id : curse.relics) {
