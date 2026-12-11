@@ -2416,7 +2416,7 @@
 			"worldX": 1024,
 			"worldY": -192,
 			"worldDepth": 0,
-			"pxWid": 704,
+			"pxWid": 816,
 			"pxHei": 192,
 			"__bgColor": "#1A1C2C",
 			"bgColor": null,
@@ -2480,7 +2480,7 @@
 				{
 					"__identifier": "Entities",
 					"__type": "Entities",
-					"__cWid": 44,
+					"__cWid": 51,
 					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
@@ -2529,7 +2529,7 @@
 						{
 							"__identifier": "Torch",
 							"__grid": [
-								27,
+								21,
 								3
 							],
 							"__pivot": [
@@ -2544,17 +2544,17 @@
 							"height": 16,
 							"defUid": 6,
 							"px": [
-								440,
+								344,
 								56
 							],
 							"fieldInstances": [],
-							"__worldX": 1464,
+							"__worldX": 1368,
 							"__worldY": -136
 						},
 						{
 							"__identifier": "Torch",
 							"__grid": [
-								39,
+								34,
 								3
 							],
 							"__pivot": [
@@ -2569,18 +2569,18 @@
 							"height": 16,
 							"defUid": 6,
 							"px": [
-								632,
+								552,
 								56
 							],
 							"fieldInstances": [],
-							"__worldX": 1656,
+							"__worldX": 1576,
 							"__worldY": -136
 						},
 						{
 							"__identifier": "Turret",
 							"__grid": [
-								33,
-								5
+								46,
+								7
 							],
 							"__pivot": [
 								0.5,
@@ -2594,12 +2594,12 @@
 							"height": 16,
 							"defUid": 20,
 							"px": [
-								536,
-								96
+								744,
+								128
 							],
 							"fieldInstances": [],
-							"__worldX": 1560,
-							"__worldY": -96
+							"__worldX": 1768,
+							"__worldY": -64
 						},
 						{
 							"__identifier": "Torch",
@@ -2629,7 +2629,7 @@
 						{
 							"__identifier": "BreakableWall",
 							"__grid": [
-								22,
+								31,
 								1
 							],
 							"__pivot": [
@@ -2644,19 +2644,44 @@
 							"height": 112,
 							"defUid": 36,
 							"px": [
-								352,
+								496,
 								16
 							],
 							"fieldInstances": [],
-							"__worldX": 1376,
+							"__worldX": 1520,
 							"__worldY": -176
+						},
+						{
+							"__identifier": "Torch",
+							"__grid": [
+								43,
+								5
+							],
+							"__pivot": [
+								0.5,
+								0.5
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#FEAE34",
+							"iid": "e9a4a3d0-9345-425e-b39b-0721d49ea6b7",
+							"width": 16,
+							"height": 16,
+							"defUid": 6,
+							"px": [
+								696,
+								88
+							],
+							"fieldInstances": [],
+							"__worldX": 1720,
+							"__worldY": -104
 						}
 					]
 				},
 				{
 					"__identifier": "Collision",
 					"__type": "IntGrid",
-					"__cWid": 44,
+					"__cWid": 51,
 					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
@@ -2717,48 +2742,11 @@
 						1,
 						1,
 						1,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
+						1,
+						1,
+						1,
+						1,
+						1,
 						1,
 						1,
 						0,
@@ -2797,6 +2785,51 @@
 						0,
 						0,
 						0,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						0,
 						0,
 						0,
@@ -2805,6 +2838,19 @@
 						0,
 						1,
 						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
 						0,
 						0,
 						0,
@@ -2841,12 +2887,19 @@
 						0,
 						0,
 						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
 						1,
 						3,
 						0,
@@ -2856,43 +2909,6 @@
 						0,
 						0,
 						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						3,
-						3,
 						0,
 						0,
 						0,
@@ -2968,9 +2984,16 @@
 						0,
 						0,
 						0,
-						1,
-						1,
-						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						0,
 						0,
 						0,
@@ -3012,9 +3035,67 @@
 						0,
 						0,
 						0,
-						1,
-						1,
-						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						3,
+						3,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						0,
 						0,
 						0,
@@ -3049,6 +3130,13 @@
 						1,
 						1,
 						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						1,
 						1,
 						1,
 						1,
@@ -3093,6 +3181,12 @@
 						1,
 						1,
 						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						1,
 						1,
 						1,
@@ -3115,6 +3209,21 @@
 						1,
 						1,
 						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						1,
 						1,
 						1,
@@ -3214,7 +3323,7 @@
 			"identifier": "S1Hall",
 			"iid": "5509f095-31a5-4959-a815-9e5637ead4cd",
 			"uid": 45,
-			"worldX": 1728,
+			"worldX": 1840,
 			"worldY": -272,
 			"worldDepth": 0,
 			"pxWid": 960,
@@ -3324,7 +3433,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 2168,
+							"__worldX": 2280,
 							"__worldY": -200
 						},
 						{
@@ -3349,7 +3458,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 2520,
+							"__worldX": 2632,
 							"__worldY": -184
 						},
 						{
@@ -3374,7 +3483,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 1832,
+							"__worldX": 1944,
 							"__worldY": -168
 						},
 						{
@@ -3399,7 +3508,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 1992,
+							"__worldX": 2104,
 							"__worldY": -168
 						},
 						{
@@ -3424,7 +3533,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 2264,
+							"__worldX": 2376,
 							"__worldY": -168
 						},
 						{
@@ -3449,7 +3558,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 2408,
+							"__worldX": 2520,
 							"__worldY": -168
 						},
 						{
@@ -3474,7 +3583,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 2616,
+							"__worldX": 2728,
 							"__worldY": -168
 						},
 						{
@@ -3499,7 +3608,7 @@
 								160
 							],
 							"fieldInstances": [],
-							"__worldX": 2088,
+							"__worldX": 2200,
 							"__worldY": -112
 						},
 						{
@@ -3524,7 +3633,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 1864,
+							"__worldX": 1976,
 							"__worldY": -64
 						},
 						{
@@ -3549,7 +3658,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2008,
+							"__worldX": 2120,
 							"__worldY": -64
 						},
 						{
@@ -3574,7 +3683,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2296,
+							"__worldX": 2408,
 							"__worldY": -64
 						},
 						{
@@ -3599,7 +3708,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2440,
+							"__worldX": 2552,
 							"__worldY": -64
 						},
 						{
@@ -3624,7 +3733,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2632,
+							"__worldX": 2744,
 							"__worldY": -64
 						},
 						{
@@ -3649,7 +3758,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 2216,
+							"__worldX": 2328,
 							"__worldY": -64
 						}
 					]
@@ -4527,7 +4636,7 @@
 			"identifier": "S1Lift",
 			"iid": "b7b4b3ce-f3b9-447a-ba89-346e9aef8bf6",
 			"uid": 46,
-			"worldX": 2688,
+			"worldX": 2800,
 			"worldY": -272,
 			"worldDepth": 0,
 			"pxWid": 704,
@@ -4637,7 +4746,7 @@
 								40
 							],
 							"fieldInstances": [],
-							"__worldX": 3128,
+							"__worldX": 3240,
 							"__worldY": -232
 						},
 						{
@@ -4662,7 +4771,7 @@
 								64
 							],
 							"fieldInstances": [],
-							"__worldX": 3224,
+							"__worldX": 3336,
 							"__worldY": -208
 						},
 						{
@@ -4687,7 +4796,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 2984,
+							"__worldX": 3096,
 							"__worldY": -184
 						},
 						{
@@ -4712,7 +4821,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 2760,
+							"__worldX": 2872,
 							"__worldY": -168
 						},
 						{
@@ -4737,7 +4846,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 3336,
+							"__worldX": 3448,
 							"__worldY": -168
 						},
 						{
@@ -4762,7 +4871,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 3336,
+							"__worldX": 3448,
 							"__worldY": -64
 						},
 						{
@@ -4806,7 +4915,7 @@
 									]
 								}
 							],
-							"__worldX": 2800,
+							"__worldX": 2912,
 							"__worldY": -96
 						},
 						{
@@ -4850,7 +4959,7 @@
 									]
 								}
 							],
-							"__worldX": 3024,
+							"__worldX": 3136,
 							"__worldY": -80
 						},
 						{
@@ -4894,7 +5003,7 @@
 									]
 								}
 							],
-							"__worldX": 3168,
+							"__worldX": 3280,
 							"__worldY": -160
 						}
 					]
@@ -5548,7 +5657,7 @@
 			"identifier": "S1Shaft",
 			"iid": "a0044d0f-8811-45cf-9997-0fec30990141",
 			"uid": 47,
-			"worldX": 3392,
+			"worldX": 3504,
 			"worldY": -624,
 			"worldDepth": 0,
 			"pxWid": 352,
@@ -5658,7 +5767,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 3592,
+							"__worldX": 3704,
 							"__worldY": -552
 						},
 						{
@@ -5683,7 +5792,7 @@
 								80
 							],
 							"fieldInstances": [],
-							"__worldX": 3624,
+							"__worldX": 3736,
 							"__worldY": -544
 						},
 						{
@@ -5708,7 +5817,7 @@
 								216
 							],
 							"fieldInstances": [],
-							"__worldX": 3640,
+							"__worldX": 3752,
 							"__worldY": -408
 						},
 						{
@@ -5733,7 +5842,7 @@
 								232
 							],
 							"fieldInstances": [],
-							"__worldX": 3464,
+							"__worldX": 3576,
 							"__worldY": -392
 						},
 						{
@@ -5758,7 +5867,7 @@
 								256
 							],
 							"fieldInstances": [],
-							"__worldX": 3528,
+							"__worldX": 3640,
 							"__worldY": -368
 						},
 						{
@@ -5783,7 +5892,7 @@
 								336
 							],
 							"fieldInstances": [],
-							"__worldX": 3560,
+							"__worldX": 3672,
 							"__worldY": -288
 						},
 						{
@@ -5808,7 +5917,7 @@
 								344
 							],
 							"fieldInstances": [],
-							"__worldX": 3640,
+							"__worldX": 3752,
 							"__worldY": -280
 						},
 						{
@@ -5833,7 +5942,7 @@
 								440
 							],
 							"fieldInstances": [],
-							"__worldX": 3464,
+							"__worldX": 3576,
 							"__worldY": -184
 						},
 						{
@@ -5858,7 +5967,7 @@
 								464
 							],
 							"fieldInstances": [],
-							"__worldX": 3480,
+							"__worldX": 3592,
 							"__worldY": -160
 						},
 						{
@@ -5883,7 +5992,7 @@
 								536
 							],
 							"fieldInstances": [],
-							"__worldX": 3560,
+							"__worldX": 3672,
 							"__worldY": -88
 						},
 						{
@@ -5908,7 +6017,7 @@
 								256
 							],
 							"fieldInstances": [],
-							"__worldX": 3624,
+							"__worldX": 3736,
 							"__worldY": -368
 						}
 					]
@@ -6738,7 +6847,7 @@
 			"identifier": "S1Crumble",
 			"iid": "76b786f9-8989-4a7e-a4f0-251a3b537286",
 			"uid": 48,
-			"worldX": 3744,
+			"worldX": 3856,
 			"worldY": -640,
 			"worldDepth": 0,
 			"pxWid": 704,
@@ -6848,7 +6957,7 @@
 								56
 							],
 							"fieldInstances": [],
-							"__worldX": 3976,
+							"__worldX": 4088,
 							"__worldY": -584
 						},
 						{
@@ -6873,7 +6982,7 @@
 								64
 							],
 							"fieldInstances": [],
-							"__worldX": 4184,
+							"__worldX": 4296,
 							"__worldY": -576
 						},
 						{
@@ -6898,7 +7007,7 @@
 								56
 							],
 							"fieldInstances": [],
-							"__worldX": 4264,
+							"__worldX": 4376,
 							"__worldY": -584
 						},
 						{
@@ -6923,7 +7032,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 4104,
+							"__worldX": 4216,
 							"__worldY": -568
 						},
 						{
@@ -6948,7 +7057,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 3816,
+							"__worldX": 3928,
 							"__worldY": -552
 						},
 						{
@@ -6973,7 +7082,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 4376,
+							"__worldX": 4488,
 							"__worldY": -552
 						},
 						{
@@ -6998,7 +7107,7 @@
 								176
 							],
 							"fieldInstances": [],
-							"__worldX": 4392,
+							"__worldX": 4504,
 							"__worldY": -464
 						},
 						{
@@ -7023,7 +7132,7 @@
 								128
 							],
 							"fieldInstances": [],
-							"__worldX": 3872,
+							"__worldX": 3984,
 							"__worldY": -512
 						},
 						{
@@ -7048,7 +7157,7 @@
 								128
 							],
 							"fieldInstances": [],
-							"__worldX": 3936,
+							"__worldX": 4048,
 							"__worldY": -512
 						},
 						{
@@ -7073,7 +7182,7 @@
 								112
 							],
 							"fieldInstances": [],
-							"__worldX": 4000,
+							"__worldX": 4112,
 							"__worldY": -528
 						},
 						{
@@ -7098,7 +7207,7 @@
 								128
 							],
 							"fieldInstances": [],
-							"__worldX": 4160,
+							"__worldX": 4272,
 							"__worldY": -512
 						},
 						{
@@ -7123,7 +7232,7 @@
 								112
 							],
 							"fieldInstances": [],
-							"__worldX": 4224,
+							"__worldX": 4336,
 							"__worldY": -528
 						}
 					]
@@ -7689,7 +7798,7 @@
 			"identifier": "S1Gate",
 			"iid": "f21230c5-fed4-42ed-8ba9-ef32036dc0cb",
 			"uid": 49,
-			"worldX": 4448,
+			"worldX": 4560,
 			"worldY": -608,
 			"worldDepth": 0,
 			"pxWid": 320,
@@ -7799,7 +7908,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 4600,
+							"__worldX": 4712,
 							"__worldY": -536
 						}
 					]
@@ -8037,7 +8146,7 @@
 			"identifier": "S1Cannon",
 			"iid": "d67f9d81-fe0b-4472-a49e-613c0972b7b4",
 			"uid": 50,
-			"worldX": 4768,
+			"worldX": 4880,
 			"worldY": -624,
 			"worldDepth": 0,
 			"pxWid": 480,
@@ -8147,7 +8256,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 4984,
+							"__worldX": 5096,
 							"__worldY": -552
 						},
 						{
@@ -8172,7 +8281,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 5144,
+							"__worldX": 5256,
 							"__worldY": -552
 						},
 						{
@@ -8197,7 +8306,7 @@
 								120
 							],
 							"fieldInstances": [],
-							"__worldX": 4840,
+							"__worldX": 4952,
 							"__worldY": -504
 						},
 						{
@@ -8222,7 +8331,7 @@
 								160
 							],
 							"fieldInstances": [],
-							"__worldX": 4808,
+							"__worldX": 4920,
 							"__worldY": -464
 						},
 						{
@@ -8247,7 +8356,7 @@
 								160
 							],
 							"fieldInstances": [],
-							"__worldX": 5208,
+							"__worldX": 5320,
 							"__worldY": -464
 						},
 						{
@@ -8272,7 +8381,7 @@
 								0
 							],
 							"fieldInstances": [],
-							"__worldX": 4928,
+							"__worldX": 5040,
 							"__worldY": -624
 						}
 					]
@@ -8670,7 +8779,7 @@
 			"identifier": "S1Guard",
 			"iid": "bfe32856-6da9-47c9-a939-95fe169826d7",
 			"uid": 51,
-			"worldX": 5248,
+			"worldX": 5360,
 			"worldY": -592,
 			"worldDepth": 0,
 			"pxWid": 768,
@@ -8780,7 +8889,7 @@
 								56
 							],
 							"fieldInstances": [],
-							"__worldX": 5336,
+							"__worldX": 5448,
 							"__worldY": -536
 						},
 						{
@@ -8805,7 +8914,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 5480,
+							"__worldX": 5592,
 							"__worldY": -504
 						},
 						{
@@ -8830,7 +8939,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 5672,
+							"__worldX": 5784,
 							"__worldY": -504
 						},
 						{
@@ -8855,7 +8964,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 5832,
+							"__worldX": 5944,
 							"__worldY": -504
 						},
 						{
@@ -8880,7 +8989,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 5592,
+							"__worldX": 5704,
 							"__worldY": -488
 						},
 						{
@@ -8905,7 +9014,7 @@
 								112
 							],
 							"fieldInstances": [],
-							"__worldX": 5928,
+							"__worldX": 6040,
 							"__worldY": -480
 						},
 						{
@@ -8930,7 +9039,7 @@
 								128
 							],
 							"fieldInstances": [],
-							"__worldX": 5736,
+							"__worldX": 5848,
 							"__worldY": -464
 						},
 						{
@@ -8955,7 +9064,7 @@
 								120
 							],
 							"fieldInstances": [],
-							"__worldX": 5960,
+							"__worldX": 6072,
 							"__worldY": -472
 						},
 						{
@@ -8980,7 +9089,7 @@
 								176
 							],
 							"fieldInstances": [],
-							"__worldX": 5512,
+							"__worldX": 5624,
 							"__worldY": -416
 						},
 						{
@@ -9005,7 +9114,7 @@
 								224
 							],
 							"fieldInstances": [],
-							"__worldX": 5864,
+							"__worldX": 5976,
 							"__worldY": -368
 						},
 						{
@@ -9030,7 +9139,7 @@
 								224
 							],
 							"fieldInstances": [],
-							"__worldX": 5960,
+							"__worldX": 6072,
 							"__worldY": -368
 						},
 						{
@@ -9055,7 +9164,7 @@
 								176
 							],
 							"fieldInstances": [],
-							"__worldX": 5640,
+							"__worldX": 5752,
 							"__worldY": -416
 						}
 					]
@@ -9861,7 +9970,7 @@
 			"identifier": "S1Gauntlet",
 			"iid": "79f8f798-aa9c-4a1a-81e3-f7fba1010ee2",
 			"uid": 52,
-			"worldX": 6016,
+			"worldX": 6128,
 			"worldY": -576,
 			"worldDepth": 0,
 			"pxWid": 768,
@@ -9971,7 +10080,7 @@
 								40
 							],
 							"fieldInstances": [],
-							"__worldX": 6616,
+							"__worldX": 6728,
 							"__worldY": -536
 						},
 						{
@@ -9996,7 +10105,7 @@
 								72
 							],
 							"fieldInstances": [],
-							"__worldX": 6360,
+							"__worldX": 6472,
 							"__worldY": -504
 						},
 						{
@@ -10021,7 +10130,7 @@
 								80
 							],
 							"fieldInstances": [],
-							"__worldX": 6600,
+							"__worldX": 6712,
 							"__worldY": -496
 						},
 						{
@@ -10046,7 +10155,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 6232,
+							"__worldX": 6344,
 							"__worldY": -488
 						},
 						{
@@ -10071,7 +10180,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 6728,
+							"__worldX": 6840,
 							"__worldY": -488
 						},
 						{
@@ -10096,7 +10205,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 6088,
+							"__worldX": 6200,
 							"__worldY": -472
 						},
 						{
@@ -10121,7 +10230,7 @@
 								104
 							],
 							"fieldInstances": [],
-							"__worldX": 6472,
+							"__worldX": 6584,
 							"__worldY": -472
 						},
 						{
@@ -10146,7 +10255,7 @@
 								160
 							],
 							"fieldInstances": [],
-							"__worldX": 6392,
+							"__worldX": 6504,
 							"__worldY": -416
 						},
 						{
@@ -10171,7 +10280,7 @@
 								192
 							],
 							"fieldInstances": [],
-							"__worldX": 6728,
+							"__worldX": 6840,
 							"__worldY": -384
 						},
 						{
@@ -10196,7 +10305,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 6120,
+							"__worldX": 6232,
 							"__worldY": -368
 						},
 						{
@@ -10221,7 +10330,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 6504,
+							"__worldX": 6616,
 							"__worldY": -368
 						},
 						{
@@ -10246,7 +10355,7 @@
 								208
 							],
 							"fieldInstances": [],
-							"__worldX": 6424,
+							"__worldX": 6536,
 							"__worldY": -368
 						},
 						{
@@ -10290,7 +10399,7 @@
 									]
 								}
 							],
-							"__worldX": 6144,
+							"__worldX": 6256,
 							"__worldY": -416
 						},
 						{
@@ -10315,7 +10424,7 @@
 								160
 							],
 							"fieldInstances": [],
-							"__worldX": 6544,
+							"__worldX": 6656,
 							"__worldY": -416
 						},
 						{
@@ -10340,7 +10449,7 @@
 								144
 							],
 							"fieldInstances": [],
-							"__worldX": 6592,
+							"__worldX": 6704,
 							"__worldY": -432
 						}
 					]
@@ -11050,7 +11159,7 @@
 			"identifier": "S1BossGate",
 			"iid": "f3ec7d90-5bc9-4edf-9722-ef9b259aa4ac",
 			"uid": 53,
-			"worldX": 6784,
+			"worldX": 6896,
 			"worldY": -560,
 			"worldDepth": 0,
 			"pxWid": 320,
@@ -11160,7 +11269,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 6872,
+							"__worldX": 6984,
 							"__worldY": -472
 						},
 						{
@@ -11185,7 +11294,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 7016,
+							"__worldX": 7128,
 							"__worldY": -472
 						}
 					]
@@ -11463,7 +11572,7 @@
 			"identifier": "S1Boss",
 			"iid": "57b605e3-22a5-4f45-9900-78faa04c21ff",
 			"uid": 54,
-			"worldX": 7104,
+			"worldX": 7216,
 			"worldY": -560,
 			"worldDepth": 0,
 			"pxWid": 320,
@@ -11566,7 +11675,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 7176,
+							"__worldX": 7288,
 							"__worldY": -472
 						},
 						{
@@ -11591,7 +11700,7 @@
 								88
 							],
 							"fieldInstances": [],
-							"__worldX": 7352,
+							"__worldX": 7464,
 							"__worldY": -472
 						},
 						{
@@ -11616,7 +11725,7 @@
 								176
 							],
 							"fieldInstances": [],
-							"__worldX": 7336,
+							"__worldX": 7448,
 							"__worldY": -384
 						},
 						{
@@ -11641,7 +11750,7 @@
 								0
 							],
 							"fieldInstances": [],
-							"__worldX": 7104,
+							"__worldX": 7216,
 							"__worldY": -560
 						}
 					]
