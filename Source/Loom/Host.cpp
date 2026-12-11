@@ -509,9 +509,16 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error) {
             fn.returns = *t;
         }
         std::string fnName = fn.name;
-        fn.callback = [fnName](HostCall&) -> std::optional<std::string> {
-            return "매니페스트에서 불러온 호스트 함수는 실행할 수 없다: " + fnName;
-        };
+        if (fn.waits) {
+            fn.waitCallback = [fnName](HostWaitCall&) -> std::optional<std::string> {
+                return "매니페스트에서 불러온 호스트 함수는 실행할 수 없다: " + fnName;
+            };
+        } else {
+            fn.callback = [fnName](HostCall&, std::string& error) -> bool {
+                error = "매니페스트에서 불러온 호스트 함수는 실행할 수 없다: " + fnName;
+                return false;
+            };
+        }
         parsedFunctions.push_back(std::move(fn));
     }
 

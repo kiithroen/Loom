@@ -96,7 +96,12 @@ inline loom::HostFunction MakeWaitChoose(std::string name, const ChoicePrompt& p
         {loom::HostType::String},
         true,
         loom::HostType::Int,
-        [&prompt, open = std::move(open), close = std::move(close)](loom::HostCall& call) -> std::optional<std::string> {
+        {},
+    };
+    function.paramNames = {"options"};
+    function.waits = true;
+    function.waitCallback = [&prompt, open = std::move(open),
+                             close = std::move(close)](loom::HostWaitCall& call) -> std::optional<std::string> {
             std::vector<std::string> options;
             bool anyVisible = false;
             for (const loom::Value& option : call.args) {
@@ -124,10 +129,7 @@ inline loom::HostFunction MakeWaitChoose(std::string name, const ChoicePrompt& p
                 }
             };
             return std::nullopt;
-        },
     };
-    function.paramNames = {"options"};
-    function.waits = true;
     return function;
 }
 

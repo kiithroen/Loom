@@ -158,14 +158,14 @@ script Guard {
             {loom::HostType::Int},
             true,
             loom::HostType::Int,
-            [&](loom::HostCall& call) -> std::optional<std::string> {
+            [&](loom::HostCall& call, std::string&) -> bool {
                 int64_t s = 0;
                 for (const loom::Value& v : call.args) {
                     s += v.integer;
                 }
                 varSum = s;
                 call.result = loom::Value::Int(s);
-                return std::nullopt;
+                return true;
             },
         });
         largeHost.Property("OverProp", []() -> int64_t { return 77; });

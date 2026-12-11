@@ -34,7 +34,7 @@
 
 - 그 밖의 C++ 타입(`int`, `float`)과 `Value` 반환은 `static_assert` 로 막는다. 스크립트의 식은 모두 컴파일 타임에 타입이 정해진다
 - `loom::BindSelf`(`Loom/Embed/ObjectTable.h`)는 부른 스크립트의 게임 오브젝트를 찾아 첫 인자로 넘긴다
-- `Add` 콜백은 `HostCall`(`args` 는 VM 레지스터를 복사 없이 보여 준다)을 받고, 문자열을 돌려주면 런타임 오류가 된다
+- `Add` 콜백은 일반 함수면 `HostCallback`(`HostCall&`, `std::string& error` → `bool`), 멈추는 함수(`waits = true`)면 `HostWaitCallback`(`HostWaitCall&` → `std::optional<std::string>`)을 쓴다. `args` 는 VM 레지스터를 복사 없이 보여 준다
 
 ## 이름 규칙
 
@@ -63,14 +63,15 @@ host.BindWait("WaitMoveTo(target)", [world](HostSelf self, int64_t target) -> Wa
 });
 ```
 
-- `Pending(poll, onCancel)` 은 `poll` 이 값을 돌려줄 때(`WaitResult<void>` 는 `true`) 그 값으로 이어 돈다. `Fail` 은 런타임 오류다. `Add` 로 걸 때는 `waits = true` 에 `HostCall::waitUntil`·`onCancel` 을 채운다
+- `Pending(poll, onCancel)` 은 `poll` 이 값을 돌려줄 때(`WaitResult<void>` 는 `true`) 그 값으로 이어 돈다. `Fail` 은 런타임 오류다. `Add` 로 걸 때는 `waits = true` 에 `waitCallback` 을 두고 `HostWaitCall::waitUntil`·`onCancel` 을 채운다
 - 스케줄러가 틱마다(한 틱에 여러 번일 수도 있다) 묻는다. 묻는 함수는 월드를 바꾸지 않는다
 - `onCancel` 은 끝나기 전에 트랙이 끊길 때(`go`, `watch` 끊김, 같은 `on` 이벤트 재시작, Despawn)만 부른다
 - 식 한가운데서 불러도 트랙 전체가 멈췄다가 이어 계산한다. 멈출 수 없는 자리(`update`·`exit`, `watch`·`until` 조건, `defer`)에서 부르면 컴파일 오류다
 
-## 빠른 경로
+## 호출 경로
 
-`Bind`·`Property`·`ObjectBind`·`ObjectProperty` 는 `HostFunction::fastCallback` 만 채우고, VM 은 이것을 `std::function` 없는 `FastHostCall` 로 부른다. 이 길로는 트랙을 멈출 수 없으므로 멈추는 함수는 `callback` 만 채운다.
+- 일반 함수(`waits == false`, `Add` 로 건 가변 인자 함수 포함)는 모두 `HostCall`(POD)과 64바이트 SBO 기반 `HostCallback` 으로 호출해 `std::function`·`std::optional` 할당 비용이 없다.
+- 멈추는 함수(`waits == true`)만 `HostWaitCall` 과 `HostWaitCallback` 을 쓴다.
 
 ## 문자열, 포맷, 커스텀 타입, enum
 

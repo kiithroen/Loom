@@ -243,7 +243,10 @@ void World::RegisterHost() {
         {loom::HostType::Int},
         false,
         loom::HostType::Vec2,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
+        {},
+    };
+    waitEnd.waits = true;
+    waitEnd.waitCallback = [this](loom::HostWaitCall& call) -> std::optional<std::string> {
             const int64_t id = call.args[0].integer;
             loom::Vec2 last{player_.x, player_.y};
             if (const Hitbox* h = FindHitbox(id)) {
@@ -269,9 +272,7 @@ void World::RegisterHost() {
                 return true;
             };
             return std::nullopt;
-        },
     };
-    waitEnd.waits = true;
     host.Add(std::move(waitEnd));
     // 진화. 가진 스킬 from 을 스크립트 to 로 갈아 끼운다(레벨은 그대로)
     host.Bind("EvolveSkill(from, to)", [this](std::string_view from, std::string_view to) { return EvolveSkill(from, to); });

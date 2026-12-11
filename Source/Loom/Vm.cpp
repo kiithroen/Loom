@@ -654,12 +654,12 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 size_t argc = op == Op::CallHostV ? static_cast<size_t>(code[pc++]) : function.params.size();
                 // 콜백이 이 인스턴스를 Despawn 하면 스케줄러가 그 자리에서 이 트랙의 defer 를 돌린다. 그 오류 스택이 이 자리를 쓴다
                 frames_.back().pc = pc;
-                if (function.fastCallback) {
-                    FastHostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, owner_.instance,
-                                      owner_.handle};
+                if (!function.waits) {
+                    HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, owner_.instance,
+                                  owner_.handle};
                     hostError.clear();
                     budget_ = budget;
-                    bool ok = function.fastCallback(call, hostError);
+                    bool ok = function.callback(call, hostError);
                     budget = budget_;
                     if (!ok) {
                         return Fail(pc, std::move(hostError));
@@ -670,11 +670,10 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     R[a] = call.result;
                     break;
                 }
-                HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings};
-                call.self = owner_.instance;
-                call.selfHandle = owner_.handle;
+                HostWaitCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, {}, {},
+                                  owner_.instance, owner_.handle};
                 budget_ = budget;
-                std::optional<std::string> error = function.callback(call);
+                std::optional<std::string> error = function.waitCallback(call);
                 budget = budget_;
                 if (error) {
                     return Fail(pc, std::move(*error));
@@ -685,7 +684,6 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
                 if (call.waitUntil) {
                     LOOM_ASSERT(mode_ == TrackMode::Normal, "멈출 수 없는 모드에서 멈추는 호스트 함수를 불렀다");
-                    LOOM_ASSERT(function.waits, "waits 가 아닌 호스트 함수가 트랙을 멈추려 한다");
                     frames_.back().pc = pc;
                     hostWait_ = std::move(call.waitUntil);
                     hostCancel_ = std::move(call.onCancel);

@@ -60,21 +60,22 @@ void World::RegisterLogHost() {
         {loom::HostType::Object, loom::HostType::String, loom::HostType::Any},
         true,
         loom::HostType::Bool,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
+        [this](loom::HostCall& call, std::string& error) -> bool {
             loom::ObjectHandle target =
                 call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
             auto* sched = runtime_.Scheduler();
             if (!sched || !sched->IsAlive(target)) {
                 call.result = loom::Value::Bool(false);
-                return std::nullopt;
+                return true;
             }
             loom::SendResult result =
                 sched->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
             if (result.status == loom::SendStatus::Error) {
-                return result.error;
+                error = std::move(result.error);
+                return false;
             }
             call.result = loom::Value::Bool(result.status == loom::SendStatus::Queued);
-            return std::nullopt;
+            return true;
         },
     };
     sendFn.objectMember = true;
@@ -85,14 +86,15 @@ void World::RegisterLogHost() {
         {loom::HostType::String, loom::HostType::Any},
         true,
         std::nullopt,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
+        [this](loom::HostCall& call, std::string& error) -> bool {
             std::string out;
             if (auto err = loom::FormatValues(call.strings.Get(call.args[0].stringId), call.args.subspan(1),
                                               call.strings, out)) {
-                return err;
+                error = std::move(*err);
+                return false;
             }
             PushLog(std::move(out));
-            return std::nullopt;
+            return true;
         },
     };
     logFn.formatParam = 0;

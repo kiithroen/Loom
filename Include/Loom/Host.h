@@ -75,18 +75,27 @@ struct WaitResult<void> {
     }
 };
 
-// 호스트 함수 한 번의 호출. 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
+// 일반 호스트 함수 한 번의 호출(POD). 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
 struct HostCall {
     std::span<const Value> args;
     Value result;          // 돌려줄 값. 기본은 nil
     StringPool& strings;   // 문자열을 돌려줄 때 InternDynamic 으로 인터닝한다(GC 대상)
+    // 부른 트랙이 속한 스크립트 인스턴스(Scheduler::SpawnScript 가 돌려준 번호). 스크립트 밖(main)이면 -1.
+    // 호스트는 이것으로 "어느 게임 오브젝트의 일인가" 를 안다(수신자를 안 적은 Health 는 스크립트가 붙은 오브젝트의 것이다)
+    int self = -1;
+    ObjectHandle selfHandle;
+};
+
+// 멈출 수 있는 호스트 함수(waits) 한 번의 호출. waitUntil 과 onCancel 을 채워 트랙을 멈춘다
+struct HostWaitCall {
+    std::span<const Value> args;
+    Value result;
+    StringPool& strings;
     // 멈출 수 있는 함수(waits)가 일을 시작하고 끝나기를 기다릴 때 채운다. 채우면 부른 트랙이 멈추고, 이것이 true 를 돌려줄 때 이어 돈다.
     // 이미 끝났으면(이미 도착한 곳으로 WaitMoveTo) 채우지 않고 result 만 두면 멈추지 않는다
     HostWait waitUntil;
     // waitUntil 로 멈춘 뒤 끝나기 전에 트랙이 끊기면 부른다(선택 사항). 정상 완료 때는 부르지 않는다
     HostCancel onCancel;
-    // 부른 트랙이 속한 스크립트 인스턴스(Scheduler::SpawnScript 가 돌려준 번호). 스크립트 밖(main)이면 -1.
-    // 호스트는 이것으로 "어느 게임 오브젝트의 일인가" 를 안다(수신자를 안 적은 Health 는 스크립트가 붙은 오브젝트의 것이다)
     int self = -1;
     ObjectHandle selfHandle;
 };
@@ -97,25 +106,16 @@ struct HostSelf {
     ObjectHandle handle;
 };
 
-// 멈추지 않는 일반 호스트 함수 호출용 경량 구조체. std::function 멤버가 없어 CALLHOST 마다 생성/소멸 비용이 없다
-struct FastHostCall {
-    std::span<const Value> args;
-    Value result;
-    StringPool& strings;
-    int self = -1;
-    ObjectHandle selfHandle;
-};
-
 // SBO 기반 경량 호스트 콜백. std::function 대신 직접 함수 포인터로 호출하며, 64바이트 이하 캡처는 힙 할당 없이 저장한다
-class FastHostCallback {
+class HostCallback {
 public:
     static constexpr size_t kBufferSize = 64;
 
-    FastHostCallback() = default;
-    ~FastHostCallback() { Reset(); }
+    HostCallback() = default;
+    ~HostCallback() { Reset(); }
 
-    FastHostCallback(const FastHostCallback& other) { CopyFrom(other); }
-    FastHostCallback& operator=(const FastHostCallback& other) {
+    HostCallback(const HostCallback& other) { CopyFrom(other); }
+    HostCallback& operator=(const HostCallback& other) {
         if (this != &other) {
             Reset();
             CopyFrom(other);
@@ -123,8 +123,8 @@ public:
         return *this;
     }
 
-    FastHostCallback(FastHostCallback&& other) noexcept { MoveFrom(other); }
-    FastHostCallback& operator=(FastHostCallback&& other) noexcept {
+    HostCallback(HostCallback&& other) noexcept { MoveFrom(other); }
+    HostCallback& operator=(HostCallback&& other) noexcept {
         if (this != &other) {
             Reset();
             MoveFrom(other);
@@ -133,14 +133,15 @@ public:
     }
 
     template <typename F>
-        requires(!std::is_same_v<std::decay_t<F>, FastHostCallback>)
-    explicit FastHostCallback(F&& fn) {
+        requires(!std::is_same_v<std::decay_t<F>, HostCallback> &&
+                 std::is_invocable_r_v<bool, std::decay_t<F>&, HostCall&, std::string&>)
+    HostCallback(F&& fn) {
         using Fn = std::decay_t<F>;
         if constexpr (sizeof(Fn) <= kBufferSize && alignof(Fn) <= alignof(std::max_align_t)) {
             new (storage_.data()) Fn(std::forward<F>(fn));
             isInline_ = true;
-            invoke_ = [](const void* storage, FastHostCall& call, std::string& error) -> bool {
-                return (*std::launder(static_cast<const Fn*>(storage)))(call, error);
+            invoke_ = [](const void* storage, HostCall& call, std::string& error) -> bool {
+                return (*const_cast<Fn*>(std::launder(static_cast<const Fn*>(storage))))(call, error);
             };
             if constexpr (!std::is_trivially_copyable_v<Fn> || !std::is_trivially_destructible_v<Fn>) {
                 ops_ = [](int op, void* dst, const void* src) {
@@ -156,8 +157,8 @@ public:
         } else {
             heap_ = new Fn(std::forward<F>(fn));
             isInline_ = false;
-            invoke_ = [](const void* storage, FastHostCall& call, std::string& error) -> bool {
-                return (*static_cast<const Fn*>(storage))(call, error);
+            invoke_ = [](const void* storage, HostCall& call, std::string& error) -> bool {
+                return (*const_cast<Fn*>(std::launder(static_cast<const Fn*>(storage))))(call, error);
             };
             ops_ = [](int op, void* dst, const void* src) {
                 auto** dstPtr = static_cast<Fn**>(dst);
@@ -175,7 +176,7 @@ public:
 
     explicit operator bool() const { return invoke_ != nullptr; }
 
-    bool operator()(FastHostCall& call, std::string& error) const {
+    bool operator()(HostCall& call, std::string& error) const {
         return invoke_(isInline_ ? static_cast<const void*>(storage_.data()) : heap_, call, error);
     }
 
@@ -193,7 +194,7 @@ private:
         isInline_ = true;
     }
 
-    void CopyFrom(const FastHostCallback& other) {
+    void CopyFrom(const HostCallback& other) {
         if (!other.invoke_) {
             return;
         }
@@ -209,7 +210,7 @@ private:
         isInline_ = other.isInline_;
     }
 
-    void MoveFrom(FastHostCallback& other) noexcept {
+    void MoveFrom(HostCallback& other) noexcept {
         if (!other.invoke_) {
             return;
         }
@@ -230,7 +231,7 @@ private:
         other.isInline_ = true;
     }
 
-    using InvokeFn = bool (*)(const void* storage, FastHostCall& call, std::string& error);
+    using InvokeFn = bool (*)(const void* storage, HostCall& call, std::string& error);
     using OpsFn = void (*)(int op, void* dst, const void* src);
 
     union {
@@ -242,8 +243,8 @@ private:
     bool isInline_ = true;
 };
 
-// 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
-using HostCallback = std::function<std::optional<std::string>(HostCall&)>;
+// 멈추는 호스트 함수 콜백. 실패하면 오류 메시지를 돌려준다
+using HostWaitCallback = std::function<std::optional<std::string>(HostWaitCall&)>;
 
 struct HostEnumMember {
     std::string_view name;
@@ -273,7 +274,7 @@ struct HostFunction {
     // 스크립트에 보이는 인자의 이름(object 멤버는 받는 쪽을 뺀다). 표시용(매니페스트·편집기)이라 호출 규칙에 끼지 않고 비어 있어도 된다.
     // 등록할 때 이름을 "Clamp(x, lo, hi)" 처럼 적으면 Add 가 나눠 채우고, 수가 인자 수와 다르면 거부한다
     std::vector<std::string> paramNames;
-    FastHostCallback fastCallback;
+    HostWaitCallback waitCallback;
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
@@ -501,7 +502,7 @@ Value ToValue(T&& result, StringPool& strings) {
 }
 
 template <typename F, typename Args, bool HasSelf, size_t... I>
-auto InvokeFast(F& function, const FastHostCall& call, std::index_sequence<I...>) {
+auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
     if constexpr (HasSelf) {
         return function(HostSelf{call.self, call.selfHandle},
                         FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I], call.strings)...);
@@ -631,7 +632,7 @@ HostFunction Host::MakeWaitBinding(std::string name, F function) {
     if constexpr (!std::is_void_v<ResultType>) {
         entry.returns = host_detail::TypeOf<std::decay_t<ResultType>>();
     }
-    entry.callback = [function = std::move(function)](HostCall& call) mutable -> std::optional<std::string> {
+    entry.waitCallback = [function = std::move(function)](HostWaitCall& call) mutable -> std::optional<std::string> {
         auto res = [&]() {
             if constexpr (kHasSelf) {
                 return [&]<size_t... I>(std::index_sequence<I...>) {
@@ -699,18 +700,16 @@ HostFunction Host::MakeBinding(std::string name, F function) {
     if constexpr (!std::is_void_v<Return>) {
         entry.returns = host_detail::TypeOf<std::decay_t<Return>>();
     }
-    entry.fastCallback = FastHostCallback([function = std::move(function)](FastHostCall& call, std::string&) {
+    entry.callback = [function = std::move(function)](HostCall& call, std::string&) mutable -> bool {
         if constexpr (std::is_void_v<Return>) {
-            host_detail::InvokeFast<F, Args, kHasSelf>(const_cast<F&>(function), call,
-                                                       std::make_index_sequence<kParamCount>{});
+            host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
         } else {
             call.result = host_detail::ToValue(
-                host_detail::InvokeFast<F, Args, kHasSelf>(const_cast<F&>(function), call,
-                                                           std::make_index_sequence<kParamCount>{}),
+                host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{}),
                 call.strings);
         }
         return true;
-    });
+    };
     return entry;
 }
 

@@ -175,9 +175,9 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         return s.ends_with(suffix);
     });
     host.Add({"ToString(value)", {HostType::Any}, false, HostType::String,
-              [](HostCall& call) -> std::optional<std::string> {
+              [](HostCall& call, std::string&) -> bool {
                   call.result = Value::String(call.strings.InternDynamic(ToDisplayString(call.args[0], call.strings)));
-                  return std::nullopt;
+                  return true;
               }});
 
     host.Bind("Lerp(from, to, t)", [](double a, double b, double t) -> double { return a + (b - a) * t; });

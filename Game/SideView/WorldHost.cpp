@@ -143,13 +143,14 @@ void World::RegisterHost() {
             {loom::HostType::String},
             false,
             std::nullopt,
-            [this, unknownTag, mode](loom::HostCall& call) -> std::optional<std::string> {
+            [this, unknownTag, mode](loom::HostCall& call, std::string& error) -> bool {
                 const std::string_view tag = call.strings.Get(call.args[0].stringId);
                 CharacterAnim* anim = FindAnim(call.self);
                 if (anim != nullptr && !PlayScriptedAnim(*anim, tag, mode)) {
-                    return unknownTag(tag);
+                    error = unknownTag(tag);
+                    return false;
                 }
-                return std::nullopt;
+                return true;
             },
         };
         fn.paramNames = {"tag"};

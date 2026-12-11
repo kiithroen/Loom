@@ -322,7 +322,11 @@ void World::RegisterShopHost() {
         {loom::HostType::String, loom::HostType::String, loom::HostType::Any},
         true,
         std::nullopt,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
+        {},
+    };
+    say.waits = true;
+    say.formatParam = 1;
+    say.waitCallback = [this](loom::HostWaitCall& call) -> std::optional<std::string> {
             std::string line;
             if (auto err = loom::FormatValues(call.strings.Get(call.args[1].stringId), call.args.subspan(2),
                                               call.strings, line)) {
@@ -338,10 +342,7 @@ void World::RegisterShopHost() {
                 }
             };
             return std::nullopt;
-        },
     };
-    say.waits = true;
-    say.formatParam = 1;
     host.Add(std::move(say));
 
     // 선택지를 띄우고 플레이어가 고를 때까지 멈춘 뒤 고른 선택지의 인자 자리(0 부터)를 돌려준다.

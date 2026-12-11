@@ -202,32 +202,36 @@ std::string Run(std::string_view source, bool* hadError, const CompileOptions& o
 
 void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWorld* world) {
     host.Add({"print(value)", {HostType::Any}, false, std::nullopt,
-              [out, clock](HostCall& call) -> std::optional<std::string> {
+              [out, clock](HostCall& call, std::string&) -> bool {
                   if (out) {
                       *out += TickPrefix(clock) +
                               std::format("{} {}\n", TypeName(call.args[0].type), Repr(call.args[0], call.strings));
                   }
-                  return std::nullopt;
+                  return true;
               }});
     HostFunction logFn{"Log(format, args)", {HostType::String, HostType::Any}, true, std::nullopt,
-                       [out, clock](HostCall& call) -> std::optional<std::string> {
+                       [out, clock](HostCall& call, std::string& error) -> bool {
                            std::string line;
-                           if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[0].stringId), call.args.subspan(1), call.strings, line)) {
-                               return error;
+                           if (std::optional<std::string> err =
+                                   FormatValues(call.strings.Get(call.args[0].stringId), call.args.subspan(1),
+                                                call.strings, line)) {
+                               error = std::move(*err);
+                               return false;
                            }
                            if (out) {
                                *out += TickPrefix(clock) + line + "\n";
                            }
-                           return std::nullopt;
+                           return true;
                        }};
     logFn.formatParam = 0;
     host.Add(std::move(logFn));
     host.Add({"Assert(condition, message)", {HostType::Bool, HostType::String}, false, std::nullopt,
-              [](HostCall& call) -> std::optional<std::string> {
+              [](HostCall& call, std::string& error) -> bool {
                   if (call.args[0].boolean) {
-                      return std::nullopt;
+                      return true;
                   }
-                  return "단언 실패: " + call.strings.GetString(call.args[1].stringId);
+                  error = "단언 실패: " + call.strings.GetString(call.args[1].stringId);
+                  return false;
               }});
     host.Property("Position", [world]() { return world->position; });
     host.Property("InstructionBudget", [world]() { return world->scheduler->InstructionBudget(); });
@@ -243,156 +247,160 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         return world->scheduler->Despawn(target);
     });
     host.Add({"SendTo(target, event, args)", {HostType::Object, HostType::String, HostType::Any}, true, HostType::Bool,
-              [world](HostCall& call) -> std::optional<std::string> {
+              [world](HostCall& call, std::string& error) -> bool {
                   ObjectHandle target = call.args[0].handle;
                   if (!world->scheduler->IsAlive(target)) {
                       call.result = Value::Bool(false);
-                      return std::nullopt;
+                      return true;
                   }
                   loom::SendResult result =
                       world->scheduler->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
                   if (result.status == loom::SendStatus::Error) {
-                      return result.error;
+                      error = std::move(result.error);
+                      return false;
                   }
                   call.result = Value::Bool(result.status == loom::SendStatus::Queued);
-                  return std::nullopt;
+                  return true;
               }});
     host.Add({"Send(target, event, args)", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
-              [world](HostCall& call) -> std::optional<std::string> {
+              [world](HostCall& call, std::string& error) -> bool {
                   int target = static_cast<int>(call.args[0].integer);
                   loom::SendResult result =
                       world->scheduler->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
                   if (result.status == loom::SendStatus::Error) {
-                      return result.error;
+                      error = std::move(result.error);
+                      return false;
                   }
                   if (result.status == loom::SendStatus::Ignored) {
-                      return std::format("{} 스크립트는 받지 않는 이벤트다: {}",
-                                         world->scheduler->ScriptNameOf(target), call.strings.Get(call.args[1].stringId));
+                      error = std::format("{} 스크립트는 받지 않는 이벤트다: {}",
+                                          world->scheduler->ScriptNameOf(target), call.strings.Get(call.args[1].stringId));
+                      return false;
                   }
-                  return std::nullopt;
+                  return true;
               }});
     auto waitToken = [world]() -> std::shared_ptr<void> {
         world->pendingWaits++;
         return std::shared_ptr<void>(nullptr, [world](void*) { world->pendingWaits--; });
     };
     // 멈추는 호스트 함수. 목표를 정해 일을 시작하고, 끝났는지 묻는 함수를 맡긴다. 묻는 함수는 월드를 바꾸지 않는다
-    HostFunction moveTo{"WaitMoveTo(target)", {HostType::Int}, false, HostType::Int,
-                        [world, waitToken](HostCall& call) -> std::optional<std::string> {
-                            int64_t target = call.args[0].integer;
-                            world->target = target;
-                            if (world->position == target) {
-                                call.result = Value::Int(0);
-                                return std::nullopt;
-                            }
-                            int64_t start = world->steps;
-                            auto token = waitToken();
-                            call.waitUntil = [world, target, start, token](Value& result) {
-                                if (world->position != target) {
-                                    return false;
-                                }
-                                result = Value::Int(world->steps - start);
-                                return true;
-                            };
-                            call.onCancel = [world]() {
-                                world->target = world->position;
-                                world->cancelledWaits++;
-                            };
-                            return std::nullopt;
-                        }};
+    HostFunction moveTo{"WaitMoveTo(target)", {HostType::Int}, false, HostType::Int, {}};
     moveTo.waits = true;
+    moveTo.waitCallback = [world, waitToken](HostWaitCall& call) -> std::optional<std::string> {
+        int64_t target = call.args[0].integer;
+        world->target = target;
+        if (world->position == target) {
+            call.result = Value::Int(0);
+            return std::nullopt;
+        }
+        int64_t start = world->steps;
+        auto token = waitToken();
+        call.waitUntil = [world, target, start, token](Value& result) {
+            if (world->position != target) {
+                return false;
+            }
+            result = Value::Int(world->steps - start);
+            return true;
+        };
+        call.onCancel = [world]() {
+            world->target = world->position;
+            world->cancelledWaits++;
+        };
+        return std::nullopt;
+    };
     host.Add(std::move(moveTo));
 
     // 대화. 가짜 플레이어는 대사를 다음 틱에 넘기고, 선택지는 다음 틱에 준비된 번호를 고른다
-    auto nextTick = [world, waitToken](HostCall& call) {
+    auto nextTick = [world, waitToken](HostWaitCall& call) {
         int64_t start = world->steps;
         auto token = waitToken();
         call.waitUntil = [world, start, token](Value&) { return world->steps > start; };
         call.onCancel = [world]() { world->cancelledWaits++; };
     };
-    HostFunction say{"WaitSay(speaker, format, args)", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
-                     [out, clock, nextTick](HostCall& call) -> std::optional<std::string> {
-                         std::string line;
-                         if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[1].stringId), call.args.subspan(2), call.strings, line)) {
-                             return error;
-                         }
-                         if (out) {
-                             *out += TickPrefix(clock) + std::format("{}: {}\n", call.strings.Get(call.args[0].stringId), line);
-                         }
-                         nextTick(call);
-                         return std::nullopt;
-                     }};
+    HostFunction say{"WaitSay(speaker, format, args)", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt, {}};
     say.waits = true;
     say.formatParam = 1;
+    say.waitCallback = [out, clock, nextTick](HostWaitCall& call) -> std::optional<std::string> {
+        std::string line;
+        if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[1].stringId), call.args.subspan(2), call.strings, line)) {
+            return error;
+        }
+        if (out) {
+            *out += TickPrefix(clock) + std::format("{}: {}\n", call.strings.Get(call.args[0].stringId), line);
+        }
+        nextTick(call);
+        return std::nullopt;
+    };
     host.Add(std::move(say));
-    HostFunction choose{"WaitChoose(options)", {HostType::String}, true, HostType::Int,
-                        [out, clock, world, waitToken](HostCall& call) -> std::optional<std::string> {
-                            // 빈 문자열은 숨긴 선택지다(toldRumor ? "" : "소문"). 번호는 화면의 순서가 아니라 인자 자리라서 숨겨도 바뀌지 않는다
-                            std::vector<std::string> options;
-                            std::string shown;
-                            for (const Value& option : call.args) {
-                                options.push_back(call.strings.GetString(option.stringId));
-                                if (!options.back().empty()) {
-                                    shown += (shown.empty() ? "" : " / ") + options.back();
-                                }
-                            }
-                            if (shown.empty()) {
-                                return "보여 줄 선택지가 없다(모두 숨겼다)";
-                            }
-                            if (world->answers.empty()) {
-                                return "가짜 플레이어가 고를 번호가 준비되지 않았다(PlayerChooses)";
-                            }
-                            int64_t pick = world->answers.front();
-                            if (pick < 0 || pick >= static_cast<int64_t>(options.size()) || options[static_cast<size_t>(pick)].empty()) {
-                                return std::format("고를 수 없는 선택지다: {}", pick);
-                            }
-                            // 답은 부를 때 이 호출 몫으로 꺼내 둔다. 같은 틱에 다른 WaitChoose 가 있어도 서로의 답을 가져가지 않는다.
-                            // 고르기 전에 끊기면(go, watch) 고르지 않은 것이므로 답을 맨 앞으로 되돌린다
-                            world->answers.pop_front();
-                            // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면 → 줄이 없다
-                            if (out) {
-                                *out += TickPrefix(clock) + std::format("선택지: {}\n", shown);
-                            }
-                            int64_t start = world->steps;
-                            auto token = waitToken();
-                            call.waitUntil = [out, clock, world, start, label = options[static_cast<size_t>(pick)], pick,
-                                              token](Value& result) {
-                                if (world->steps <= start) {
-                                    return false;
-                                }
-                                if (out) {
-                                    *out += TickPrefix(clock) + std::format("→ {}\n", label);
-                                }
-                                result = Value::Int(pick);
-                                return true;
-                            };
-                            call.onCancel = [world, pick]() {
-                                world->answers.push_front(pick);
-                                world->cancelledWaits++;
-                            };
-                            return std::nullopt;
-                        }};
+    HostFunction choose{"WaitChoose(options)", {HostType::String}, true, HostType::Int, {}};
     choose.waits = true;
+    choose.waitCallback = [out, clock, world, waitToken](HostWaitCall& call) -> std::optional<std::string> {
+        // 빈 문자열은 숨긴 선택지다(toldRumor ? "" : "소문"). 번호는 화면의 순서가 아니라 인자 자리라서 숨겨도 바뀌지 않는다
+        std::vector<std::string> options;
+        std::string shown;
+        for (const Value& option : call.args) {
+            options.push_back(call.strings.GetString(option.stringId));
+            if (!options.back().empty()) {
+                shown += (shown.empty() ? "" : " / ") + options.back();
+            }
+        }
+        if (shown.empty()) {
+            return "보여 줄 선택지가 없다(모두 숨겼다)";
+        }
+        if (world->answers.empty()) {
+            return "가짜 플레이어가 고를 번호가 준비되지 않았다(PlayerChooses)";
+        }
+        int64_t pick = world->answers.front();
+        if (pick < 0 || pick >= static_cast<int64_t>(options.size()) || options[static_cast<size_t>(pick)].empty()) {
+            return std::format("고를 수 없는 선택지다: {}", pick);
+        }
+        // 답은 부를 때 이 호출 몫으로 꺼내 둔다. 같은 틱에 다른 WaitChoose 가 있어도 서로의 답을 가져가지 않는다.
+        // 고르기 전에 끊기면(go, watch) 고르지 않은 것이므로 답을 맨 앞으로 되돌린다
+        world->answers.pop_front();
+        // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면 → 줄이 없다
+        if (out) {
+            *out += TickPrefix(clock) + std::format("선택지: {}\n", shown);
+        }
+        int64_t start = world->steps;
+        auto token = waitToken();
+        call.waitUntil = [out, clock, world, start, label = options[static_cast<size_t>(pick)], pick,
+                          token](Value& result) {
+            if (world->steps <= start) {
+                return false;
+            }
+            if (out) {
+                *out += TickPrefix(clock) + std::format("→ {}\n", label);
+            }
+            result = Value::Int(pick);
+            return true;
+        };
+        call.onCancel = [world, pick]() {
+            world->answers.push_front(pick);
+            world->cancelledWaits++;
+        };
+        return std::nullopt;
+    };
     host.Add(std::move(choose));
     host.Add({"PlayerChooses(picks)", {HostType::Int}, true, std::nullopt,
-              [world](HostCall& call) -> std::optional<std::string> {
+              [world](HostCall& call, std::string&) -> bool {
                   for (const Value& pick : call.args) {
                       world->answers.push_back(pick.integer);
                   }
-                  return std::nullopt;
+                  return true;
               }});
     host.Add({"SpawnScript(script)", {HostType::Int}, false, HostType::Int,
-              [world](HostCall& call) -> std::optional<std::string> {
+              [world](HostCall& call, std::string& error) -> bool {
                   int64_t script = call.args[0].integer;
                   if (script < 0 || script >= world->scriptCount) {
-                      return std::format("없는 스크립트다: {}", script);
+                      error = std::format("없는 스크립트다: {}", script);
+                      return false;
                   }
                   call.result = Value::Int(world->scheduler->SpawnScript(static_cast<int>(script)));
-                  return std::nullopt;
+                  return true;
               }});
     host.Add({"Despawn(id)", {HostType::Int}, false, HostType::Bool,
-              [world](HostCall& call) -> std::optional<std::string> {
+              [world](HostCall& call, std::string&) -> bool {
                   call.result = Value::Bool(world->scheduler->Despawn(static_cast<int>(call.args[0].integer)));
-                  return std::nullopt;
+                  return true;
               }});
     host.Property("TrackCount", [world]() -> int64_t { return world->scheduler->Size(); });
     host.Property("PendingWaits", [world]() -> int64_t { return world->pendingWaits; });
@@ -408,18 +416,19 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         {HostType::Object, HostType::String, HostType::Any},
         true,
         HostType::Bool,
-        [world](HostCall& call) -> std::optional<std::string> {
+        [world](HostCall& call, std::string& error) -> bool {
             ObjectHandle target = call.args[0].handle;
             if (!world->scheduler->IsAlive(target)) {
                 call.result = Value::Bool(false);
-                return std::nullopt;
+                return true;
             }
             SendResult result = world->scheduler->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
             if (result.status == SendStatus::Error) {
-                return result.error;
+                error = std::move(result.error);
+                return false;
             }
             call.result = Value::Bool(result.status == SendStatus::Queued);
-            return std::nullopt;
+            return true;
         },
     };
     sendMember.objectMember = true;
@@ -430,28 +439,29 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         {HostType::Object, HostType::Int},
         false,
         HostType::Int,
-        [world, waitToken](HostCall& call) -> std::optional<std::string> {
-            ObjectHandle target = call.args[0].handle;
-            int64_t ticks = call.args[1].integer;
-            if (!world->scheduler->IsAlive(target) || ticks <= 0) {
-                call.result = Value::Int(0);
-                return std::nullopt;
-            }
-            int64_t doneAt = world->steps + ticks;
-            auto token = waitToken();
-            call.waitUntil = [world, doneAt, ticks, token](Value& result) {
-                if (world->steps < doneAt) {
-                    return false;
-                }
-                result = Value::Int(ticks);
-                return true;
-            };
-            call.onCancel = [world]() { world->cancelledWaits++; };
-            return std::nullopt;
-        },
+        {},
     };
     waitPing.objectMember = true;
     waitPing.waits = true;
+    waitPing.waitCallback = [world, waitToken](HostWaitCall& call) -> std::optional<std::string> {
+        ObjectHandle target = call.args[0].handle;
+        int64_t ticks = call.args[1].integer;
+        if (!world->scheduler->IsAlive(target) || ticks <= 0) {
+            call.result = Value::Int(0);
+            return std::nullopt;
+        }
+        int64_t doneAt = world->steps + ticks;
+        auto token = waitToken();
+        call.waitUntil = [world, doneAt, ticks, token](Value& result) {
+            if (world->steps < doneAt) {
+                return false;
+            }
+            result = Value::Int(ticks);
+            return true;
+        };
+        call.onCancel = [world]() { world->cancelledWaits++; };
+        return std::nullopt;
+    };
     host.Add(std::move(waitPing));
 }
 
