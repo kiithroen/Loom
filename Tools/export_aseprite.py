@@ -11,7 +11,6 @@ Aseprite 실행 파일은 --aseprite, 환경 변수 ASEPRITE, PATH 의 aseprite,
 
 사용: python Tools/export_aseprite.py <원본 폴더> <출력 폴더> [--image] [--aseprite 실행 파일]
 예:   python Tools/export_aseprite.py Game/SideView/Sprites Game/SideView/Assets
-      python Tools/export_aseprite.py Game/LoomZero/Backdrops Game/LoomZero/Assets --image
 """
 
 import argparse

@@ -1,6 +1,6 @@
 @echo off
 rem Build the WebAssembly targets (incremental), then serve one sample game with caching disabled and open it in the default browser.
-rem   run-web.bat [topview|sideview|loomzero|survivor] [port]   defaults: topview, 8000
+rem   run-web.bat [topview|sideview|survivor] [port]   defaults: topview, 8000
 setlocal
 cd /d "%~dp0"
 
@@ -11,15 +11,12 @@ if /i "%~1"=="topview" (
 ) else if /i "%~1"=="sideview" (
     set "GAME=sideview"
     shift
-) else if /i "%~1"=="loomzero" (
-    set "GAME=loomzero"
-    shift
 ) else if /i "%~1"=="survivor" (
     set "GAME=survivor"
     shift
 ) else (
     for /f "delims=0123456789" %%A in ("%~1") do (
-        echo run-web.bat: unknown game "%~1" ^(expected topview, sideview, loomzero or survivor^)
+        echo run-web.bat: unknown game "%~1" ^(expected topview, sideview or survivor^)
         exit /b 2
     )
 )

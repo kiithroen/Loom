@@ -1,14 +1,13 @@
 @echo off
 rem Configure (first time) -> Debug build -> host manifests -> tests.
-rem Usage: build.bat [common|topview|sideview|loomzero|survivor] [test words...] [--update]
+rem Usage: build.bat [common|topview|sideview|survivor] [test words...] [--update]
 rem   no scope  everything: all targets, every sample manifest, every test executable
 rem   common    loom CLI, loom_tests_common (Loom language/VM, runtime, framework) and loom_tests_render (GPU drawing)
 rem   topview   top-down sample, its capture tool, manifest and loom_tests_topview
 rem   sideview  side-scroller sample, its capture tool, manifest and loom_tests_sideview
-rem   loomzero  LoomZero game, its capture tool, manifests (game and capture scenes) and loom_tests_loomzero
 rem   survivor  survivor sample, its capture and bench tools, manifest and loom_tests_survivor
 rem   test words  run only the tests whose group name equals a word or whose name contains it (needs a scope)
-rem              e.g. build.bat loomzero move shot
+rem              e.g. build.bat topview combat
 rem   --update  rewrite golden expected files (only the common tests have them)
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
@@ -29,8 +28,6 @@ if /i "%~1"=="--update" (
     set "SCOPE=topview"
 ) else if /i "%~1"=="sideview" (
     set "SCOPE=sideview"
-) else if /i "%~1"=="loomzero" (
-    set "SCOPE=loomzero"
 ) else if /i "%~1"=="survivor" (
     set "SCOPE=survivor"
 ) else (
@@ -40,7 +37,7 @@ shift
 goto args
 :args_done
 if defined WORDS if "%SCOPE%"=="all" (
-    echo test words need a scope: build.bat [common^|topview^|sideview^|loomzero^|survivor] [test words...]
+    echo test words need a scope: build.bat [common^|topview^|sideview^|survivor] [test words...]
     exit /b 2
 )
 
@@ -49,7 +46,7 @@ if not exist build\CMakeCache.txt (
 )
 
 set "TARGETS="
-set "TESTS=common render topview sideview loomzero survivor"
+set "TESTS=common render topview sideview survivor"
 if "%SCOPE%"=="common" (
     set "TARGETS=--target loom_cli loom_tests_common loom_tests_render"
     set "TESTS=common render"
@@ -62,10 +59,6 @@ if "%SCOPE%"=="sideview" (
     set "TARGETS=--target loom_sideview loom_sideview_capture loom_tests_sideview"
     set "TESTS=sideview"
 )
-if "%SCOPE%"=="loomzero" (
-    set "TARGETS=--target loom_loomzero loom_loomzero_capture loom_tests_loomzero"
-    set "TESTS=loomzero"
-)
 if "%SCOPE%"=="survivor" (
     set "TARGETS=--target loom_survivor loom_survivor_capture loom_survivor_bench loom_tests_survivor"
     set "TESTS=survivor"
@@ -77,8 +70,6 @@ if "%SCOPE%"=="all" set "DUMP_TOPVIEW=1"
 if "%SCOPE%"=="topview" set "DUMP_TOPVIEW=1"
 if "%SCOPE%"=="all" set "DUMP_SIDEVIEW=1"
 if "%SCOPE%"=="sideview" set "DUMP_SIDEVIEW=1"
-if "%SCOPE%"=="all" set "DUMP_LOOMZERO=1"
-if "%SCOPE%"=="loomzero" set "DUMP_LOOMZERO=1"
 if "%SCOPE%"=="all" set "DUMP_SURVIVOR=1"
 if "%SCOPE%"=="survivor" set "DUMP_SURVIVOR=1"
 if defined DUMP_TOPVIEW (
@@ -86,11 +77,6 @@ if defined DUMP_TOPVIEW (
 )
 if defined DUMP_SIDEVIEW (
     build\Debug\loom_sideview.exe --dump-host Game\SideView\host_manifest.json || exit /b 1
-)
-if defined DUMP_LOOMZERO (
-    build\Debug\loom_loomzero.exe --dump-host Game\LoomZero\host_manifest.json || exit /b 1
-    rem Capture scene host manifest; loom_tests_loomzero compiles CaptureScenes against it
-    build\Debug\loom_loomzero_capture.exe --dump-host Game\LoomZero\CaptureScenes\host_manifest.json || exit /b 1
 )
 if defined DUMP_SURVIVOR (
     build\Debug\loom_survivor.exe --dump-host Game\Survivor\host_manifest.json || exit /b 1

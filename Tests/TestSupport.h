@@ -14,7 +14,7 @@ using loom::test::ReadAll;
 using loom::test::RunTest;
 using loom::test::RunTestGroup;
 
-// 실행 파일마다 하나씩 정의한다(CommonBundle.cpp, TopViewBundle.cpp, SideviewBundle.cpp, LoomZeroBundle.cpp, SurvivorBundle.cpp, RenderBundle.cpp). update 는 --update 가 주어졌는지다
+// 실행 파일마다 하나씩 정의한다(CommonBundle.cpp, TopViewBundle.cpp, SideviewBundle.cpp, SurvivorBundle.cpp, RenderBundle.cpp). update 는 --update 가 주어졌는지다
 void RunTestBundle(bool update, int& passed, int& failed);
 // Tests/<단계>/*.loom 골든 비교. update 면 기대 파일을 다시 쓴다
 void RunGoldenTests(bool update, int& passed, int& failed);
@@ -33,6 +33,5 @@ void RunSpriteAnimTests(int& passed, int& failed);
 void RunTileCollisionTests(int& passed, int& failed);
 void RunLspTests(int& passed, int& failed);
 void RunSideviewTests(int& passed, int& failed);
-void RunLoomZeroTests(int& passed, int& failed);
 void RunSurvivorTests(int& passed, int& failed);
 void RunRenderTests(int& passed, int& failed);
