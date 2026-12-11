@@ -3,7 +3,7 @@
 상태: 설계(미구현). 코드는 아직 없고, 이 문서는 구현의 기준이다. 구현하면서 이 문서를 현재 상태로 고쳐 쓴다.
 
 Loom 런타임과 게임 World 를 상용 엔진에 붙이는 공통 구조다. 엔진마다 다른 것은 끝의 "엔진별 대응"에 모은다.
-첫 대상은 Unreal 5 의 3D 쿼터뷰 액션 게임(탑다운 샘플 World 를 옮긴다)이고, Godot 은 같은 구조의 두 번째 대응이다.
+첫 대상은 별도 저장소의 Unreal 5 3D 쿼터뷰 액션 게임 LoomSoul(탑다운 샘플 World 를 옮긴다)이고, Godot 은 같은 구조의 두 번째 대응이다.
 
 관련 코드: [`Include/Loom/Host.h`](../Include/Loom/Host.h)(`Host`, `FastHostCallback`, `WaitResult`), [`Include/Loom/Scheduler.h`](../Include/Loom/Scheduler.h),
 [`Include/Loom/ScriptRuntime.h`](../Include/Loom/ScriptRuntime.h), [`Framework/ObjectTable.h`](../Framework/ObjectTable.h)(`ObjectTable`, `BindSelf`, `BindObjectProperty`),
@@ -46,7 +46,7 @@ flowchart TD
 | 게임 엔진 모듈 | Unreal 게임 모듈이나 GDExtension 진입점(`register_types`). 어댑터와 World 를 묶고, 게임 전용 프록시 동작을 둔다 | 위 둘 |
 | 엔진 프로젝트 | `.uproject` 나 `project.godot`, `host_manifest.json`, 스크립트 폴더, 프록시 애셋 | - |
 
-Unreal 프로젝트를 둘 저장소는 아래 "아직 정하지 않은 것"에 있다.
+게임을 Loom 저장소 밖에 두면(LoomSoul) 위 표의 `Game/<게임>/` 자리는 그 게임 저장소의 같은 구성이 된다. Loom 소스를 게임 저장소로 가져가는 방법은 아래 "아직 정하지 않은 것"에 있다.
 
 이렇게 나누면 얻는 것:
 
@@ -410,7 +410,7 @@ Loom 은 파일 하나가 아니라 스크립트 폴더 전체를 한 모듈로 
 
 | 것 | 정할 때 |
 |---|---|
-| Unreal 프로젝트와 마켓 애셋을 둘 저장소, Loom 소스를 엔진 프로젝트로 가져가는 방법([`architecture.md`](architecture.md) "저장소 전략") | Unreal 프로젝트를 만들 때 |
+| Loom 소스를 게임 저장소로 가져가는 방법(서브모듈 등)과 Loom 저장소를 나눌지([`architecture.md`](architecture.md) "저장소 전략") | LoomSoul 0단계 전에 |
 | 높낮이 이동(점프·낙하·사다리). 지금 이동 스윕은 바닥에 붙어 걷는 것만 다룬다 | 그런 이동이 있는 게임을 만들 때 |
 | 엔티티끼리 비켜 가기(내비 회피) | 적이 많아 서로 겹치는 문제가 보일 때 |
 | 저장·불러오기(엔티티·스크립트 상태 직렬화) | 저장이 필요한 게임을 만들 때 |
