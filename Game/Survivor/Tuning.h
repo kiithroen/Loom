@@ -42,7 +42,7 @@ inline constexpr std::array<EnemyKindInfo, 6> kEnemyKinds{{
     {"Skeleton", 6.0f, 27.0f, 8, 2, 4, false, false, {110.0f, 80.0f, 150, 84.0f, 3.0f, 3, 120, HitboxLook::Bone}},
 }};
 
-// 서바이버 튜닝 값. 단위는 Docs/coordinates.md 규약이다(길이 픽셀, 속도 px/s, 가속도 px/s², 시간 길이 틱).
+// 서바이버 튜닝 값. 단위는 Docs/framework.md "월드 좌표와 틱" 규약이다(길이 픽셀, 속도 px/s, 가속도 px/s², 시간 길이 틱).
 // 테스트는 이 값을 읽어 기대를 계산한다
 struct Tuning {
     float playerRadius = 5.0f;

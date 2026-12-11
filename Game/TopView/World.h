@@ -31,7 +31,7 @@ inline constexpr size_t kMaxRelicSlots = 6;
 inline constexpr int kMaxFloors = 3;
 
 // 전투 밸런스 수치는 GameData::combat(Data/combat.json)이 단일 원본이다. 여기에는 데이터로 빼지 않은 연출·입력 상수만 둔다.
-// 길이는 월드 픽셀, 속도는 px/s, 시간은 틱이다(Docs/coordinates.md)
+// 길이는 월드 픽셀, 속도는 px/s, 시간은 틱이다(Docs/framework.md "월드 좌표와 틱")
 inline constexpr int kInputBufferTicks = 8;
 inline constexpr int kAttackLungeTicks = 4;
 inline constexpr float kAttackLungeSpeed = 104.0f;

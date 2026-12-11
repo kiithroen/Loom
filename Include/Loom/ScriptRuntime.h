@@ -31,7 +31,7 @@ public:
     // 모듈마다 문자열 풀을 새로 만든다. 바꾸면 옛 모듈의 문자열(옛 StringId)은 풀과 함께 버려진다. 실패한 모듈의 문자열도 남지 않는다
     bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
     bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
-    // dir 의 *.loom 을 read 로 읽어 파일 이름 순서대로 합친다
+    // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약)
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60,
                        FolderReader read = ReadFolderFiles);
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);

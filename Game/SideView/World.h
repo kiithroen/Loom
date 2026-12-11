@@ -24,7 +24,7 @@ inline constexpr int kHudHeight = 20;
 inline constexpr int kVirtualWidth = kViewTilesX * kTileSize;
 inline constexpr int kVirtualHeight = kHudHeight + kRoomHeight * kTileSize;
 
-// 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
+// 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/framework.md "월드 좌표와 틱")
 struct Body {
     float x = 0.0f;
     float y = 0.0f;

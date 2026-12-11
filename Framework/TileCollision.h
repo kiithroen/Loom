@@ -1,7 +1,7 @@
 #pragma once
 
 // 타일 격자 충돌(헤드리스). 회전 없는 사각형 몸통을 칸 모양(꽉 찬 칸, 원웨이, 바닥 경사 칸) 격자에 맞대 옮기고 묻는다.
-// 좌표는 WorldSpace.h 규약(월드 픽셀, +y 아래)이다. 상태를 갖지 않고, 몸통끼리 밀어내는 일(동역학)은 하지 않는다(Docs/tile_collision.md)
+// 좌표는 WorldSpace.h 규약(월드 픽셀, +y 아래)이다. 상태를 갖지 않고, 몸통끼리 밀어내는 일(동역학)은 하지 않는다(Docs/framework.md "타일 충돌")
 
 #include <cstdint>
 

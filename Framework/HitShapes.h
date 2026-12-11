@@ -1,7 +1,7 @@
 #pragma once
 
 // 판정 모양(헤더만, raylib 없음). 가운데 기준 사각형(WorldSpace.h 의 CenterBox)과 원끼리 겹치는지, 선분이 처음 닿는 곳이 어디인지 묻는다.
-// 공격·탄·접촉 판정에 쓰고 밀어내지는 않는다. 칸 격자와의 판정은 TileCollision.h 다(Docs/tile_collision.md)
+// 공격·탄·접촉 판정에 쓰고 밀어내지는 않는다. 칸 격자와의 판정은 TileCollision.h 다(Docs/framework.md "타일 충돌")
 
 #include <algorithm>
 #include <cmath>

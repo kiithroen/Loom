@@ -48,7 +48,7 @@ else()
         target_link_options(loom_project_options INTERFACE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
     endif()
 endif()
-# 개발 구성(Debug·RelWithDebInfo)은 LOOM_DEV 를 정의하고 출시 구성(Release·MinSizeRel)은 정의하지 않는다(Framework/DevBuild.h).
+# 개발 구성(Debug·RelWithDebInfo)은 LOOM_DEV 를 정의하고 출시 구성(Release·MinSizeRel)은 정의하지 않는다.
 # 디버그 패널을 링크하는 조건과 같다. 모든 타깃이 이 대상을 링크하므로 한 구성 안에서는 모두 같은 값을 본다.
 # LOOM_DEV_FEATURES 를 끄면 구성과 상관없이 정의하지 않는다(안드로이드 릴리스는 AGP 가 RelWithDebInfo 로 빌드하므로 Gradle 이 끈다)
 option(LOOM_DEV_FEATURES "Define LOOM_DEV in Debug and RelWithDebInfo" ON)

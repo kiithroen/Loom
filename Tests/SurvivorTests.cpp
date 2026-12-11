@@ -1,5 +1,5 @@
 // 서바이버 샘플 헤드리스 테스트. 기대값은 Game/Survivor/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다.
-// 속도는 초당(Docs/coordinates.md)이라 한 틱 이동 거리는 framework::PerTick 으로 바꿔 계산한다.
+// 속도는 초당(Docs/framework.md "월드 좌표와 틱")이라 한 틱 이동 거리는 framework::PerTick 으로 바꿔 계산한다.
 // 호스트 원시 기능은 테스트가 쓴 짧은 스크립트로, 스킬은 Game/Survivor/Scripts 의 실제 스크립트로 확인한다
 
 #include <algorithm>

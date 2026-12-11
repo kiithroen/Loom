@@ -14,7 +14,7 @@
 
 namespace game {
 
-// 기본 방 크기(칸)와 칸 크기(월드 픽셀). 월드 좌표는 방 왼쪽 위가 원점인 월드 픽셀이다(Docs/coordinates.md)
+// 기본 방 크기(칸)와 칸 크기(월드 픽셀). 월드 좌표는 방 왼쪽 위가 원점인 월드 픽셀이다(Docs/framework.md "월드 좌표와 틱")
 inline constexpr int kRoomWidth = 20;
 inline constexpr int kRoomHeight = 10;
 inline constexpr int kTileSize = 16;

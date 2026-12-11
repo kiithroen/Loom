@@ -19,7 +19,7 @@ void World::RegisterHost() {
     auto bodies = [this](int instance) { return FindBody(instance); };
     auto players = [this](int instance) { return FindPlayer(instance); };
 
-    // 플레이어·잡몹 몸통 공통. 단위는 Docs/coordinates.md 규약이다(위치는 몸통 가운데 월드 픽셀, 속도는 px/s).
+    // 플레이어·잡몹 몸통 공통. 단위는 Docs/framework.md "월드 좌표와 틱" 규약이다(위치는 몸통 가운데 월드 픽셀, 속도는 px/s).
     // Pos 는 몸통 가운데, Facing 은 -1 왼쪽, 1 오른쪽
     framework::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) { return loom::Vec2{b.x, b.y}; });
     framework::BindObjectProperty(runtime_, "Facing", bodies, [](const Body& b) -> int64_t { return b.facing; });

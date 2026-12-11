@@ -1,431 +1,130 @@
 # 컴파일러
 
-코드: [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(진입점, 모듈 컴파일 순서, main·함수·핸들러, 레지스터·상수·점프 방출, 이름 찾기),
-[`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(문장), [`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(호출, 타입 계산, 식),
-[`Source/Loom/CompilerConst.cpp`](../Source/Loom/CompilerConst.cpp)(상수 평가·접기), [`Source/Loom/CompilerScript.cpp`](../Source/Loom/CompilerScript.cpp)(효과 추론, 스크립트 수집·방출),
-[`Source/Loom/CompilerDetail.h`](../Source/Loom/CompilerDetail.h)(내부 타입·헬퍼, `Compiler` 선언), [`Source/Loom/Disassembler.cpp`](../Source/Loom/Disassembler.cpp). 테스트: `Tests/Compiler/`.
+`.loom` 원문을 `Module`(바이트코드)로 바꾸는 렉서·파서·컴파일러의 구현 규칙이다. 언어의 겉 의미는 [`language.md`](language.md), 실행은 [`vm.md`](vm.md), 호스트 바인딩은 [`host.md`](host.md) 가 맡는다.
 
-지금은 **프로그램 하나**를 `Module` 하나로 컴파일한다. 맨 바깥 문장들이 0 번 함수(main)이고, 선언한 함수가 1 번부터다. 함수와 호출은 [`calls.md`](calls.md) 에 따로 적는다.
-아래는 함수 하나를 컴파일하는 이야기다. 선언, 대입, 증감, 블록, `return`, 제어문(`if`·`while`·`for`·`break`·`continue`),
-리터럴·이름·단항·산술·비교·논리(`&&`·`||`)·삼항 식까지다.
+코드: `Source/Loom/Lexer.cpp`, `Source/Loom/Parser.cpp`, `Source/Loom/Ast.h`, `Source/Loom/Compiler*.cpp`, `Source/Loom/CompilerDetail.h`, `Include/Loom/Compiler.h`, `Include/Loom/Proto.h`
+테스트: `Tests/Lexer/`, `Tests/Parser/`, `Tests/Compiler/`(골든, `Tests/GoldenTests.cpp`), `Tests/CoreApiTests.cpp`(`Api/multi_file`)
 
-## 하는 일
-
-AST 를 걸어 내려가며 VM 명령을 낸다([`vm.md`](vm.md)).
+## 파이프라인
 
 ```
-int a = 1;
-int b = 2;
-int c = a + b;
-return c;
-        ↓
-0000  LOADK     r0 k0   ; 1
-0001  LOADK     r1 k1   ; 2
-0002  ADDI      r2 r0 r1
-0003  RETURN    r2
+원문 ─Lex→ Token[] ─Parser→ AST ─CompileProgramWithFiles→ Module ─SerializeModule→ 바이트코드
 ```
 
-## 레지스터의 두 층
+- 진입점은 `CompileSource`(원문 하나)와 `CompileUnits`(여러 파일)다. `CompileUnits` 는 모든 파일의 파싱 오류를 파일 순서대로 모으고, 하나라도 있으면 컴파일하지 않는다. 없으면 맨 바깥 문장을 파일 순서대로 이어 붙여 한 프로그램(이름 공간 하나, main 하나)으로 컴파일한다
+- 명령마다 만든 토큰의 줄·열·파일(`Token::file`)을 `Proto::positions` 에 넣는다. 이항 연산은 연산자 토큰이라 런타임 오류가 연산자를 가리킨다
+- 명령 목록과 형식은 `Include/Loom/Opcode.h` 의 `LOOM_OPCODES` 가 원본이다
+- CLI(`Source/Cli/Main.cpp`): `loom tokens|ast|dis|run|ticks [--no-fold] <파일>...` 은 단계별 덤프·실행, `loom check` 는 검사만, `loom build -o <출력>` 은 바이트코드를 쓴다
 
-레지스터는 **스택처럼** 준다. `freeRegister_` 가 다음에 줄 번호다.
+## 렉서
 
-```
- r0  r1  r2 | r3  r4 …
- a   b   c  | 임시값
- 지역 변수   ↑ freeRegister_
-```
+- `Lex` 는 원문을 미리 다 잘라 `Eof` 로 끝나는 배열을 돌려준다. `Token::text` 는 원문을 가리키는 `string_view` 라 **원문이 토큰·AST 보다 오래 살아야 한다.** 종류는 X-매크로 `LOOM_TOKEN_KINDS` 한 곳에서 `TokenKind`·`TokenKindName` 을 함께 만든다
+- 첫 글자로 갈래를 정하고 최장 일치로 먹는다(`a+++b` 는 `a ++ + b`). 키워드는 이름을 끝까지 읽은 뒤 `kKeywords` 에서 찾는다. 점 뒤에 숫자가 와야 실수다(`1.x` 는 멤버 접근)
+- 이스케이프(`\n` `\t` `\"` `\\`)는 **검사만 하고 풀지 않는다.** 풀기·정수 범위·틱 변환은 뒤 단계 몫이다. 열은 UTF-8 글자 단위이고 파일 앞 BOM 은 건너뛴다
+- 오류에서 멈추지 않고 `Error` 토큰(`text` 가 메시지)을 넣고 이어 간다. 닫히지 않은 문자열은 줄 끝, 주석은 파일 끝까지 먹어 뒤 토큰이 꼬이지 않게 한다
 
-- **아래층은 지역 변수다.** 선언한 순서대로 레지스터를 하나씩 받고, 그 블록이 끝날 때까지 그 자리에 산다
-- **위층은 임시값이다.** 식을 계산하는 동안 잠깐 잡았다가, 다 쓰면 잡기 전 높이로 되돌린다(`Release(mark)`)
-- **문장과 문장 사이에는 임시값이 하나도 없다.** 그래서 `freeRegister_` 가 지역 변수 수와 같아야 한다. 컴파일러가 문장마다 이것을 확인하고, 어기면 컴파일러 버그로 본다
-- 블록이 끝나면 그 블록의 지역 변수를 버리고 높이를 되돌린다. 다음 선언이 그 레지스터를 다시 쓴다
-- 지금까지 가장 높이 올라간 값이 `maxRegisters` 이고, 256개를 넘으면 오류다
+## 파서
 
-```
-{
-    int a = 1;          a → r0
-    {
-        int b = a + 1;  b → r1
-    }                   r1 을 돌려준다
-    int c = 3;          c → r1 (b 가 쓰던 자리)
-}                       r0, r1 을 돌려준다
-int d = 4;              d → r0
-```
+AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄·열을 안다.
 
-## 식: 피연산자는 "어디에 있나"
+**식은 Pratt 파서다.** `ParseExpr(minPrecedence)` 가 전위(`ParsePrefix`) 하나를 읽고, 다음 연산자의 결합력(`InfixPrecedence`)이 `minPrecedence` 보다 큰 동안 `ParseInfix` 로 왼쪽 식을 키운다. 결합력은 약한 순으로 `kTernary`(`?:`, 오른쪽 결합) < `kOr` < `kAnd` < `kEquality` < `kComparison` < `kTerm` < `kFactor` < `kUnary`(전위 `! -`) < `kPostfix`(`()` `.` `[]`)다.
 
-```cpp
-int Operand(const Expr& e);                 // e 의 값이 든 레지스터를 돌려준다
-void CompileInto(const Expr& e, int target); // e 의 값을 target 에 남긴다
-```
+- 왼쪽 결합은 오른쪽을 `ParseExpr(precedence)`, 오른쪽 결합은 `ParseExpr(precedence - 1)` 로 읽는다. 괄호 안과 삼항 가운데는 `ParseExpr(kNone)` 이다
+- `ParseLiteral` 이 렉서가 미룬 해석을 한다. `wait` 나 틱 수 뒤에 `until` 이 오면 `ExprKind::Wait` 식이다
 
-**지역 변수는 이미 레지스터에 있다.** 그래서 `Operand` 는 이름이면 명령을 하나도 내지 않고 그 레지스터 번호를 돌려준다. 이름이 아니면 새 임시에 계산한다.
-이항 연산은 두 피연산자의 레지스터를 받아 명령 하나를 낸다.
+**문장은 재귀 하강이다.** `ParseStatement` 가 첫 토큰으로 갈래를 정한다. 식으로 시작하면 식을 다 읽은 뒤 뒤를 보고(`ParseSimpleStatement`) `Assign`·`Increment`·식 문장을 가른다. 대입·증감은 식이 아니라 문장이고, 대상 검사(`RequireAssignable`)는 이름만 받는다. 함수·`script`·`enum`·`record` 는 맨 바깥에만 온다(`TopLevelStatement` 가 켠 `atTopLevel_` 을 `ParseStatement` 가 들어가자마자 끈다).
 
-```
-c = a + b;   →   ADDI r2 r0 r1      (a, b 가 int)
-```
+**오류 복구는 공황 모드다.** 실패하면 `failed_` 를 세우고 `Recover` 까지 빠져나가 `Synchronize` 로 문장 경계까지 버린다. 그래서 오류는 문장마다 많아야 하나다.
 
-스택 머신이면 `GET_LOCAL a`, `GET_LOCAL b`, `ADD`, `SET_LOCAL c` 다. 레지스터 머신의 이득이 이것이다.
+- 경계는 `;` 를 먹은 뒤, 문장을 여는 키워드 **앞**(빠뜨린 `;` 뒤의 선언이 살아남는다), `}` **앞**(블록을 닫는 `}` 를 삼키지 않는다)이다. 버리다 만난 `{ … }` 는 짝을 맞춰 통째로 버린다. 복구가 제자리에 멈추면 토큰 하나를 버려 맴돌지 않는다
+- 문장·식이 겹친 깊이가 `Parser::kMaxParseDepth` 를 넘으면 멈춘다. AST 를 재귀로 도는 뒤 단계의 C++ 스택을 지킨다
 
-### 결과 자리가 임시면 첫 피연산자를 거기 바로 계산한다
+## 모듈 컴파일 순서
 
-`return 1 + 2;` 는 결과 자리 `r0` 이 임시다. 첫 피연산자 `1` 을 `r0` 에 바로 계산하면 레지스터 하나를 아낀다.
+`CompileProgramWithFiles` 는 선언을 모두 모은 뒤 코드를 낸다. 그래서 선언보다 앞에서 부르거나 서로 부를 수 있다.
 
-```
-LOADK r0 1
-LOADK r1 2
-ADDI  r0 r0 r1
-```
+1. 호스트 enum, 내장 상수 `TickRate`, 전역 `enum`·`record`, 함수 시그니처(`FunctionInfo`), 전역 상수·상수 배열을 모은다. 이름 중복(`IsBuiltinName`, 호스트 함수 포함)은 여기서 잡는다
+2. 스크립트를 모은다(`CollectScript`, 상속은 `MergeScript`). 스크립트 함수도 `FunctionInfo` 에 들어간다
+3. `InferEffects` 로 함수마다 멈출 수 있는지·`go` 할 수 있는지 정한다
+4. main, 함수, 핸들러(`CompileScripts`)를 컴파일한다. 함수마다 `Compiler` 를 새로 만든다
+5. 진단을 파일 → 줄 → 열로 정렬하고 같은 자리·같은 메시지는 하나만 남긴다(상속한 핸들러는 자손마다 다시 컴파일된다). 진단이 있으면 `Module` 을 내지 않는다
 
-**결과 자리가 지역 변수면 이렇게 하면 안 된다.** `x = 1 + x;` 에서 `1` 을 `x` 자리에 먼저 쓰면 오른쪽 `x` 를 읽을 때 이미 망가져 있다.
-그래서 결과 자리가 이름 없는 임시일 때만 첫 피연산자를 거기 계산하고(`FirstOperand`), 지역 변수일 때는 따로 계산한다.
-지역 변수 자리에는 **마지막 명령 하나만** 쓴다. 그래서 `x = y + x;` 가 `ADDI r0 r1 r0` 한 명령으로 안전하다.
+**함수 번호**는 main 0, `FunctionInfo` 순서 1..F, 그 뒤가 트랙 블록·핸들러·watch 조건·defer 본문을 만든 순서다(`ModuleContext::AddProto`). 함수는 값이 아니라 모든 호출 대상이 컴파일 타임에 정해진다.
 
-선언하는 중인 변수의 레지스터는 아직 이름이 안 보이므로 임시로 친다. `int a = 1 + 2;` 는 `1` 을 `a` 자리에 바로 계산한다.
+## 레지스터
 
-### 트리 모양이 레지스터 수를 정한다
+레지스터는 스택처럼 준다(`freeRegister_`). 아래층은 지역 변수(블록 끝까지 산다), 위층은 임시값(다 쓰면 `Release(mark)`)이다.
 
-`(1 + 2) * 3` 은 임시 레지스터 2개면 된다. 왼쪽을 다 계산하고 나면 오른쪽 임시가 그 자리를 다시 쓴다.
-`1 + (2 + (3 + 4))` 는 4개가 든다. 오른쪽이 깊어질 때마다 왼쪽 값을 들고 있는 레지스터가 하나씩 쌓인다.
+- **문장과 문장 사이에는 임시값이 없다.** `Statement` 끝에서 `freeRegister_ == locals_.size()` 를 `LOOM_ASSERT` 로 본다. 컴파일 오류는 `Fail` 이 `failed_` 를 세워 문장마다 첫 것만 남기고, 그 문장을 버려 지역 변수 높이로 되돌린 뒤 다음 문장으로 간다
+- 블록이 끝나면 그 자리를 다음 선언이 다시 쓴다. 점프로 블록을 빠져나가도 런타임에 할 일이 없다. `maxRegisters` 가 `kMaxRegisters` 를 넘으면 오류다
+- `Operand(e)` 는 지역 변수 이름이면 명령 없이 그 레지스터를, 아니면 새 임시에 계산한 레지스터를 준다. 필드·속성은 지역 변수가 아니다(`IsLocalName`)
+- `CompileInto(e, target)` 는 `target` 이 이름 없는 임시(`IsTemporary`)면 첫 피연산자를 거기 바로 계산한다(`FirstOperand`). **지역 변수 자리에는 마지막 명령 하나만 쓴다.** `x = 1 + x;` 에서 `1` 을 먼저 `x` 에 쓰면 오른쪽 `x` 가 망가진다. 선언 중인 변수는 이름이 아직 안 보여 임시로 친다
 
-### 타입별 명령: 피연산자 타입이 명령을 고른다
+## 타입과 명령 선택
 
-산술과 대소 비교는 타입별 명령이다. 정수끼리면 `ADDI`, 실수가 끼면 `ADDF` 를 낸다(`SelectBinary`). 모든 식의 타입을 컴파일 타임에 알기 때문에
-VM 이 실행 중에 피연산자의 종류를 볼 필요가 없다.
+모든 식의 타입이 컴파일 타임에 정해지고 VM 은 타입을 검사하지 않는다.
 
-| 연산자 | 정수끼리 | 실수가 낀다 |
-|---|---|---|
-| `+ - * / %` | `ADDI` `SUBI` `MULI` `DIVI` `MODI` | `ADDF` `SUBF` `MULF` `DIVF` `MODF` |
-| `< <= > >=` | `LTI` `LEI` | `LTF` `LEF` |
-| 단항 `-` | `NEGI` | `NEGF` |
-| `== !=` | `EQ` `NE` | `EQ` `NE` |
-
-- **섞이면 int 쪽을 먼저 실수로 바꾼다.** JVM 의 `i2f` 와 같은 방식이다. 정수 상수는 실수 상수로 바로 싣고(`f * 2` → `LOADK 2.0` + `MULF`),
-  그 밖에는 `TOFLOAT` 를 낸다. 지역 변수는 그대로 두고 임시에 바꿔 넣는다
-
-  ```
-  float b = n * f;   →   TOFLOAT r3 r0       n 은 int, 결과 자리 r3 에 바로 바꿔 넣는다
-                         MULF    r3 r3 r1
-  ```
-- **`==` `!=` 는 하나다.** nil·bool·int·float·string 다섯 타입을 다 다뤄야 해서 종류 표시를 보고 비교한다. 수끼리 섞여도(`1 == 1.0`) 바꾸지 않는다
-- 복합 대입(`f += n` → `TOFLOAT` + `ADDF`)과 증감(float 변수의 `f++` 는 `LOADK 1.0` + `ADDF`)도 같은 규칙이다
-
-### 비교: `>` 는 피연산자를 바꾼 `<` 다
-
-대소 비교 명령은 `LT` `LE` 뿐이다(타입마다 `I`·`F`). `a > b` 는 `b < a` 이므로 피연산자 자리를 바꿔 낸다(`LTI r0 r1 r0`).
-**계산 순서는 그대로 왼쪽 먼저다.** 바꾸는 것은 명령의 B·C 자리뿐이다. 함수 호출이 생기면 `f() > g()` 에서 `f` 가 먼저 불려야 한다.
+- `CompileInto` 는 맨 먼저 `TypeOf` 를 불러 모든 식이 검사를 거치게 한다. 결과는 `types_` 에 기억해 깊은 식에서 다시 계산하지 않는다
+- `SelectBinary` 가 명령과 각 쪽을 넣을 타입을 고른다. 정수끼리면 `…I`, 실수가 끼면 `…F` 이고 int 쪽을 바꾼다(정수 상수는 실수 상수로, 그 밖은 `TOFLOAT`). 문자열 `+` 는 `CONCAT`, 벡터류는 `…V` 계열이고 `EQ`·`NE` 는 바꾸지 않는다. `a > b` 는 B·C 자리만 바꾼 `LTI`·`LTF` 이고 계산 순서는 그대로 왼쪽 먼저다
+- 넣기(초기화·대입, 인자, 반환값, 삼항의 갈래)는 `CompileAs` 가 `Assignable` 규칙으로 한다. 바뀌는 것은 임시라 넘긴 변수는 그대로다
 
 ## 상수 접기
 
-피연산자가 모두 상수인 연산은 컴파일러가 미리 계산해 상수 하나로 낸다. 스크립트는 `10 * 60 * 60` 이나 `1.0 / 60` 처럼 값을 풀어 쓰는 일이 많아서다.
+`ConstantValue(e)` 가 상수 식이면 값을 돌려주고 `CompileInto` 는 값 하나만 싣는다.
 
-```
-return 10 * 60 * 60;     LOADK r0 36000        (안 접으면 LOADK 셋, MULI 둘)
-return -4;               LOADK r0 -4           (안 접으면 LOADK 4, NEGI)
-return 0.5s + 2s;        LOADK r0 150
-return 2 < 3;            LOADBOOL r0 true
-```
+- 상수 식은 리터럴, 상수·enum·상수 배열 이름(표 번호), 피연산자가 모두 상수인 단항·이항이다. `&&`·`||` 와 변수는 접지 않는다(상수 전파 없음)
+- **VM 과 같은 계산을 쓴다.** `SelectBinary` 로 같은 명령을 고르고 `ConvertConstant` 로 같은 쪽을 바꾼 뒤 `Operations.cpp` 의 `EvaluateBinary` 로 계산한다. 정수 넘침·나눗셈 자르기·나머지 부호가 저절로 같다. 반드시 실패하는 상수 식(`1 / 0`)은 VM 과 같은 메시지·자리의 컴파일 오류다
+- 결합 순서를 바꾸지 않는다(`x * 2 * 3` 은 접지 않는다). 실수는 결합 법칙이 없고 정수도 넘침이 섞이면 달라진다
+- `CompileOptions::foldConstants` 를 끄면(`--no-fold`) 상수 식도 명령으로 낸다. 필드 초기값·`case` 값은 그래도 접는다(`forceFold_`). 골든 `Vm` 묶음이 접기를 끄고 켜고 두 번 돌려 같은 기대 파일과 견주므로 접은 값과 실행 값이 글자까지 같아야 한다
+- 상수 표는 같은 상수를 한 번만 넣는다(`SameConstant`). 종류가 다르면 다른 상수이고 실수 성분은 비트로 견준다(`0.0` 과 `-0.0`). 문자열 상수는 `StringPool::Intern` 으로 영구 등록한다
+- 초 리터럴은 `round(초 × CompileOptions::tickRate)` 틱 정수이고 리터럴마다 따로 반올림한다. `Seconds(ticks)` 는 `IsSecondsCall` 로 호출 자리에서 직접 처리한다
 
-- `ConstantValue(e)` 가 식이 상수 식이면 그 값을 돌려준다. 리터럴은 늘 상수이고, 단항·이항 연산은 피연산자가 모두 상수일 때만 상수다.
-  `CompileInto` 는 맨 먼저 이것을 물어보고, 상수면 값 하나를 싣고 끝낸다
-- **계산은 VM 과 같은 함수로 한다**(`Operations.cpp`). 규칙을 두 곳에 따로 적으면 언젠가 어긋나고,
-  그러면 접은 결과와 실행한 결과가 달라진다. 정수 넘침, 0 쪽으로 자르는 나눗셈, 나머지 부호가 저절로 같다
-- **VM 이 할 일을 그대로 한다.** 같은 타입별 명령을 고르고(`SelectBinary`), 같은 쪽 정수를 실수로 바꾼 뒤(`ConvertConstant`)
-  그 명령 하나를 계산한다(`EvaluateBinary`). 그래서 `7.0 / 2` 를 접은 값과 `DIVF` 로 실행한 값이 같다
-- **실행하면 반드시 실패하는 상수 식은 컴파일 오류다.** `1 / 0`, `1 % 0` 같은 것. 메시지와 자리는 VM 의 런타임 오류와 같다
-- AST 를 고쳐 쓰지 않고 컴파일하면서 계산한다. 그래서 `loom ast` 는 쓴 그대로의 트리를 보인다.
-  대신 깊은 식에서는 같은 부분 트리를 여러 번 계산할 수 있는데, 컴파일 타임에 스크립트 크기만큼이라 문제가 아니다
+## 점프와 제어문
 
-**정수끼리 나누면 정수다.** `1 / 60` 은 `0` 이다(C# 과 같다). 실수가 필요하면 `1.0 / 60` 으로 쓴다.
-`float f = 1 / 60;` 은 접은 값 `0` 을 실수로 바꿔 `0.0` 을 넣는다.
+거리는 점프 **다음** 명령부터 잰 부호 있는 16비트(`sBx`)이고 넘으면 컴파일 오류다.
 
-### 접지 않는 것
+- 앞으로 뛰는 점프는 거리 0 으로 내고(`EmitJump`) 도착지를 다 낸 뒤 채운다(`PatchJump`). 뒤로 뛰는 점프는 바로 채운다(`EmitJumpBack`)
+- `JumpIfFalse` 가 조건을 계산해 `JMPF` 를 낸다. 조건은 bool 이어야 하고, 상수 조건은 검사 명령을 내지 않는다(`while (true)` 는 점프 없이 돈다)
+- 제어문 몸통은 블록이 아니어도 제 스코프를 갖는다(`ScopedStatement`)
+- `loops_` 에 고리마다 `break`·`continue` 점프를 모았다가 `FinishLoop` 가 채운다. `switch` 도 `loops_` 에 들어가 `break` 의 대상이 되고 `continue` 는 건너뛴다. `switch` 는 `case` 상수마다 `EQ`·`JMPT` 를 낸다
+- `a && b` 는 `target = a; JMPF target → 끝; target = b` 다(`||` 는 `JMPT`). `target` 에 두 번 쓰므로 **지역 변수 자리면 임시에 계산한 뒤 `MOVE`** 한다. 삼항은 갈래마다 마지막에 한 번만 쓰므로 지역 변수 자리에도 바로 쓴다
 
-- **일부만 상수인 식은 상수인 부분 트리만 접는다.** `(1 + 2) * x` 의 `(1 + 2)` 는 `3` 이 된다
-- **결합 순서는 바꾸지 않는다.** `x * 2 * 3` 은 `(x * 2) * 3` 이라 접을 부분 트리가 없다. `x * (2 * 3)` 으로 바꿔 접으려면 결합 법칙이 성립해야 하는데,
-  실수는 결합 법칙이 성립하지 않고(반올림), 정수도 넘침이 섞이면 결과가 달라질 수 있다. 접고 싶으면 괄호로 묶어 쓴다
-- **변수는 상수가 아니다.** `int a = 1; return a + 2;` 를 `3` 으로 바꾸는 것은 상수 전파다. `a` 가 중간에 바뀌지 않는다는 것을 알아야 해서
-  제어 흐름 분석이 필요하다. 하지 않는다
+## 호출
 
-### 접은 결과가 실행 결과와 같은지 확인한다
+- `EmitCall` 이 인자를 `base`, `base+1`, … 에 왼쪽부터 계산하고 `CALL base f` 를 낸다. 결과는 `base` 에 남는다. VM 이 `base` 를 불린 함수의 `r0` 으로 삼으므로 인자를 옮기는 명령이 없다([`vm.md`](vm.md) "호출 규약")
+- `base` 는 결과 자리가 맨 위 임시면 그 자리다. 이미 있는 지역 변수면 맨 위에 새로 잡고 `MOVE` 한다. 그 위에 살아 있는 지역 변수를 불린 함수의 창이 덮을 수 있기 때문이다
+- 호스트 함수는 고정 인자면 `CALLHOST base h`, 가변 인자면 `CALLHOSTV base h` 와 다음 워드의 인자 수다. 인자 타입은 부르는 쪽이 맞추고 불린 쪽은 다시 보지 않는다
+- `void` 가 아닌 함수는 `AlwaysReturns` 가 구조만 보고 끝까지 지나가는 길이 없는지 판정한다. 몸통 끝에는 늘 `LOADNIL`·`RETURN` 을 붙인다
 
-`CompileOptions::foldConstants` 를 끄면 상수 식도 명령으로 낸다(`loom dis --no-fold`). 골든 테스트는 `Tests/Vm/` 의 모든 파일을
-**접기를 끄고(VM 이 계산) 한 번, 켜고(컴파일러가 계산) 한 번** 돌려 같은 기대 파일과 견준다([`build.md`](build.md)).
-둘 다 통과하면 접은 결과와 실행 결과가 글자까지 같다는 뜻이다. 런타임 오류가 컴파일 오류로 바뀌는 경우도 메시지와 자리가 같아야 통과한다.
+## 트랙 블록·watch·defer
 
-## 문장
+셋 다 블록을 따로 된 `Proto` 로 컴파일하고, 지금 보이는 지역 변수 `n` 개를 같은 번호의 레지스터로 넘긴다. 받은 변수는 읽기 전용(`readOnly`)이라 복사본이 곧 같은 변수다. 바깥 지역 상수는 `ShareConsts` 로 넘긴다. 이름은 키워드 자리 `줄:열` 이다.
 
-| 문장 | 내는 코드 |
-|---|---|
-| `int x = e;` | 레지스터를 잡고 `e` 를 그 자리에 계산한 뒤 이름을 보이게 한다. 그래서 초기값 안에서는 자기 이름이 안 보인다(`int x = x;` 는 오류) |
-| `int x;` | 타입의 기본값: `0`, `0.0`, `false`, `""` |
-| `x = e;` | `e` 를 `x` 의 레지스터에 바로 계산한다. `MOVE` 가 필요 없다(`e` 가 다른 변수 이름일 때만 `MOVE`) |
-| `x += e;` | `ADDI rx rx re` 하나(float 면 `ADDF`). `-=` `*=` `/=` 도 같다 |
-| `x++;` | `LOADK t 1` 과 `ADDI rx rx t`(float 면 `1.0` 과 `ADDF`) |
-| `{ … }` | 안쪽 문장들. 끝나면 그 블록의 지역 변수 레지스터를 돌려준다 |
-| `return e;` | `e` 의 레지스터를 `RETURN`. 지역 변수면 `MOVE` 없이 그 자리를 돌려준다 |
-| `return;` | `LOADNIL` 과 `RETURN` |
-| `wait e;` | `WAIT re`. `e` 는 int 여야 한다. 지역 변수면 그 레지스터를 바로 쓴다([`scheduler.md`](scheduler.md)) |
-| `watch (c) { … } else …` | `WATCH n f` + 끊겼을 때 갈 곳의 `JMP`, 몸통, `UNWATCH`. 조건은 지역 변수를 받는 따로 된 함수다([`watch.md`](watch.md)) |
-| `defer 문장;` | 본문을 지역 변수를 받는 따로 된 함수로 컴파일하고 `DEFER n f`. 둘러싼 문장 목록의 끝과 그 블록을 빠져나가는 `break`·`continue` 에 `UNDEFER k`([`defer.md`](defer.md)) |
-| `wait [n] until c` | 조건을 틱마다 다시 보는 고리(`WAIT 1`). 식이고 bool 이다([`wait_until.md`](wait_until.md)) |
-| `go 상태;` | `GO 상태번호`. 스크립트 핸들러 안에서만 쓴다([`scripts.md`](scripts.md)) |
-| `track { … }` | 블록을 트랙 블록 함수로 따로 컴파일하고 `TRACK n f`. 뒤에 다른 문장이 오면 그 앞에 `JOIN`([`scheduler.md`](scheduler.md) "트랙 블록과 합류") |
-| 프로그램 끝 | `return;` 과 같다. 앞에 `return` 이 있어도 붙는다(닿지 않는 코드) |
-| `f(e);` | 호출. 돌려준 값은 버린다(아래) |
+| 문장 | 명령 | `ProtoKind` | 막는 것 |
+|---|---|---|---|
+| `track { … }` | `TRACK n f`. 뒤에 다른 문장이 처음 올 때와 문장 목록 끝에 `JOIN` | `Track` | 바깥 변수 쓰기, `return 값`. main·핸들러에서만(`allowTrack_`) |
+| `watch (c) { … } else …` | `WATCH n f`, 끊겼을 때 갈 곳의 `JMP`, 몸통, `UNWATCH`, (`else` 가 있으면) `JMP 끝` 과 `else` | `Condition` | 멈춤·`go`(`noSuspend_`·`noGo_`) |
+| `defer 문장;` | `DEFER n f`. 문장 목록 끝에 늘어난 수만큼 `UNDEFER k` | `Defer` | 멈춤·`go`·`return`(`noReturn_`)·`track`·바깥 변수 쓰기 |
 
-### 이름
+- 조건과 defer 본문이 따로 된 함수인 까닭: 몸통이 다른 함수 안에서 멈춰 있을 때도 돈다. 그때 건 함수의 창 위에는 불린 함수의 창이 겹쳐 있어 건 함수의 임시 자리를 쓰면 그 창이 망가진다
+- `break`·`continue` 는 빠져나가는 만큼 푼다(`EmitLeave`). 고리를 열 때의 `Loop::watchDepth`·`deferDepth` 와의 차이를, watch 몸통마다 그 안의 defer 를 `UNDEFER` 한 뒤 `UNWATCH` 하는 순서로 낸다. 역직렬화 검증이 이 짝 순서를 요구한다. `return` 이 지나는 것은 VM 이 푼다
+- 한 함수 안의 watch 몸통 중첩은 `kMaxWatchNesting` 단까지다. defer 는 블록의 문장 목록에 바로 있어야 하고(`inBlockList_`), 핸들러 본문의 defer 는 끝의 `JOIN` 뒤에 풀린다
 
-- 지역 변수는 `{이름, 레지스터, 선언한 타입, 블록 깊이}` 목록이다. 찾을 때는 뒤(안쪽)부터 본다
-- **C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지).** 같은 블록의 중복도 오류다. 형제 블록끼리는 같은 이름을 써도 된다
-- 선언하지 않은 이름은 컴파일 오류다
+## wait
 
-### 식 문장
+- `wait e;` → `WAIT re`(int). `wait 시그널;` → `WAITS`(`WaitStatement` 가 이름을 먼저 시그널에서 찾는다)
+- `wait [n] until c` 는 새 명령 없이 고리로 낸다(`CompileWaitUntil`): 조건이 참이면 `true` 로, 아니면 `[남은 <= 0 이면 false 로]` `WAIT 1`, `[남은 -= 1]`, 처음으로. 남은 틱은 임시에 복사해 줄이고, 임시는 멈춘 동안 값 스택에 남아 식 가운데서 멈춰도 된다. 조건은 멈출 수 없다(`NoSuspend`)
 
-C# 처럼 값만 계산하고 버리는 문장(`1 + 2;`)은 쓸 수 없다. 식 문장은 호출이어야 한다. 스크립트 함수([`calls.md`](calls.md))와
-호스트 함수([`host.md`](host.md)) 모두 된다. 테스트에서 값을 보는 `print` 도 테스트 호스트가 건 호스트 함수다.
+## 스크립트
 
-## 점프
+- `MergeScript` 가 상속을 컴파일 타임에 펼친다. 뿌리 조상부터 멤버를 겹쳐 쌓아 같은 자리면 덮어쓰고, 번호 순서는 조상 것이다. 조상의 핸들러·함수는 자손마다 다시 컴파일해 `go`·필드·호출이 자손 것을 가리킨다. `ScriptInfo`·직렬화·VM 은 상속을 모른다
+- 필드는 `GETF`·`SETF` 로 읽고 쓰고, 초기값은 `FieldInitial` 이 상수로 계산한다. 이름은 지역 변수 → 필드 → 호스트 속성 순서로 찾는다
+- 핸들러는 `ProtoKind::Handler`, 이름은 `스크립트.상태.핸들러`(스크립트 바로 아래 것은 `스크립트.핸들러`)이고 본문은 main 처럼 `CompileBody` 로 낸다. on 핸들러 인자는 `r0..` 지역 변수다. `exit`·`update` 는 `noSuspend_`, `exit` 는 `noGo_` 를 켠다
+- 이벤트 표(`ScriptInfo::events`)는 처음 나온 순서이고 같은 이벤트는 모든 상태에서 인자가 같아야 한다(`EventIndex`). 상태마다 이벤트별 핸들러 칸(`StateInfo::on`: 없으면 -1, `ignore` 면 `kIgnoredHandler`)을 두고, 스크립트 바로 아래 것은 `ScriptInfo::any` 다
+- `const` 는 인라인하고, 맨 바깥·스크립트 상수는 호스트가 읽을 사본(`ConstantInfo`)도 남긴다
 
-제어 흐름은 모두 점프다. 명령은 셋이다([`vm.md`](vm.md)).
-
-| 명령 | 하는 일 |
-|---|---|
-| `JMP 거리` | 무조건 뛴다 |
-| `JMPF r 거리` | `r` 이 false 면 뛴다 |
-| `JMPT r 거리` | `r` 이 true 면 뛴다 |
-
-거리는 점프 **다음** 명령에서부터 잰다. 디스어셈블러는 거리 대신 도착할 명령 번호를 `-> 0007` 로 보인다.
-
-### 앞으로 뛰는 점프는 나중에 채운다
-
-`if` 의 조건을 컴파일할 때는 참 갈래가 몇 명령일지 아직 모른다. 그래서 거리 0 인 점프를 먼저 내고 번호를 기억해 뒀다가(`EmitJump`),
-도착할 곳을 다 낸 뒤에 거리를 채운다(`PatchJump`). 이것을 **백패칭(backpatching)** 이라고 한다.
-뒤로 뛰는 점프(고리 끝에서 처음으로)는 도착할 곳을 이미 알아서 바로 채운다(`EmitJumpBack`).
-
-```
-if (a > 0) b = 1; else b = 2;
-
-0003  LTI   r2 r3 r0
-0004  JMPF  r2 -> 0007     ← 낼 때는 거리 0, else 갈래를 다 낸 뒤 0007 로 채운다
-0005  LOADK r1 1
-0006  JMP   -> 0008        ← 낼 때는 거리 0, 끝에서 채운다
-0007  LOADK r1 2
-0008  …
-```
-
-거리는 16비트라 한 방향으로 명령 32767개쯤까지다. 넘으면 컴파일 오류다.
-
-### 조건
-
-`JumpIfFalse(조건)` 이 "조건이 거짓이면 뛰는 점프" 를 내고 그 번호를 돌려준다.
-
-- 조건을 레지스터에 계산하고 `JMPF` 를 낸다. 비교 결과를 bool 로 만든 뒤 다시 보므로 `if (a < b)` 는 `LTI` + `JMPF` 두 명령이다.
-  Lua 는 비교와 점프를 한 명령으로 합치는데, 여기서는 단순함을 택했다
-- **조건은 bool 이어야 한다.** 아니면(`if (1)`) 컴파일 오류다
-- **상수 조건은 검사 명령을 안 낸다.** 늘 참이면 점프가 없고, 늘 거짓이면 `JMP` 하나다. 게임 스크립트에 흔한 `while (true)` 가 조건 검사 없이 돈다
-
-### 제어문
-
-```
-if (c) A else B          while (c) A              for (I; c; S) A
-
-   c → JMPF ─┐           ┌→ c → JMPF ─┐               I
-   A          │           │  A          │            ┌→ c → JMPF ─┐
-┌─ JMP        │           └─ JMP        │            │  A          │
-│  B        ←─┘              끝       ←─┘            │  S ← continue
-└→ 끝                       ↑ continue               └─ JMP        │
-                                                        끝       ←─┘
-```
-
-- 몸통(`A` `B`)은 블록이 아니어도 제 스코프를 갖는다. `if (c) int x = 1;` 의 `x` 는 밖에서 안 보인다
-- `for` 의 처음(`I`)에서 선언한 변수는 `for` 전체의 스코프다. 몸통이 끝나도 남아 있다가 `for` 가 끝나면 없어진다
-- 고리 몸통의 지역 변수는 레지스터가 같아도 **매번 다시 초기화**된다. 선언문이 매번 돌기 때문이다
-
-### break 와 continue
-
-컴파일러는 지금 고리의 목록(`loops_`)을 들고 있다. `break` 와 `continue` 는 거리 0 인 `JMP` 를 내고 그 번호를 맨 안쪽 고리에 모아 둔다.
-고리가 끝날 때(`FinishLoop`) `break` 는 고리 끝으로, `continue` 는 `while` 이면 조건으로, `for` 면 매번끝(`S`)으로 채운다.
-겹친 고리에서 `break` 는 안쪽 고리만 끊는다. 고리 밖의 `break` 는 컴파일 오류다.
-
-레지스터는 컴파일 타임에 정해지므로 블록을 점프로 빠져나가도 런타임에 할 일이 없다.
-
-## 짧은 계산(&& ||)
-
-`a && b` 는 `a` 가 거짓이면 `b` 를 계산하지 않는다. `a || b` 는 `a` 가 참이면 그렇다.
-
-```
-target = a
-JMPF target → 끝      (|| 면 JMPT)
-target = b
-끝:
-```
-
-- `a` 와 `b` 가 둘 다 bool 이어야 하고 결과도 bool 이다(아래 "타입 검사")
-- **`target` 에 두 번 쓴다**(먼저 `a`, 다음에 `b`). 그래서 `target` 이 지역 변수면 안전하지 않다. `x = y && x;` 에서 `y` 를 `x` 자리에 먼저 쓰면 오른쪽 `x` 를 읽을 때 이미 망가져 있다.
-  지역 변수 자리면 임시에 계산한 뒤 `MOVE` 로 옮긴다. 선언하는 변수(`bool p = a && b;`)는 아직 이름이 안 보여서 바로 계산한다
-- 상수 접기는 `&&`·`||` 를 접지 않는다
-
-## 삼항(?:)
-
-```
-c → JMPF ─┐
-target = a  │
-JMP ─┐      │
-target = b ←┘
-끝 ←─┘
-```
-
-두 갈래가 각자 `target` 에 마지막으로 한 번만 쓰므로 `target` 이 지역 변수여도 안전하다. 조건은 `JumpIfFalse` 를 그대로 쓴다.
-두 갈래는 타입이 같아야 한다. int 와 float 가 섞이면 식은 float 이고, int 쪽을 실수로 바꿔 넣는다(정수 상수는 `LOADK 1.0`, 그 밖에는 `TOFLOAT`).
-
-## 타입 검사
-
-모든 식의 타입이 컴파일 타임에 정해진다(정적 타입, [`language.md`](language.md) "값과 타입"). `TypeOf(e)` 가 식의 타입을 정하고,
-타입이 맞지 않으면 그 자리에서 컴파일 오류를 낸다. 실행 중에는 타입 검사가 없다.
-
-- **코드를 내기 전에 검사한다.** `CompileInto` 가 맨 먼저 `TypeOf` 를 부른다. 그래서 컴파일되는 식은 하나도 빠짐없이 검사를 거친다
-- **한 번 정한 타입은 기억해 둔다**(`types_`, 식 포인터 → 타입). 식을 코드로 낼 때 안쪽 식마다 `CompileInto` 가 다시 묻기 때문이다.
-  기억이 없으면 깊이만큼 같은 부분 트리를 다시 계산한다. 찾기만 하고 순회하지 않으니 실행 순서와는 관계없다
-
-| 식 | 타입 | 오류 |
-|---|---|---|
-| 정수·초 리터럴 / 실수 / 문자열 / `true`·`false` / `nil` | int / float / string / bool / nil | |
-| 변수 | 선언한(또는 추론한) 타입 | 선언하지 않은 이름 |
-| `-e` | `e` 가 int·float 면 그것 | `계산할 수 없다: -string` |
-| `!e` | bool | `'!' 는 bool 에만 쓴다(받은 값: int)` |
-| `+ - * / %` | 수끼리. 둘 다 int 면 int, 섞이면 float(VM 의 규칙과 같다) | `계산할 수 없다: string - int` |
-| `< <= > >=` | 수끼리. bool | `비교할 수 없다: int < string` |
-| `== !=` | 같은 타입끼리, 또는 수끼리(`1 == 1.0`). bool | `비교할 수 없다: bool == int` |
-| `&& \|\|` | bool 끼리. bool | `계산할 수 없다: int && bool` |
-| `c ? a : b` | 두 갈래가 같으면 그것, int·float 가 섞이면 float. 조건은 bool | `삼항의 두 갈래 타입이 다르다: int, string` |
-| 함수 호출 | 반환 타입 | void 함수의 값을 쓸 때, 인자 수·타입([`calls.md`](calls.md)) |
-| 상수 배열 이름 | 표 참조 `타입[]`(레코드 배열은 `레코드[]`) | |
-| `p[i]` | `p` 가 표 참조면 요소 타입(레코드 표는 레코드 행 참조). `i` 는 int | `int 에는 첨자를 쓸 수 없다`, `배열 첨자는 int 여야 한다(받은 값: string)` |
-| `p.Length` | int | `상수 배열에 없는 멤버다: Count` |
-
-오류는 식 모양으로 알린다. 영어 타입 이름 뒤에 조사를 붙이면 발음에 따라 "와/과" 가 갈리기 때문이다. 자리는 연산자다.
-
-### var 는 초기값으로 타입을 정한다
-
-`var` 는 C# 처럼 **타입 추론**이다. 선언할 때 초기값의 타입(`TypeOf`)을 변수의 타입으로 삼고, 그 뒤로는 타입을 적은 변수와 똑같다.
-
-```
-var count = 0;        int 로 정해진다
-count = 0.5;          컴파일 오류: int 변수에 넣을 수 없는 값이다: float
-var ratio = 1 / 2.0;  float
-```
-
-초기값이 `nil` 이면 정할 타입이 없어 컴파일 오류다(C# 의 `var x = null;` 과 같다).
-
-### 넣기: int 는 float 자리에 들어간다
-
-변수, 인자, 반환값에 넣을 때 규칙이 하나다(`Assignable`). 같은 타입이거나, int 를 float 자리에 넣을 때만 된다.
-
-| 경우 | 하는 일 |
-|---|---|
-| 타입이 같다 | 아무것도 안 낸다 |
-| float 자리에 정수 **상수** | 컴파일 타임에 실수 상수로 바꿔 넣는다(`float f = 1;` → `LOADK 1.0`) |
-| float 자리에 int 값 | `TOFLOAT 자리 값` 을 낸다. 값이 지역 변수면 그 레지스터에서 바로 바꿔 넣는다(`MOVE` 없음) |
-| 그 밖 | 컴파일 오류(`int a = "text";`, `b += 0.5;` 의 int `b`) |
-
-```
-float g = a;    →   TOFLOAT r2 r0          a 는 int 변수
-float h = a * 2;    MULI r3 r0 r4
-                    TOFLOAT r3 r3
-```
-
-이 일을 `CompileAs(식, 넣을 타입, 자리)` 하나가 한다. 변수 초기화·대입, 인자, 반환값, 삼항의 두 갈래가 모두 이것을 쓴다.
-표 참조는 요소 타입까지 같아야 들어가고(`int[]` 자리에 `float[]` 는 안 된다), 레코드 행 참조와 함께 아무 값 자리(`print`)에는 넣을 수 없다.
+**효과 추론**: `update`·`exit` 에서 멈추는 것, `exit`·조건·defer 본문에서 `go` 하는 것은 함수를 거쳐도 막아야 한다. `InferEffects` 는 `CollectEffects` 가 모은 직접 효과(`wait` 문장, `wait … until`, 멈추는 호스트 함수, `go`)를 부르는 쪽으로 퍼뜨려 함수마다 `mayWait`·`mayGo` 를 정한다. 바뀌는 것이 없을 때까지 되풀이하고(고정점) 성질은 거짓에서 참으로만 바뀌어 재귀가 있어도 끝난다. 부른 함수 때문이면 `waitVia`·`goVia` 에 적어 오류가 `Deep → Sleep → wait` 처럼 까닭의 길을 보인다. 구조만 보는 보수적 분석이고(`if (false) wait 1;` 도 멈출 수 있다), 역직렬화 검증이 같은 규칙을 다시 본다.
 
 ## 표 참조
 
-표 참조의 값은 `Module::arrays` 의 번호(int)다. 언어에 힙 객체가 없으므로 상수 배열을 가리키는 번호만 넘긴다.
-
-- **상수 배열 이름은 늘 상수다.** `ConstantValue` 가 그 번호를 돌려주므로 상수 접기를 끈 컴파일에서도 `LOADK 번호` 로 싣고, 필드 초기값도 된다
-- **레코드 배열은 행 번호 배열을 가리킨다.** 레코드 배열은 필드마다 나뉘어(`Step.power`) 있어 표 하나로 가리킬 수 없다. 그래서 처음 표 참조로 쓸 때
-  `rowStart..rowStart+길이-1` 을 담은 int 배열을 이름 그대로 `Module::arrays` 에 더하고(`ModuleContext::ArrayRef`, 같은 배열은 한 번만), 그 번호를 쓴다. `p[i]` 가 행 번호를 돌려주니 `.필드` 는 레코드 행 참조와 같다
-- **첨자·길이는 `INDEX`·`LEN` 이다.** 범위 검사는 VM 이 한다. 상수 배열 이름에 바로 쓴 `이름[i]`·`이름.Length` 는 `LOADELEM`·상수로 낸다
-- **읽기 전용이다.** 첨자는 대입 대상이 아니다(파서가 막는다)
-
-## 상수 표
-
-`LOADK` 는 상수 표의 번호를 가리킨다. 같은 상수는 한 번만 넣는다. 같은지 볼 때 **종류도 같아야 한다**(정수 1 과 실수 1.0 은 다른 상수). 실수 성분은 비트로 견준다(`0.0` 과 `-0.0` 은 다른 상수).
-문자열 상수는 컴파일하면서 `StringPool` 에 인터닝한다.
-
-## 초 리터럴
-
-`0.5s` 는 여기서 틱 정수가 된다. `round(초 × 틱 레이트)` 이고, 틱 레이트는 `CompileOptions::tickRate`(기본 60)다. 런타임에는 단위가 없다.
-
-그다음은 보통의 정수 연산이라 `2 * 60s` 는 `7200`(120초)이고 상수 접기로 `LOADK` 하나가 된다. `minutes * 60s` 처럼 변수가 섞이면 실행 중에 곱한다.
-
-- **반올림은 리터럴마다 따로 한다.** 곱하기 전에 이미 틱 정수다. `0.01s * 3` 은 `0.01s` 가 0.6틱에서 1틱으로 반올림된 뒤 곱해 `3` 이고,
-  `0.03s` 는 1.8틱에서 `2` 다. 틱보다 짧은 값을 곱셈으로 쌓으면 어긋나므로, 정밀해야 하면 최종값을 리터럴 하나로 쓴다
-
-## 언어 내장 이름
-
-`TickRate`·`Seconds` 는 [`Builtins.h`](../Include/Loom/Builtins.h) 에 있고, 초 리터럴과 같은 `CompileOptions::tickRate` 를 쓴다.
-
-- **`TickRate`**: `CompileProgramWithFiles` 가 사용자 선언을 모으기 전에 전역 상수 표에 `int` 상수로 넣는다. 그래서 상수처럼 접히고 인라인된다
-- **`Seconds(ticks)`**: 호출 대상 이름이 `Seconds` 면 함수를 찾지 않고 직접 처리한다(`IsSecondsCall`). 인자는 `int` 하나이고 타입은 `float` 다.
-  인자가 상수면 VM 과 같은 `DIVF` 계산(`EvaluateBinary`)으로 실수 상수 하나로 접고, 아니면 `TOFLOAT`·`LOADK 틱 레이트`·`DIVF` 를 낸다. 효과(멈춤·go)는 없다
-- **이름 예약**: 전역 enum·record·함수·상수, 스크립트와 그 멤버, 지역 이름(`CheckNewName`)의 중복 검사가 `IsBuiltinName` 을 같이 본다. 호스트 쪽은 `Host::Add`·`AddEnum` 이 거부한다. 이름을 선언할 수 없으므로 호출 자리에서는 이름만 보면 된다
-- **단위는 검사하지 않는다.** `60s * 60s` 나 `1s / 60` 처럼 단위가 맞지 않는 식도 그냥 정수로 계산된다. `s` 는 단위 체계가 아니라 "초로 적은 틱 수" 다
-- `s` 는 숫자 리터럴에만 붙는 접미사다. `(2 * 60)s` 는 쓸 수 없다
-
-## 소스 자리와 오류
-
-- 명령을 낼 때마다 그 명령을 만든 토큰의 줄·열을 `positions` 에 같이 넣는다. 이항 연산은 연산자 토큰을 쓴다. 그래서 런타임 오류가 연산자를 가리킨다
-- 컴파일 오류가 나면 **그 문장만 버리고** 다음 문장을 계속 컴파일한다. 오류를 한 번에 여러 개 알리기 위해서다. 버린 문장이 잡은 레지스터는 지역 변수 높이로 되돌린다
-- 오류가 하나라도 있으면 `Proto` 를 내지 않는다
-
-## 아직 안 하는 것
-
-| 것 | 언제 |
-|---|---|
-| `self` | 정하지 않았다 |
-| 상수를 피연산자로 바로 쓰기 | Lua 는 B·C 자리에 상수 번호도 넣는다(`ADD r0 r0 k1`). `LOADK` 를 줄이는 최적화다 |
-
-## 돌려 보기
-
-```
-build\Debug\loom.exe dis 파일.loom
-```
-
-레지스터·상수 수와 명령을 찍는다. 명령 줄은 `번호  줄:열  이름  피연산자  ; 상수 값` 이다.
-`loom dis --no-fold 파일` 은 상수 접기를 끈다. 테스트 파일처럼 `---` 로 사례를 나눈 파일도 그대로 열 수 있다.
-
-## 테스트
-
-| 파일 | 보는 것 |
-|---|---|
-| `registers.loom` | 임시값의 레지스터 할당, 첫 피연산자를 결과 자리에 계산하기, 트리 모양별 레지스터 수, 상수 중복 제거(상수 접기를 피하려고 지역 변수를 쓴다) |
-| `operators.loom` | 연산자마다 나오는 명령, `>`·`>=` 의 피연산자 바꾸기, 문자열 상수, 초 리터럴, 타입별 명령과 섞인 피연산자의 실수 변환 |
-| `fold.loom` | 상수 접기, 정수 나눗셈 `1 / 60`, 일부만 상수인 식, 결합 순서를 안 바꾸는 것, 실패하는 상수 식의 컴파일 오류 |
-| `builtins.loom` | `Seconds` 상수 인자 접기와 `TickRate` 상수, 변수 인자의 `TOFLOAT`·`LOADK`·`DIVF`, 지역 변수 자리, 문장으로 쓴 호출 |
-| `builtin_errors.loom` | `Seconds` 의 인자 수·타입 오류, `TickRate` 에 넣기, 내장 이름으로 한 선언(지역·전역·스크립트 멤버)의 오류 |
-| `locals.loom` | 지역 변수끼리 명령 하나, 자기를 읽는 대입, 복합 대입·증감, 블록이 끝난 뒤 레지스터 재사용, 기본값 |
-| `types.loom` | 정수 상수의 실수 변환, `TOFLOAT`, 넣을 수 없는 값의 컴파일 오류, `var` 추론 |
-| `type_errors.loom` | 연산자마다 타입이 맞지 않는 식의 컴파일 오류, 맞는 섞기(수끼리, 같은 타입끼리 같음) |
-| `table_refs.loom` | 표 참조의 `LOADK`·`INDEX`·`LEN`, 인자·반환·삼항, 레코드 표의 행 번호 배열, 표 참조 필드 |
-| `table_ref_errors.loom` | 초기값 없는 표, 요소 타입이 다른 표, 아무 값·스칼라 자리, 없는 멤버, 첨자 타입, object·enum 표, 이벤트 인자, 상속한 표 타입 |
-| `control.loom` | if·else 점프, while·for 의 break·continue 도착지, 상수 조건, 짧은 계산, 삼항(int·float 섞기), 지역 변수 자리의 `&&` |
-| `functions.loom` | 호출 규약(인자 자리, MOVE 를 아끼는 경우), 인자·반환값의 실수 변환, 재귀 ([`calls.md`](calls.md)) |
-| `host.loom` | `CALLHOST`, 호출 자리의 인자 변환(상수, `TOFLOAT`, 아무 값), 가변 인자, 반환 타입 ([`host.md`](host.md)) |
-| `wait.loom` | `WAIT` 와 틱 수의 타입 오류, `wait until` 의 고리와 오류 |
-| `tracks.loom` | 트랙 블록 함수, `TRACK` 이 넘기는 변수, `JOIN` 자리 |
-| `scripts.loom` | 필드의 `GETF`·`SETF`, 핸들러 함수, `GO`, 핸들러 안의 트랙 블록, 스크립트 표 ([`scripts.md`](scripts.md)) |
-| `script_members.loom` | 스크립트 안의 함수(필드 읽고 쓰기, 서로 부르기), `update`, 호스트 속성 읽기 |
-| `script_handlers.loom` | 모든 상태에 붙는 핸들러 함수와 스크립트 표의 "모든 상태" 줄, 그 오류 ([`scripts.md`](scripts.md)) |
-| `events.loom` | on 핸들러 함수, 인자 레지스터, 이벤트 표와 상태별 핸들러 ([`events.md`](events.md)) |
-| `watch.loom` | `WATCH`·`UNWATCH`, 조건 함수, `break` 가 푸는 watch, watch 의 오류 ([`watch.md`](watch.md)) |
-| `defer.loom` | `DEFER`·`UNDEFER`, 본문 함수, 블록 끝·`break`·`continue` 의 `UNDEFER`, `return` 앞의 defer ([`defer.md`](defer.md)) |
-| `defer_errors.loom` | 블록 밖의 defer, 본문의 대기·멈출 수 있는 함수·대입·`return`·`track`·`break`·`go` |
-| `signals.loom` | `EMIT`·`WAITS`, 함수와 트랙 블록 안의 시그널, 스크립트 표의 시그널 ([`signals.md`](signals.md)) |
-| `effects.loom` | 멈출 수 있는·go 할 수 있는 함수의 추론(직접, 함수를 거쳐, 재귀, 인자 안의 호출)과 오류의 길 |
-| `script_errors.loom` | 스크립트 선언과 핸들러, `update`·속성의 컴파일 오류 |
-| `track_errors.loom` | 맨 바깥이 아닌 `track` 블록, 바깥 변수 쓰기, 트랙 블록의 `return 값` |
-| `host_errors.loom` | 호스트 함수의 인자 수·타입 오류, void 값, 호스트 함수 이름과 겹치는 선언 |
-| `function_errors.loom` | 호출·선언 오류, 모든 경로에서 값을 돌려주는지 |
-| `errors.loom` | 이름 오류(선언 안 함, 중복, 가리기, 스코프 밖), 식 문장, 고리 밖 break·continue, bool 이 아닌 조건, 아직 지원하지 않는 식 |
+값은 `Module::arrays` 의 번호(int)이고 상수 배열 이름은 늘 상수다. 레코드 배열은 필드마다 나뉜 배열이라 표 참조로 처음 쓸 때 행 번호 int 배열을 더한다(`ModuleContext::ArrayRef`). `p[i]`·`p.Length` 는 `INDEX`·`LEN`(범위는 VM 이 본다), 상수 배열 이름에 바로 쓴 `이름[i]` 는 `LOADELEM`(레코드 배열이면 `CHECKBOUNDS`), `이름.Length` 는 상수다.

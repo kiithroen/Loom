@@ -184,7 +184,7 @@ struct CurseConfig {
     std::vector<std::string> relics;
 };
 
-// Data/combat.json. 길이는 월드 픽셀, 속도는 px/s, 시간은 틱이다(Docs/coordinates.md)
+// Data/combat.json. 길이는 월드 픽셀, 속도는 px/s, 시간은 틱이다(Docs/framework.md "월드 좌표와 틱")
 struct CombatConfig {
     // player
     int playerMaxHp = 5;

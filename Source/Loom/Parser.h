@@ -10,7 +10,7 @@
 
 namespace loom {
 
-// 토큰 배열을 AST 로 만든다. 문장은 재귀 하강으로, 식은 Pratt 파서로 읽는다(Docs/parser.md).
+// 토큰 배열을 AST 로 만든다. 문장은 재귀 하강으로, 식은 Pratt 파서로 읽는다(Docs/compiler.md "파서").
 // 오류가 나면 진단을 남기고 다음 문장 경계까지 건너뛰어 이어 간다
 class Parser {
 public:

@@ -2,7 +2,7 @@
 """Aseprite 원본 폴더를 스프라이트 시트(PNG + JSON)나 그림 한 장(PNG)으로 내보낸다.
 
 원본 폴더 바로 아래의 *.aseprite·*.ase 를 파일 이름 순서로 하나씩, 같은 이름의 시트 PNG 와 JSON 으로 출력 폴더에 쓴다.
-내보내기 설정은 framework::ParseAsepriteSheet 가 읽는 표준 설정이다(Docs/sprite_animation.md): 해시 형식, 태그·슬라이스·레이어 목록,
+내보내기 설정은 framework::ParseAsepriteSheet 가 읽는 표준 설정이다(Docs/framework.md "스프라이트 애니메이션"): 해시 형식, 태그·슬라이스·레이어 목록,
 트림, 림 라이트용 여백. 시트 JSON 의 meta.image 는 출력 폴더 기준 파일 이름이다.
 --image 를 주면 시트·JSON 대신 첫 프레임의 보이는 레이어를 합친 PNG 한 장을 캔버스 크기 그대로(트림·여백 없이) 쓴다.
 원경처럼 통으로 그리는 그림용이다.

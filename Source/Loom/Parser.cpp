@@ -11,7 +11,7 @@
 namespace loom {
 namespace {
 
-// 결합력(binding power). 클수록 단단히 붙는다. 표는 Docs/parser.md "우선순위"
+// 결합력(binding power). 클수록 단단히 붙는다. 순서는 Docs/compiler.md "파서"
 enum Precedence : int {
     kNone = 0,
     kTernary,     // ?:          오른쪽 결합

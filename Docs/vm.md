@@ -1,250 +1,137 @@
 # VM
 
-코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h), [`Include/Loom/Opcode.h`](../Include/Loom/Opcode.h),
-[`Include/Loom/Proto.h`](../Include/Loom/Proto.h), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp). 테스트: `Tests/Vm/`.
+트랙(코루틴) 해석 고리, 스케줄러, 명령 예산, 오류 스택, 문자열 GC, 바이트코드 직렬화의 구현 규칙이다. 겉 의미는 [`language.md`](language.md), 명령을 내는 쪽은 [`compiler.md`](compiler.md), 호스트 바인딩은 [`host.md`](host.md) 다.
 
-지금은 **모듈 하나**를 main 부터 돌린다. 점프로 조건과 고리를 돌고, 함수를 부르면 값 스택 위에 레지스터 창을 하나 더 연다([`calls.md`](calls.md)).
+코드: `Include/Loom/Value.h`, `Include/Loom/Opcode.h`, `Include/Loom/Vm.h`, `Include/Loom/Scheduler.h`, `Include/Loom/Serializer.h`, `Source/Loom/Vm.cpp`, `Source/Loom/Scheduler.cpp`, `Source/Loom/Operations.cpp`, `Source/Loom/Serializer.cpp`, `Source/Loom/SerializerValidate.cpp`, `Source/Loom/Debug.cpp`
+테스트: `Tests/Vm/`, `Tests/Tracks/`, `Tests/CoreApiTests.cpp`(`Api/bytecode_serialization`·`Api/bytecode_validation`·`Api/string_gc`), `Tests/CoreRuntimeTests.cpp`(`Api/object_handles`)
 
-## 하는 일
+## 값과 명령
 
-컴파일러가 만든 `Proto`(명령 배열 + 상수 표)를 받아 명령을 하나씩 실행한다. 이 VM 은 **레지스터 머신**이다.
-명령이 "어느 레지스터의 값과 어느 레지스터의 값을 더해 어느 레지스터에 넣어라" 처럼 자리를 직접 적는다.
+- `Value` 는 종류 표시(`ValueType`)와 공용체로 24바이트이고 문자열은 `StringId`, 오브젝트는 `ObjectHandle` 이라 힙 할당이 없다
+- 타입별 명령(`ADDI`·`ADDF` …)은 종류 표시를 읽지 않지만 쓰는 값에는 늘 붙인다(`EQ`·GC·호스트 경계가 읽는다)
+- 연산 규칙(정수 넘침은 감싸기, 0 쪽 자르기, 0 으로 나누면 오류)은 `Operations.cpp` 한 곳에 있고 컴파일러의 상수 접기도 같은 함수를 쓴다
+- 명령은 32비트 고정 폭(op·`A` 8비트, `B`·`C` 8비트 또는 `Bx` 16비트)이고 점프 거리는 `Bx - kJumpBias` 다. `CALLHOSTV` 다음 워드는 인자 수다. 목록은 `Opcode.h` 의 `LOOM_OPCODES` 가 원본이다
 
-```
-ADDI r0 r0 r1     R[0] = R[0] + R[1]   (정수끼리)
-```
+## 트랙
 
-여기서 레지스터는 CPU 레지스터가 아니라 **값 스택(배열)의 칸**이다. 함수마다 그 위의 한 구간을 쓰고, `R[3]` 은 그 구간의 3번 칸이다.
-`Proto` 가 칸이 몇 개 필요한지(`maxRegisters`) 알려 주고 VM 이 부를 때 그만큼 마련한다.
+`Track` 은 값 스택 `stack_`(모든 함수의 레지스터)과 프레임 `frames_`(`{proto, pc, base}`)를 가진 코루틴이다. `Track::Resume` 이 해석 고리다.
 
-## 값
+- 맨 위 프레임의 `code`·`R`(= `stack_` + `base`)·`pc` 를 지역 변수로 꺼내 돈다. **부르기·돌아오기 뒤에는 다시 꺼낸다.** 값 스택이 커지면 `R` 이 무효가 된다
+- `code[pc++]` 로 꺼내므로 오류 자리는 방금 꺼낸 명령(`pc - 1`)이다. `INDEX`·`LEN` 은 표 번호·첨자 범위를 실행 중에 본다
 
-```cpp
-struct Value {
-    ValueType type;                 // nil, bool, int, float, string
-    union { int64_t integer; double number; bool boolean; const std::string* string; };
-};
-```
+**멈추는 것은 `pc` 를 프레임에 맡기고 `Resume` 에서 돌아오는 것뿐이다.** 함수 호출은 C++ 재귀가 아니라 `frames_` 쌓기라서 함수 몇 단 안에서 멈춰도 C++ 스택에는 `Resume` 하나뿐이다(색 없는 코루틴). 트랙은 스케줄러를 모르고 돌려준 상태로 알린다.
 
-- **종류 표시(tag) + 16바이트 공용체**라서 값 하나가 24바이트다. `vec2`·`vec3`·`vec4`·`quat`·`color` 까지 값을 복사해도 힙 할당이 없다
-- **언어는 정적 타입인데 값에 종류 표시를 두는 것은 구현 편의다.** 산술·비교 명령은 종류 표시를 보지 않는다(타입별 명령, 아래).
-  보는 것은 아무 값이나 받는 호스트 함수 인자(`print`, `Log`), 다섯 타입을 다 다루는 `EQ`·`NE`, 디버깅이다.
-  나중에 문자열 GC 가 레지스터를 훑을 때도 종류 표시로 문자열 칸을 찾는다. 종류 표시가 없으면 명령 위치마다 어느 칸이 문자열인지 적은 표(스택 맵)를 컴파일러가 만들어야 한다
-- 정수는 64비트, 실수는 `double` 이다
-- 문자열만 힙에 산다. `StringPool` 이 내용을 들고 있고 값은 포인터만 가진다. 문자열은 바뀌지 않는 값이고 VM 은 새 문자열을 만들지 않는다
+`TrackState` 는 `WAIT`(1 이상) → `Waiting`, `TRACK` → `Spawning`, `JOIN` → `Joining`, 멈추는 호스트 함수 → `HostWaiting`, 꺼진 시그널의 `WAITS` → `SignalWaiting`, `GO` → `Going`, 맨 아래 `RETURN` → `Finished`, 오류 → `Failed` 다.
 
-### 문자열 인터닝
+`TrackMode` 가 `Update`·`Exit`·`Condition`·`Defer` 면 멈출 수 없고 `Update` 말고는 `go` 도 못 한다(컴파일러와 역직렬화 검증이 막고 VM 은 `LOOM_ASSERT`).
 
-`StringPool::Intern` 은 같은 내용의 문자열을 한 번만 저장하고 늘 같은 포인터를 돌려준다.
+### 호출 규약
 
-- **문자열 비교가 포인터 비교 한 번이다.** 같은 내용이면 같은 포인터이기 때문이다
-- **지우지 않는다.** 풀에 들어오는 길은 스크립트의 문자열 상수와 호스트가 준 이름표(유한한 집합)뿐이다. 잇기가 없어서 실행 중에 새 문자열이 생기지 않으므로
-  풀은 로드할 때 정해진 크기에서 늘지 않는다. 대사가 많아도 스크립트에 적힌 글자 총량이고, 같은 줄은 하나로 합쳐진다
-- 글자 조립(`"hp: " + 10` 같은 것)은 호스트 포맷 함수가 한다(`Log("hp: {0}", Health)`). 조립한 문자열은 화면·로그로 가고 VM 으로 돌아오지 않는다.
-  잇기·자르기 같은 문자열 라이브러리는 나중에 더하고, 그때 실행 중 문자열이 생기므로 문자열 GC 를 같이 넣는다([`roadmap.md`](roadmap.md))
-- 저장소는 `std::deque` 다. 뒤에 더해도 기존 원소의 주소가 바뀌지 않아서, 값이 들고 있는 포인터가 계속 유효하다
+- `CALL A Bx`: `pc` 를 맡기고 `base + A` 를 새 `base` 로 프레임을 쌓는다(`Enter`). 부르는 쪽 `R[A]..` 의 인자가 그대로 `r0..` 이고, 부르는 쪽의 살아 있는 값은 모두 `R[A]` 아래라 창이 겹쳐도 안전하다. 깊이는 `kMaxCallDepth` 까지다
+- `RETURN A`: 결과를 먼저 꺼내고, 이 함수의 defer 를 안쪽 것부터 돌리고, 프레임을 내리고, 이 함수의 watch 를 버린다. 결과는 부르는 쪽 `R[A]` 에 둔다
+- `CALLHOST`·`CALLHOSTV`: 인자 `R[A..]` 를 복사 없이 넘기고 결과를 `R[A]` 에 둔다. 콜백 **전에** `pc` 를 맡긴다(콜백 안의 `Despawn` 이 이 트랙의 defer 를 돌리고 그 오류 스택이 이 자리를 쓴다). 돌아와서 인스턴스가 파괴됐으면(`OwnerGone`) 남은 defer 를 돌리고 끝낸다(`Abandon`)
 
-## 명령 형식
+### 멈추는 호스트 함수
 
-명령 하나는 32비트 정수 하나다.
+콜백이 `HostCall::waitUntil` 을 채우면 트랙은 그 함수와 결과 칸을 들고 `HostWaiting` 이 된다. 스케줄러가 `PollHostWait` 로 묻고, 끝났으면 결과를 그 칸에 넣고 다음 명령부터 돌린다. 끝나기 전에 끊기면(`go`·`Despawn`·재시작·watch 컷·`KillAll`) `CancelHostWait` 가 `onCancel` 을 부른다.
 
-```
-  31      24 23      16 15       8 7        0
- +----------+----------+----------+----------+
- |    C     |    B     |    A     |  opcode  |   ABC
- +----------+----------+----------+----------+
- |         Bx          |    A     |  opcode  |   ABx
- +---------------------+----------+----------+
-```
+### watch 와 defer
 
-- `A` `B` `C` 는 8비트 레지스터 번호(0~255)이고, `Bx` 는 16비트 상수 번호(0~65535)다
-- 점프는 `Bx` 자리에 **부호 있는 거리** `sBx` 를 둔다. 16비트에 음수를 넣으려고 32767 을 더해 저장한다(`sBx = Bx - 32767`, -32767~32768)
-- **고정 폭**이라 해석이 시프트와 마스크 몇 번이다(`GetA(i)` 는 `(i >> 8) & 0xFF`). 가변 길이 명령처럼 피연산자 길이를 읽어 가며 다음 명령을 찾을 필요가 없다
-- 명령 목록은 X-매크로(`LOOM_OPCODES`) 하나에 이름, 디스어셈블러 철자, 형식을 같이 적는다
+- watch 는 `Watch{depth, function, captured, cutPc, deferMark}` 로 바깥 것부터 쌓인다. `WATCH` 는 다음 `JMP` 를 함께 읽어 `cutPc` 를 정하고 걸자마자 조건을 한 번 본다. `CheckWatches` 는 바깥 watch 부터 본다
+- `RunCondition` 은 건 함수의 지역 변수를 볼 때마다 복사해 조건을 자식 트랙(`Condition` 모드)으로 돌린다
+- `Cut`: 멈춘 호스트 함수를 끊고, `deferMark` 뒤에 건 defer 를 안쪽 것부터 돌리고, 프레임을 `depth` 까지 버리고, 그 watch 와 안쪽 watch 를 버리고, `pc = cutPc` 로 `Ready` 가 된다
+- `RunDefer` 는 맨 뒤 defer 를 **꺼낸 뒤** 본문을 자식 트랙(`Defer` 모드)으로 돌린다. 그래서 겹쳐 불려도 두 번 돌지 않는다
+- 블록 끝(`UNDEFER`)·`RETURN`·watch 컷에서 본문이 오류면 그 트랙이 오류로 멈춘다. 끊길 때(`Unwind`)는 걸린 것을 모두 돌리고 오류는 모아 돌려준다
+- 조건·defer 본문은 C++ 재귀라 겹침 깊이(`nestLevel_`)가 `kMaxNestedTracks` 를 넘으면 오류다. 네이티브 스택이 작은 웹을 지킨다
 
-| 명령 | 형식 | 하는 일 |
-|---|---|---|
-| `MOVE` | AB | `R[A] = R[B]` |
-| `LOADK` | ABx | `R[A] = K[Bx]` 상수 표에서 읽는다 |
-| `LOADNIL` | A | `R[A] = nil` |
-| `LOADBOOL` | AB | `R[A] = (B != 0)`. B 는 레지스터가 아니라 값이다 |
-| `ADDI` `SUBI` `MULI` `DIVI` `MODI` | ABC | `R[A] = R[B] 연산 R[C]`. 정수끼리. `DIVI` `MODI` 는 0 으로 나누면 오류다 |
-| `ADDF` `SUBF` `MULF` `DIVF` `MODF` | ABC | `R[A] = R[B] 연산 R[C]`. 실수끼리 |
-| `NEGI` `NEGF` `NOT` | AB | `R[A] = -R[B]`(정수, 실수), `R[A] = !R[B]` |
-| `LTI` `LEI` `LTF` `LEF` | ABC | `R[A] = R[B] < R[C]`, `<=` (bool). 정수끼리, 실수끼리 |
-| `EQ` `NE` | ABC | `R[A] = R[B] == R[C]`, `!=` (bool). 종류 표시를 보고 비교한다. 정수와 실수는 수로 비교한다(`1 == 1.0`) |
-| `JMP` | sBx | `pc += sBx` |
-| `JMPF` `JMPT` | AsBx | `R[A]` 가 false(`JMPT` 는 true)면 `pc += sBx`. `R[A]` 가 bool 인 것은 컴파일러가 보장한다 |
-| `CALL` | ABx | 함수 `Bx` 를 부른다. 인자는 `R[A]` 부터 놓여 있고, 그 칸이 불린 함수의 `r0` 이 된다. 결과는 `R[A]` 에 돌아온다 |
-| `CALLHOST` | ABC | 호스트 함수 C 를 인자 B 개로 부른다. 인자는 `R[A]` 부터 놓여 있고 복사 없이 넘긴다. 결과는 `R[A]` 에 둔다. 멈추는 호스트 함수면 끝날 때까지 트랙을 멈춘다([`host.md`](host.md)) |
-| `TOFLOAT` | AB | `R[A] = R[B]` 를 실수로. int 를 float 자리(변수, 인자, 반환값, 삼항의 갈래)에 넣을 때 컴파일러가 낸다 |
-| `INDEX` | ABC | `R[A] = Module::arrays[R[B]][R[C]]`. 표 참조 `R[B]` 가 가리키는 상수 배열의 요소다. 표 번호나 첨자가 범위 밖이면 오류다([`language.md`](language.md) "표 참조") |
-| `LEN` | AB | `R[A] = Module::arrays[R[B]]` 의 길이. 표 번호가 범위 밖이면 오류다 |
-| `GETF` `SETF` | AB | `R[A] = 필드 B`, `필드 A = R[B]`. 이 트랙이 속한 스크립트 인스턴스의 필드다([`scripts.md`](scripts.md)) |
-| `GO` | ABx | 상태 `Bx` 로 간다. 스케줄러가 그 인스턴스의 트랙을 끊고 `exit` → `enter` 를 돈다 |
-| `WAIT` | A | `R[A]` 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다([`scheduler.md`](scheduler.md)) |
-| `WATCH` | ABx | 조건 함수 `Bx` 로 watch 를 걸고 바로 한 번 본다. 지역 변수 `R[0..A-1]` 을 넘긴다. 다음 명령은 끊겼을 때 갈 곳의 `JMP` 다([`watch.md`](watch.md)) |
-| `UNWATCH` | (없음) | 이 함수에서 건 watch 가 있으면 마지막 것을 푼다 |
-| `DEFER` | ABx | 본문 함수 `Bx` 로 defer 를 건다. 돌 때 지역 변수 `R[0..A-1]` 을 복사해 넘긴다([`defer.md`](defer.md)) |
-| `UNDEFER` | A | 이 함수에서 건 defer 중 마지막 `A` 개(그보다 적으면 있는 만큼)를 안쪽 것부터 풀며 돌린다(블록 끝, `break`·`continue`) |
-| `EMIT` | ABx | 시그널 `Bx` 를 켠다. 상태를 나갈 때까지 켜진 채다([`signals.md`](signals.md)) |
-| `WAITS` | ABx | 시그널 `Bx` 가 켜질 때까지 트랙을 멈춘다. 켜져 있으면 바로 지나간다 |
-| `TRACK` | ABx | 함수 `Bx`(트랙 블록)를 새 트랙으로 띄운다. `R[0..A-1]` 을 그 트랙의 `r0..` 에 복사한다. 띄우는 일은 스케줄러가 한다 |
-| `JOIN` | (없음) | 이 트랙이 띄운 트랙이 모두 끝날 때까지 멈춘다 |
-| `RETURN` | A | `R[A]` 를 돌려주고 함수를 끝낸다. 결과는 이 함수의 `r0` 자리(부른 쪽의 `R[A]`)에 둔다. 이 함수에서 건 defer 를 먼저 돌린다. 트랙의 맨 아래 함수가 돌려주면 트랙이 끝난다 |
+## 스케줄러
 
-`>` 와 `>=` 명령은 없다. 컴파일러가 피연산자를 바꿔 `LT` `LE` 로 낸다([`compiler.md`](compiler.md)).
-
-### 타입별 명령
-
-`ADDI` 는 두 칸의 `integer` 를 더해 정수로 쓰고, `ADDF` 는 `number` 를 더해 실수로 쓴다. 칸의 종류 표시는 읽지 않는다. 피연산자가 그 타입이라는 것은
-컴파일러가 보장한다. int·float 가 섞인 식은 컴파일러가 int 쪽을 `TOFLOAT` 로 먼저 바꾸므로 명령에는 늘 같은 타입 둘이 온다.
-
-```cpp
-case Op::AddI: R[a] = Value::Int(IntAdd(R[b].integer, R[c].integer)); break;
-case Op::AddF: R[a] = Value::Float(R[b].number + R[c].number); break;
-```
-
-쓰는 값에는 종류 표시를 붙인다(`Value::Int`). 그 값을 나중에 `print` 나 `EQ` 가 읽기 때문이다.
-
-## 해석 고리
-
-```cpp
-size_t pc = 0;
-for (;;) {
-    Instruction i = proto.code[pc++];      // 꺼낸다(fetch). pc 는 이제 다음 명령
-    switch (GetOp(i)) {                    // 가른다(decode)
-        case Op::LoadK: R[GetA(i)] = K[GetBx(i)]; break;   // 한다(execute)
-        case Op::Jmp: pc += GetSBx(i); break;
-        ...
-        case Op::Return: return {true, R[GetA(i)]};
-    }
-}
-```
-
-`pc`(program counter)는 다음에 실행할 명령의 번호다. 명령을 꺼내는 순간 하나 늘리므로, 점프의 거리 `sBx` 는 **점프 다음 명령에서부터** 잰다.
-`sBx` 가 0 이면 그냥 다음 명령이고, -1 이면 점프 자신이다. 런타임 오류의 소스 자리는 방금 꺼낸 명령(`pc - 1`)의 것이다.
-`switch` 로 가르는 것이 가장 단순한 방법이고, 더 빠르게 하려면 GCC 의 computed goto 나 명령마다 함수 포인터를 두는 방식이 있다. 지금은 필요 없다.
-
-명령을 꺼낼 때마다 트랙의 명령 예산을 하나 줄인다. 다 쓰면 그 트랙은 오류로 멈춘다([`budget.md`](budget.md)).
-
-## 연산 규칙
-
-규칙은 [`Source/Loom/Operations.cpp`](../Source/Loom/Operations.cpp) 한 곳에만 있다(`IntAdd`, `IntDiv`, `FloatMod` 같은 함수).
-VM 의 타입별 명령과 컴파일러의 상수 접기([`compiler.md`](compiler.md))가 같은 함수를 쓰므로, 컴파일 타임에 미리 계산한 값과 실행해서 얻은 값이 늘 같다.
-
-피연산자 타입이 맞는지는 컴파일러가 본다([`compiler.md`](compiler.md) "타입 검사"). 그래서 아래 표에서 실행 중에 나는 오류는 정수를 0 으로 나누는 것뿐이다.
-
-| 연산 | 규칙 |
-|---|---|
-| `+ - * / %` | 둘 다 정수면 정수, 하나라도 실수면 실수(정수 쪽을 실수로 바꿔 계산한다) |
-| 정수 넘침 | C# 처럼 감싼다(`9223372036854775807 + 1` 은 가장 작은 정수). C++ 의 부호 있는 넘침은 정의되지 않은 동작이라 부호 없는 정수로 계산한다 |
-| 정수 `/` | 0 쪽으로 자른다(`-7 / 2` 는 `-3`). 0 으로 나누면 오류 |
-| 정수 `%` | 부호는 나뉘는 수를 따른다(`-7 % 3` 은 `-1`, `7 % -3` 은 `1`). 0 으로 나누면 오류 |
-| 실수 `/` `%` | IEEE 754 대로. 0 으로 나누면 `inf`. `%` 는 `fmod` |
-| 문자열 | `==` `!=` 만 된다. `+` 와 `<` 는 컴파일 오류다 |
-| `==` `!=` | 정수와 실수는 수로 비교한다(`1 == 1.0`). double 로 바꾸지 않고 정확히 견주므로 2^53 을 넘는 정수도 이웃한 수와 같지 않다. 다른 타입끼리(`nil == false`, `true == 1`)는 컴파일 오류다 |
-| `<` `<=` | 수끼리만 |
-| `-` (단항) | 수에만 |
-| `!` | bool 에만. 다른 값의 참·거짓을 짐작하지 않는다 |
-| 조건(`if` `while` `for` `&&` `\|\|` `?:`) | bool 에만. `if (1)` 이나 `if (nil)` 은 컴파일 오류다 |
-
-## 런타임 오류
-
-연산이 실패하면 그 명령의 소스 자리(`proto.positions[pc - 1]`)와 메시지, 그때의 호출 스택을 남기고 멈춘다([`errors.md`](errors.md)). 이항 연산의 자리는 연산자다.
+`Scheduler` 는 트랙 목록 `tracks_`(`std::deque<Entry>`, 만든 순서)와 인스턴스 슬롯을 들고 게임의 고정 틱마다 `Tick` 을 돈다.
 
 ```
-int zero = 0;
-print(10 / zero);    →   오류 2:10 정수를 0으로 나눴다
-                           main 2:10
+Tick:
+  DispatchEvents            보낸 순서대로
+  update                    슬롯 순서, 이번 틱에 상태에 들어온 인스턴스 제외.
+                            any 것 → go 하지 않았으면 지금 상태 것
+  돌 트랙이 없을 때까지:
+    for i in 0 .. tracks_.size()-1    돌다 붙은 트랙도 돈다
+      첫 바퀴면 watch 조건을 본다
+      Runnable 이면 Run
+  Sweep                     끝나거나 끊긴 트랙(keep 제외), 파괴된 인스턴스
+  GC                        문턱을 넘었거나 미뤄 둔 회수가 있으면
+  now_ += 1
 ```
 
-실행 중에 나는 오류는 정수를 0 으로 나누기, 호출이 너무 깊은 것, 한 틱의 명령 예산을 다 쓴 것([`budget.md`](budget.md)), 호스트 함수가 돌려준 오류다.
+- `Runnable`: `Ready`·`Waiting` 은 `wakeTick <= now`, `Joining` 은 `liveChildren == 0`, `HostWaiting` 은 `PollHostWait()`, `SignalWaiting` 은 시그널이 켜졌는지다. 끊긴 트랙은 돌지 않는다
+- `Run` 은 트랙을 멈출 때까지 돌린다. `Spawning` 이면 자식을 맨 뒤에 붙이고 **바로 이어 돌린다**(연속한 `TRACK` 이 같은 틱에 다 나간다). `Finished`·`Failed` 는 `End`(부모의 `liveChildren` 을 줄인다), `Going` 은 `Transition` 이다
+- **여러 바퀴 도는 까닭**: 자식은 부모보다 뒤 번호다. 자식이 끝나거나 뒤 트랙이 시그널을 켜면 앞 트랙 차례는 지났으니 한 바퀴 더 돌아 같은 틱에 풀어 준다. 합류·시그널로만 다시 돌아 바퀴 수는 유한하다
+- watch 조건은 첫 바퀴에서만 본다. 앞 번호 트랙이 바꾼 값은 이 틱에, 뒤 번호 트랙이 바꾼 값은 다음 틱에 본다
+- 트랙 목록이 `deque`, 인스턴스가 `unique_ptr` 라서 도는 도중 `SpawnScript` 가 붙여도 트랙과 필드가 옮겨지지 않는다
+- `update`·`exit` 는 트랙 목록에 넣지 않고 재사용 버퍼(`ScratchGuard`)의 임시 트랙으로 그 자리에서 끝까지 돈다. `FlushEvents` 는 시계를 넘기지 않고 쌓인 이벤트만 처리한다
+- 런타임 오류는 난 순서대로 모아 `TakeErrors` 로 꺼내고, 트랙 하나가 멈춰도 나머지는 돈다
 
-## 스택 머신과 견주면
+### 이벤트
 
-한 줄로 줄이면 **명령 하나는 더 크고, 명령 수는 더 적다.** 성능 이득은 명령 수가 적은 데서 온다.
+- `SendEvent` 는 인자 수·타입을 그 자리에서 본다(int → float, nil → 빈 핸들). 선언하지 않은 이벤트는 `SendStatus::Ignored`, 없는 인스턴스·틀린 인자는 `Error` 다. 쌓을 때 대상을 **핸들**로 들어 그사이 슬롯이 재사용돼도 새 인스턴스로 가지 않는다
+- `DispatchEvents`: 상태 칸이 `kIgnoredHandler` 면 버리고, 비었으면 `ScriptInfo::any` 의 것을 쓴다. 같은 이벤트의 핸들러와 그 트랙 블록(`Entry::event`)을 끊고(재시작) 새 핸들러를 그 자리에서 첫 대기까지 돌린다
 
-비교 대상은 clox 같은 전형적인 스택 VM(opcode 1바이트 + 필요한 피연산자만)이다.
+### 인스턴스와 상태 전환
 
-### 크기
+- `SpawnScript` 는 필드를 초기값으로 채우고 initial 상태의 `enter` 를 붙인다. `FieldInit` 을 주면 없는 필드·중복 지정·타입 불일치·무효 문자열에서 인스턴스를 만들지 않고 `SpawnResult::error` 를 돌려준다.
+- 필드 값 승격(`FieldAcceptsType`): 같은 타입이거나 int → float, nil → 빈 핸들만 받고 바꿔 넣는다. `FieldInit` 의 문자열은 `Intern` 으로 영구로 올리고 `SetField` 는 올리지 않는다(필드가 루트다). `SetField` 는 실패하면 `false` 와 `error`, `GetField` 는 죽은 인스턴스·없는 필드면 `nullopt` 다
+- `Transition`:
+  1. `KillTracks` 로 그 인스턴스의 트랙을 **나중에 만든 것부터** 끊는다(자식의 defer 가 부모 것보다 먼저 돈다). `Kill` 은 멈춘 호스트 함수를 끊고 예산을 채운 뒤 `Unwind` 한다
+  2. 지금 상태의 `exit` 를 그 자리에서 돌린다(`Instance::exiting` 이 겹쳐 도는 것을 막는다). 1·2 뒤마다 defer·`exit` 안의 `Despawn` 으로 인스턴스가 파괴됐으면 그친다
+  3. 시그널을 모두 끄고 상태를 바꾼 뒤 새 `enter` 를 붙인다. 뒤에 붙으므로 같은 틱 이번 바퀴에 돈다
+- `update` 는 `KillTracks` 가 닿지 않아 `go` 하면 전환 전에 제 defer 를 돌리고, 도는 동안 `updateTrack_` 에 적혀 `Despawn` 이 `Unwind` 한다
+- 한 틱에 `kMaxTransitionsPerTick` 번을 넘는 `go` 는 그 트랙만 오류로 멈춘다. 전환마다 새 `enter` 가 새 예산으로 돌아 예산으로는 같은 틱의 순환을 끊지 못한다
+- `Despawn`: 생존 표시를 끄고, 돌고 있는 `update` 를 `Unwind` 하고, `KillTracks`, 쌓인 이벤트를 지우고, `exit` 를 돈다. 틱 밖이면 바로 `Sweep` 하지만 defer·`exit` 안의 `Despawn` 은 가장 바깥 것이 끝날 때 정리한다(`despawnDepth_`)
+- `KillAll` 은 모든 트랙을 끊으며 멈춘 호스트 함수의 `onCancel` 만 부른다(defer·`exit` 는 돌리지 않는다). 스케줄러를 버리거나 모듈을 바꾸기 전에 부른다
 
-스택 머신은 피연산자가 "스택 맨 위" 로 정해져 있어서 `ADD` 가 1바이트다. 레지스터 머신은 `ADD r0 r0 r1` 처럼 자리 셋을 명령에 적어야 한다.
-이 VM 은 고정 폭이라 피연산자가 없는 `RETURN` 도 4바이트다.
+### 상수 읽기
 
-임시값만 있는 식 `1 + 2 * 3`:
+`Module::FindConstant` 는 맨 바깥 상수, `ScriptInfo::FindConstant` 는 그 스크립트 상수의 `ConstantInfo` 를 이름으로 준다(없으면 `nullptr`). 스칼라는 `value`(enum 은 int, 초 리터럴은 틱 수 int)에 있고 `array` 가 -1 이다. 스칼라 요소 상수 배열은 `array` 가 `Module::arrays` 번호, `type` 이 요소 타입이고 요소는 `Module::ArrayOf` 로 읽는다. 레코드 상수·레코드 배열은 남기지 않는다.
 
-| 스택 VM | 바이트 | 이 VM | 바이트 |
-|---|---|---|---|
-| `CONSTANT 0` `CONSTANT 1` `CONSTANT 2` | 2 × 3 | `LOADK` × 3 | 4 × 3 |
-| `MUL` `ADD` `RETURN` | 1 × 3 | `MULI` `ADDI` `RETURN` | 4 × 3 |
-| 명령 6개 | 9 | 명령 6개 | 24 |
+### 오브젝트 핸들
 
-명령 수가 같고 크기만 2.7배쯤 크다. **임시값만 있으면 레지스터 머신이 얻는 것이 없다.**
+`ObjectHandle{id, generation}` 이고 `generation == 0` 이 빈 핸들이다. `SpawnScript` 는 가장 작은 빈 슬롯을 쓰며 세대를 1 올린다(0 은 건너뛴다). `ResolveHandle` 은 슬롯이 살아 있고 세대가 같을 때만 인스턴스 번호를 주므로 옛 핸들은 재사용된 슬롯을 가리키지 않는다.
 
-지역 변수끼리 계산하는 `c = a + b;`:
+## 명령 예산
 
-| 스택 VM | 바이트 | 이 VM | 바이트 |
-|---|---|---|---|
-| `GET_LOCAL a` `GET_LOCAL b` | 2 × 2 | `ADDI r2 r0 r1` | 4 |
-| `ADD` | 1 | | |
-| `SET_LOCAL c` `POP` | 2 + 1 | | |
-| 명령 5개 | 8 | 명령 1개 | 4 |
+트랙 하나가 한 틱에 돌 수 있는 명령 수로, 대기 없는 고리가 `Tick` 을 세우지 못하게 한다.
 
-지역 변수가 레지스터에 그대로 살아서, 스택에 올렸다 내리는 명령이 통째로 사라진다. 이번엔 크기도 절반이다.
+- **검사는 해석 고리의 명령 꺼내기 직후 한 곳이다.** 지역 변수 `budget` 이 0 이면 그 명령 자리의 오류로 `Failed`, 아니면 하나 줄인다. 고리를 나가거나 콜백·자식 트랙을 부르기 전에 `budget_` 에 되써 둔다
+- 다음 틱으로 미루지 않고 오류로 멈춘다(나눠 돌리면 `update` 가 멈추지 않는다는 약속이 깨진다)
+- `Refill` 은 `Entry::budgetTick` 이 지금 틱과 다를 때만 채운다(같은 틱에 다시 돌면 남은 것을 쓴다). `update`·`exit` 는 돌 때마다 채우고, 조건·defer 본문은 건 트랙의 남은 예산을 쓴다. 끊을 때는 채운 뒤 `Unwind` 해 지난 틱에 다 쓴 트랙도 defer 가 돈다
+- 크기는 `SetInstructionBudget`, 기본값은 `kDefaultInstructionBudget` 이다
 
-실제 코드는 둘이 섞인다. Shi·Gregg·Beatty·Ertl 의 "Virtual Machine Showdown: Stack Versus Registers" 에서는 레지스터 쪽이
-**실행 명령 수는 47% 정도 적고, 바이트코드는 25% 정도 컸다.**
+## 오류 스택
 
-게임 스크립트는 몇 KB 라서 크기는 문제가 아니다. 고정 폭은 크기를 조금 손해 보는 대신 명령 하나를 32비트 읽기 한 번에 가져와 시프트·마스크로 바로 쪼갠다.
-크기를 줄이려면 Dalvik 처럼 16비트 단위 가변 길이 명령을 쓸 수 있지만 해석이 복잡해진다.
+`Diagnostic` 은 줄·열·메시지·파일이고, 런타임 오류는 `stack`(맨 위부터 `StackFrame`)과 `where` 도 있다.
 
-### 성능은 어디서 오나
+- `Track::Fail` 에서 `AppendStack` 이 프레임을 맨 위부터 훑는다. 맨 위는 방금 꺼낸 명령, 아래 프레임은 맡겨 둔 `pc` 의 앞 명령, 곧 `CALL` 자리다. 그래서 **멈추거나 콜백을 부르기 전에 `pc` 를 맡기는 것**이 스택이 맞는 조건이다
+- 함수 이름은 `Proto::name` 이고, 트랙 블록·조건·defer 본문은 `FrameName` 이 `track 블록(줄:열)`·`watch 조건(줄:열)`·`defer(줄:열)` 로 감싼다
+- 조건·defer 본문의 오류는 자식 스택 아래에 건 트랙의 스택을 잇는다. 끊을 때 돈 defer 는 끊긴 트랙이 멈춰 있던 자리를 잇는다. 트랙 블록은 띄운 쪽을 잇지 않는다
+- `where`(`인스턴스 0 (Door, 상태 Closed)`)는 VM 이 이름을 몰라 스케줄러의 `Report` 가 붙인다. `AppendDiagnostic` 은 위 `kStackHead` 단, 아래 `kStackTail` 단만 찍는다
 
-인터프리터의 시간은 대부분 **명령을 실행하는 데가 아니라 명령과 명령 사이를 넘어가는 데**(디스패치) 쓰인다.
+## 문자열과 GC
 
-1. **디스패치가 준다.** 해석 고리는 명령마다 꺼내고, 종류를 보고, `switch` 로 점프한다. `ADD` 의 실제 일(정수 덧셈)은 사이클 하나 수준인데,
-   그곳에 가는 비용이 몇 배에서 수십 배다. 특히 `switch` 는 모든 명령이 **간접 점프 하나**를 같이 쓰는 꼴이 되어 CPU 의 분기 예측이 자주 틀리고,
-   틀릴 때마다 파이프라인을 비우느라 십수 사이클을 잃는다. 명령 하나가 일을 많이 할수록 이 고정 비용이 덜 아프다. `c = a + b;` 는 디스패치 5번이 1번이 된다
-2. **스택 포인터를 건드리지 않는다.** 스택 머신의 `ADD` 는 `b = *--sp; a = *--sp; *sp++ = a + b;` 로 메모리 읽기 둘, 쓰기 하나, 포인터 갱신 셋이다.
-   다음 명령이 갱신된 `sp` 를 기다려야 해서 명령끼리 의존 사슬이 생기고 CPU 가 명령을 겹쳐 실행하기 어렵다. 레지스터 머신은 `R[B]` 를 기준 주소 + 오프셋으로 바로 읽는다
-3. **지역 변수를 복사하지 않는다.** 스택 머신은 지역 변수를 쓸 때마다 스택 맨 위로 복사하고(`GET_LOCAL`) 결과를 다시 복사해 넣는다(`SET_LOCAL`). 값이 16바이트면 그만큼씩 오간다
+- `StringPool` 은 1부터 세는 `StringId` 로 슬롯을 가리키고 같은 내용은 하나만 둔다. 컴파일 상수는 `Intern`(영구), 실행 중 `CONCAT`·호스트 함수가 만든 것은 `InternDynamic`(회수 대상)이다. 동적 문자열을 `Intern` 하면 영구로 올린다
+- 표시-청소다. 문자열은 다른 값을 가리키지 않아 루트만 훑는다: 끊기지 않은 트랙의 값 스택(끝난 트랙은 결과만), 살아 있는 인스턴스의 필드, 쌓인 이벤트 인자
+- **회수는 틱 끝에서만 한다.** `DynamicCount() >= GcThreshold()` 면 돈다(`SetGcThreshold(0)` 은 자동 회수를 끈다). 틱 도중의 `CollectGarbage()` 는 0 을 돌려주고 틱 끝으로 미룬다. 도는 `update`·`exit`·defer 의 임시 트랙과 꺼내 둔 이벤트 인자가 루트에 없기 때문이다
+- **함정: 호스트가 든 동적 `StringId`(`GetField`·호스트 함수 인자로 받은 것)는 루트가 아니므로 틱을 넘어 들고 있으면 안 된다.** 회수한 슬롯은 세대 번호 없이 다시 쓰여 옛 번호가 다른 문자열을 가리킨다. 넘겨 쓰려면 `std::string` 으로 복사하거나 `Intern` 한다
 
-대신 치르는 비용은 명령마다 A·B·C 를 꺼내는 시프트·마스크 몇 번과 커진 바이트코드인데, 둘 다 분기 예측 실패 한 번보다 훨씬 싸다.
+## 직렬화
 
-디스패치 비용 자체를 줄이는 기법도 따로 있다. GCC 의 computed goto(`goto *table[op]`)는 명령마다 **각자의 간접 점프**를 두어 분기 예측이 잘 맞는다.
-레지스터냐 스택이냐와는 별개로 효과가 있다.
+`SerializeModule`·`DeserializeModule`(`DeserializeResult`)·`EmitBytecodeHeader`(C++ 배열 헤더)이고 CLI 는 `loom build` 다. 리틀 엔디안 고정 포맷이고 순서는 매직 `"LOOM"`, 버전(`kFormatVersion`, 다르면 읽지 않는다), 문자열 표, 호스트 함수 이름·시그니처, `files`, `functions`(메타, 명령, `positions`, 상수), `scripts`, `arrays`, 맨 바깥 `constants` 다. 실행 상태는 싣지 않는다.
 
-이 게임 스크립트에서 시간은 대부분 C++ 동사(`Move`, `DistanceTo` 같은 것) 안에서 쓴다. 위 차이를 측정으로 보기는 어렵다.
+**역직렬화 검증**: VM 은 명령을 검사 없이 돌리므로 읽을 때 막는다. 손상된 입력에도 예외 없이 오류를 돌려준다.
 
-## 돌려 보기
+- 읽는 동안: 개수 필드는 항목 최소 바이트 수와 곱해 남은 바이트를 넘으면 거부한다(`ReadCount`). 문자열은 표 순번을 임시 `StringId` 로 쓰다가 **검증을 통과한 뒤에** `Intern` 해 바꿔 끼운다(거부한 입력의 문자열은 풀에 남지 않는다)
+- `ValidateModule`: 번호 범위와 점프 대상(데이터 워드 금지), 흐름을 따라 defer 수·watch 중첩(`kMaxWatchNesting` 까지)이 갈림길마다 맞고 `UNWATCH`·`UNDEFER` 가 그 블록 것만 푸는지, 함수 종류(`CALL` → `Function`, `TRACK` → `Track`, `WATCH` → `Condition`, `DEFER` → `Defer`, 상태 칸 → `Handler`), 불린 함수의 `script` 가 -1 이거나 부른 쪽과 같은지, 효과 규칙(`InferEffects` 와 같다)을 본다. 멈추는 호스트 함수는 이름이 `Wait`(object 멤버는 `object.Wait`)로 시작하는 것으로 안다(호스트 등록이 그렇게 강제한다)
+- 호스트 쪽은 `Scheduler::Create` 의 `CheckHost` 가 본다. 이름 목록과 시그니처(`Host::Signature`)가 같은지, `CALLHOST` 인자 레지스터가 범위 안인지다. 다르면 `CALLHOST` 가 번호로 엉뚱한 함수를 부른다
+- 골든 `…(바이트코드)` 묶음이 모든 모듈을 직렬화했다 다시 읽어 같은 기대 파일과 견준다
 
-```
-build\Debug\loom.exe run 파일.loom
-```
+## 돌리기와 보기
 
-파일을 프로그램으로 컴파일해 트랙 하나로 돌린다(`wait` 가 있으면 끝날 때까지 틱을 넘긴다). `loom ticks` 는 줄마다 그 틱을 붙인다([`scheduler.md`](scheduler.md)). 테스트 호스트([`host.md`](host.md))를 쓰므로 `print` 한 값은 `종류 값` 으로, `Log` 는 포맷한 글로 찍힌다.
-돌려준 값이 `nil` 이 아니면 `반환 종류 값` 을 찍는다.
-런타임 오류는 프로그램을 멈추고 `오류 줄:열 메시지` 와 그 아래에 호출 스택을 찍는다([`errors.md`](errors.md)).
-
-```
-print(7 / 2);     →   int 3
-print(7.0 / 2);   →   float 3.5
-return 1 == 1.0;  →   반환 bool true
-```
-
-## 테스트
-
-| 파일 | 보는 것 |
-|---|---|
-| `arithmetic.loom` | 정수·실수 산술, 자르기, 나머지 부호, 0 으로 나눈 실수, 넘침, 초 리터럴, 섞인 연산·복합 대입·증감의 실수 변환 |
-| `builtins.loom` | `TickRate` 와 초 리터럴이 같은 틱 레이트인 것, `Seconds` 의 상수·변수 인자 결과(접은 값과 VM 계산이 같다) |
-| `compare.loom` | 비교와 같음, 정수·실수 섞기, 문자열 인터닝 |
-| `strings.loom` | 문자열 같음, 한글, 이스케이프, 잇기·비교가 컴파일 오류인 것 |
-| `errors.loom` | 0 으로 나눈 정수와 오류 자리 |
-| `locals.loom` | 지역 변수·대입·증감·블록의 값, float 변수의 정수 변환, 기본값 |
-| `scripts.loom` | 상수 접기를 끈 실행에서도 필드 초기값을 계산하는 것 |
-| `table_refs.loom` | 표 참조를 인자·지역·반환값·삼항·필드·트랙으로 넘겨 읽기, 레코드 표의 행 참조, 같은 표 비교, 범위를 넘는 첨자 오류 |
-| `functions.loom` | 재귀, 서로 부르는 함수, 인자 계산 순서, float 인자 변환, 고리 안 return, void, 호출 깊이 제한 |
-| `host.loom` | 표준 함수, int 를 float 인자로 넘겨도 변수가 그대로인 것, `Log` 포맷, `Assert`, 포맷 오류 |
-| `control.loom` | if·else if, while·for 합계, continue·break, 겹친 고리, 짧은 계산(오른쪽을 안 돌린다), 삼항, 고리 몸통 변수 초기화 |
+`loom run 파일`(스크립트마다 인스턴스 하나, main 을 끝까지)과 `loom ticks`(줄마다 틱)로 돌리고, 실행 중에는 `SetTraceHooks`·`InspectTracks`·`LastTickStats` 로 본다.

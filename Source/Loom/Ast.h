@@ -34,7 +34,7 @@ enum class ExprKind {
 struct Expr;
 using ExprPtr = std::unique_ptr<Expr>;
 
-// 식 노드 하나. 종류마다 쓰는 칸이 다르다(Docs/parser.md "AST").
+// 식 노드 하나. 종류마다 쓰는 칸이 다르다(Docs/compiler.md "파서").
 // token 은 오류 위치와 이름·연산자를 위해 둔다. 원문을 가리키므로 원문이 AST 보다 오래 살아야 한다
 struct Expr {
     ExprKind kind;
@@ -91,7 +91,7 @@ struct Param {
 struct Stmt;
 using StmtPtr = std::unique_ptr<Stmt>;
 
-// 문장 노드 하나. 종류마다 쓰는 칸이 다르다(Docs/parser.md "문장")
+// 문장 노드 하나. 종류마다 쓰는 칸이 다르다(Docs/compiler.md "파서")
 struct Stmt {
     StmtKind kind;
     Token token;                // 자리와 종류: Var 는 타입 키워드, Assign·Increment 는 연산자, Block 은 '{', State 는 initial 또는 state, 나머지는 키워드

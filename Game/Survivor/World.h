@@ -24,7 +24,7 @@ class StandardRandom;
 
 namespace survivor {
 
-// 위치·속도·시간 단위는 Docs/coordinates.md 규약이다(월드 픽셀, 가운데 기준, px/s, 틱). 틱 레이트는 framework::kTickRate 다
+// 위치·속도·시간 단위는 Docs/framework.md "월드 좌표와 틱" 규약이다(월드 픽셀, 가운데 기준, px/s, 틱). 틱 레이트는 framework::kTickRate 다
 inline constexpr int kVirtualWidth = 320;
 inline constexpr int kVirtualHeight = 180;
 inline constexpr int kHudHeight = 12;

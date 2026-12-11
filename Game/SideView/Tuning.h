@@ -2,7 +2,7 @@
 
 namespace sideview {
 
-// 횡스크롤 물리 튜닝 값. 길이는 월드 픽셀, 속도는 px/s, 가속도는 px/s², 시간 길이는 틱이다(Docs/coordinates.md).
+// 횡스크롤 물리 튜닝 값. 길이는 월드 픽셀, 속도는 px/s, 가속도는 px/s², 시간 길이는 틱이다(Docs/framework.md "월드 좌표와 틱").
 // 테스트는 이 값을 읽어 기대를 계산한다
 struct Tuning {
     float gravity = 900.0f;

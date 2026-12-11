@@ -50,7 +50,7 @@ const char* AbilityName(Ability ability);
 bool ParseAbility(std::string_view name, Ability& out);
 
 // 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다.
-// 경사 칸은 같은 이름의 framework::TileShape 이다: 45도 경사, 완만한 경사(2:1)의 아래·위 칸, 반칸 블록(Docs/tile_collision.md)
+// 경사 칸은 같은 이름의 framework::TileShape 이다: 45도 경사, 완만한 경사(2:1)의 아래·위 칸, 반칸 블록(Docs/framework.md "타일 충돌")
 enum class Tile : uint8_t {
     Empty,
     Solid,
