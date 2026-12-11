@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -285,7 +287,7 @@ struct HostDispatch {
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
-class Host {
+class LOOM_API Host {
 public:
     // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다.
     // 잘못된 등록이면 -1 을 돌려주고 error 에 이유를 적는다.
@@ -722,6 +724,6 @@ HostFunction Host::MakeBinding(std::string name, F function) {
     return entry;
 }
 
-const char* HostTypeName(HostType type);
+LOOM_API const char* HostTypeName(HostType type);
 
 }  // namespace loom

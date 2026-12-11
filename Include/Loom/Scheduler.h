@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -74,12 +76,16 @@ struct TickStats {
 
 // 트랙들을 틱 단위로 돌린다. 게임은 프레임마다(고정 틱마다) Tick 을 한 번 부른다.
 // 한 틱에는 돌 때가 된 트랙을 만든 순서대로 이어 돌린다. 순서가 늘 같으므로 실행이 결정적이다
-class Scheduler {
+class LOOM_API Scheduler {
 public:
     // host 가 module 을 컴파일한 호스트와 다르면 LOOM_ASSERT 실패한다(실패를 받으려면 Create 사용)
     Scheduler(const Module& module, const Host& host, StringPool& strings);
     static std::unique_ptr<Scheduler> Create(const Module& module, const Host& host, StringPool& strings,
                                              std::string* error = nullptr);
+    // 트랙이 인스턴스·스케줄러를 가리키므로 복사하지 않는다. 복사 연산을 지워 두면 MSVC 가 DLL 로 내보낼 때
+    // 복사할 수 없는 멤버(std::deque<Track>)의 복사 생성자를 만들려다 실패하지 않는다
+    Scheduler(const Scheduler&) = delete;
+    Scheduler& operator=(const Scheduler&) = delete;
 
     // function 번 함수(인자 없음)를 도는 트랙을 만들고 번호를 돌려준다. 다음 Tick 에 처음 돈다
     int Spawn(int function);

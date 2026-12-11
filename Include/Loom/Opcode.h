@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <cstdint>
 
 namespace loom {
@@ -124,7 +126,7 @@ constexpr int GetC(Instruction i) { return (i >> 24) & 0xFF; }
 constexpr int GetBx(Instruction i) { return (i >> 16) & 0xFFFF; }
 constexpr int GetSBx(Instruction i) { return GetBx(i) - kJumpBias; }
 
-const char* OpName(Op op);
-OpFormat OpFormatOf(Op op);
+LOOM_API const char* OpName(Op op);
+LOOM_API OpFormat OpFormatOf(Op op);
 
 }  // namespace loom

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <memory>
 #include <span>
 #include <string>
@@ -29,14 +31,14 @@ struct SourceUnit {
 };
 
 // 단일 소스 문자열을 Lex → Parse → Compile 하여 Module 하나로 컴파일한다.
-CompileResult CompileSource(std::string_view source, StringPool& strings, const Host& host,
+LOOM_API CompileResult CompileSource(std::string_view source, StringPool& strings, const Host& host,
                             const CompileOptions& options = {});
 
 // 여러 소스 파일을 Lex → Parse → Compile 하여 Module 하나로 합친다.
 // 모든 파일의 맨 바깥 함수와 스크립트는 하나의 이름 공간을 공유한다.
 // 맨 바깥 문장들은 파일 순서대로 main(0 번)에 이어 붙는다.
 // 파싱 오류가 있으면 컴파일을 건너뛰고 모든 파일의 파싱 오류를 파일 순서대로 돌려준다.
-CompileResult CompileUnits(std::span<const SourceUnit> units, StringPool& strings, const Host& host,
+LOOM_API CompileResult CompileUnits(std::span<const SourceUnit> units, StringPool& strings, const Host& host,
                            const CompileOptions& options = {});
 
 }  // namespace loom

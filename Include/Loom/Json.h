@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Loom/Api.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -12,7 +14,7 @@ namespace loom {
 // 숫자는 double 이고, 소수점·지수 없이 쓴 정수 리터럴이 int64 범위면 double 대신 정확한 int64 로 든다.
 // 종류마다 하나만 담는 공용체라 크기는 가장 큰 종류(문자열) 하나에 종류 표시를 더한 만큼이다.
 // 옮기면(move) 원본은 null 이 된다. 매니페스트·에디터·데이터 파일을 읽는 데만 쓰고 쓰기(직렬화)는 하지 않는다
-class JsonValue {
+class LOOM_API JsonValue {
 public:
     enum class Kind : unsigned char { Null, Bool, Number, String, Array, Object };
     using Member = std::pair<std::string, JsonValue>;
@@ -77,13 +79,13 @@ private:
 
 // RFC 8259 JSON 문서 하나를 읽는다. 앞뒤 공백과 UTF-8 BOM 은 건너뛰고, 값 뒤에 다른 글자가 있으면 실패한다.
 // 문자열의 \u 이스케이프(대리 쌍 포함)는 UTF-8 로 푼다. 실패하면 error 에 "줄:칸: 까닭"(1부터, 칸은 바이트)을 넣고 out 은 그대로 둔다
-bool ParseJson(std::string_view text, JsonValue& out, std::string& error);
+LOOM_API bool ParseJson(std::string_view text, JsonValue& out, std::string& error);
 
 // DOM 을 스키마에 맞춰 읽는 도우미. 실패하면 Error() 에 "경로: 까닭"(경로가 비면 까닭만)을 남기고 false·nullptr 를 준다.
 // 경로는 "levels[0].layerInstances[1]" 처럼 읽는 자리를 가리키며 Child·Index 로 만든다.
 // Read*·Require* 는 키가 없으면 실패하고, Optional* 은 키가 없으면 out 을 그대로 두고 성공한다. 종류가 다르면(null 포함) 실패한다.
 // 키 멤버의 오류는 "경로: key 가 정수가 아니다", 값 자체(Get*·Expect*)의 오류는 "경로: 정수가 아니다" 꼴이다
-class JsonReader {
+class LOOM_API JsonReader {
 public:
     // "경로: 까닭"을 남기고 false
     bool Fail(std::string_view path, std::string_view reason);
