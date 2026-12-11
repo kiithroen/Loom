@@ -82,7 +82,7 @@ host.BindWait("WaitMoveTo(target)", [world](HostSelf self, int64_t target) -> Wa
 
 ## 표준 함수
 
-`AddStandardLibrary(host)` 가 수학, 정수판(`MinInt` 등), 비트 연산·플래그(`BitAnd`, `HasFlag` 등), UTF-8 글자 단위 문자열, 벡터·쿼터니언·색 연산, 결정적 난수를 건다. 목록은 `Include/Loom/StdLib.h` 머리 주석과 `host_manifest.json` 에 있다.
+`AddStandardLibrary(host)` 가 수학, 정수판(`MinInt` 등), 비트 연산·플래그(`BitAnd`, `HasFlag` 등), 각도·보간(`Rotate2`, `DeltaAngle`, `MoveTowards2` 등), UTF-8 글자 단위 문자열, 벡터·쿼터니언·색 연산, 결정적 난수(`RandomWeighted` 포함)를 건다. 목록은 `Include/Loom/StdLib.h` 머리 주석과 `host_manifest.json` 에 있다.
 
 - 실수판은 인자·결과가 `float` 라서 `int hp = Min(hp, 100);` 은 오류다. 정수 결과는 `*Int` 판을 쓴다
 - 난수 상태(`StandardRandom`, SplitMix64)는 호스트에 붙어 스케줄러를 새로 만들어도 이어지므로 판을 다시 시작할 때 `Seed` 로 판 시드를 넣는다. 게임 C++ 난수는 `StandardRandom` 을 따로 만들고, 흐름(스크립트, 월드, 연출)끼리 섞지 않는다

@@ -266,7 +266,7 @@ struct HostFunction {
     std::vector<HostType> params;
     bool variadic = false;             // 마지막 인자 타입으로 몇 개든 더 받는다(Log("{0} {1}", a, b))
     std::optional<HostType> returns;   // 없으면 void. Any 는 안 된다
-    HostCallback callback;
+    HostCallback callback;  // Host::Add 등록 시 HostDispatch 로 이동된다
     bool waits = false;                // 트랙을 멈출 수 있다(waitUntil 을 채운다). 이름이 Wait 로 시작해야 한다
     bool property = false;             // 속성: 인자 없이 값을 돌려주고, 스크립트에서 괄호 없이 이름으로 읽는다(Position)
     bool objectMember = false;         // object 핸들의 멤버(.Hp, .Damage(10)). 첫 인자가 Object 여야 한다
@@ -279,7 +279,7 @@ struct HostFunction {
 
 // VM 이 CALLHOST 에서 캐시 효율적으로 읽는 핫 디스패치 항목
 struct HostDispatch {
-    HostCallback callback;
+    HostCallback callback;  // Host::Add 등록 시 HostDispatch 로 이동된다
     uint16_t argc = 0;
     bool waits = false;
 };

@@ -23,8 +23,8 @@ namespace loom {
 //   StrLen(s)  Find(s, sub)                                                       → int
 //   Substr(s, start, len)  ToString(x)                                            → string
 //   Contains(s, sub)  StartsWith(s, pre)  EndsWith(s, suf)                        → bool
-//   BitAnd/BitOr/BitXor/BitNot/BitShl/BitShr  HasFlag/HasAnyFlag/SetFlag/ClearFlag/ToggleFlag → 비트·플래그
-//   Rotate2(v, rad)  DeltaAngle/LerpAngle/MoveTowardsAngle  MoveTowards2/MoveTowards3  SignInt  Repeat/PingPong  RandomWeighted
+//   BitAnd/BitOr/BitXor/BitNot/BitShl/BitShr(0..63 밖 0, BitShr 논리)  HasFlag/HasAnyFlag/SetFlag/ClearFlag/ToggleFlag → 비트·플래그
+//   Rotate2(v, rad)  DeltaAngle([-pi,pi])/LerpAngle/MoveTowardsAngle  MoveTowards2/3  SignInt  Repeat/PingPong(<=0이면 0)  RandomWeighted(없으면 -1)
 //
 // 돌려주는 것은 난수의 상태다. 호스트에 붙어 있어 스케줄러를 새로 만들어도 이어지므로,
 // 시뮬레이션을 처음부터 다시 돌릴 때(리셋·리플레이) Reset 으로 되돌려야 같은 수열이 다시 나온다

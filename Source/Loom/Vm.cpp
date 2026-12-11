@@ -517,9 +517,6 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 std::string_view lhs = strings.Get(R[GetB(i)].stringId);
                 std::string_view rhs = strings.Get(R[GetC(i)].stringId);
                 concatScratch_.clear();
-    if (!errorScratch_.empty()) {
-        errorScratch_.clear();
-    }
                 concatScratch_.reserve(lhs.size() + rhs.size());
                 concatScratch_.append(lhs);
                 concatScratch_.append(rhs);

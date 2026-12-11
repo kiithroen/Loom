@@ -1631,9 +1631,12 @@ vec3 m3 = MoveTowards3(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 10.0), 3.0);
 if (Abs(m3.z - 3.0) > 0.001) { return false; }
 if (SignInt(-5) != -1 || SignInt(0) != 0 || SignInt(42) != 1) { return false; }
 if (Abs(Repeat(-0.5, 3.0) - 2.5) > 0.001 || Abs(Repeat(3.0, 3.0)) > 0.001) { return false; }
-if (Abs(PingPong(4.0, 3.0) - 2.0) > 0.001) { return false; }
+if (Repeat(1.0, 0.0) != 0.0 || Repeat(1.0, -2.0) != 0.0) { return false; }
+if (Abs(PingPong(4.0, 3.0) - 2.0) > 0.001 || PingPong(1.0, 0.0) != 0.0 || PingPong(1.0, -1.0) != 0.0) { return false; }
+if (MoveTowardsAngle(1.0, 2.0, 0.0) != 1.0 || MoveTowards2(vec2(1.0, 2.0), vec2(5.0, 6.0), 0.0) != vec2(1.0, 2.0)) { return false; }
+if (MoveTowards3(vec3(1.0, 2.0, 3.0), vec3(5.0, 6.0, 7.0), -1.0) != vec3(1.0, 2.0, 3.0)) { return false; }
 if (RandomWeighted() != -1 || RandomWeighted(0.0, -5.0, 0.0) != -1) { return false; }
-if (RandomWeighted(0.0, 10.0, 0.0) != 1) { return false; }
+if (RandomWeighted(0.0, 10.0, 0.0) != 1 || RandomWeighted(-10.0, 5.0, 0.0) != 1) { return false; }
 RandomSeed(123);
 int c0 = 0;
 int c1 = 0;
@@ -1643,7 +1646,7 @@ for (int i = 0; i < 1000; i++) {
     else if (idx == 1) { c1++; }
     else { return false; }
 }
-return c0 > c1;
+return c0 > 600 && c0 < 800;
 )";
     loom::CompileResult compiled = loom::CompileSource(src, strings, host);
     if (!compiled.module) {
