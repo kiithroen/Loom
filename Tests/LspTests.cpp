@@ -403,7 +403,8 @@ std::string Uri(const fs::path& path) {
     if (s.size() >= 2 && s[1] == ':') {
         s = std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])))) + "%3A" + s.substr(2);
     }
-    return "file:///" + s;
+    // POSIX 절대 경로는 이미 '/' 로 시작하므로 슬래시를 하나만 더 붙인다(file:///tmp/x)
+    return (s.starts_with('/') ? "file://" : "file:///") + s;
 }
 
 std::string Request(int id, std::string_view method, const std::string& params) {
@@ -626,10 +627,14 @@ bool RunLspEdgeCasesTest(std::string& reason) {
     std::string mainText = "\xEF\xBB\xBFscript Main { void Ready() { /* 한글 */ Ping(1); } }\n";
     writeText(dir / "Main.loom", mainText);
     std::string soloText = "script Solo { int x = unknownVar; }\n";
-    writeText(dir / "Solo.loom", soloText);
+    // 단독 파일은 매니페스트·다른 스크립트가 없는 따로 떨어진 폴더에 둔다. 같은 폴더면 프로젝트 파일로 잡혀 닫아도 디스크 진단이 남는다
+    fs::path soloDir = fs::temp_directory_path() / "loom_lsp_edge_solo";
+    fs::remove_all(soloDir, ec);
+    fs::create_directories(soloDir, ec);
+    writeText(soloDir / "Solo.loom", soloText);
 
-    std::string mainUri = "file:///" + (dir / "Main.loom").generic_string();
-    std::string soloUri = "file:///" + (dir / "Solo.loom").generic_string();
+    std::string mainUri = Uri(dir / "Main.loom");
+    std::string soloUri = Uri(soloDir / "Solo.loom");
     // 1행: "script Main { void Ready() { /* 한글 */ Ping(1); } }" -> 'Ping' 시작 UTF-16 칸 계산
     std::string lineNoBom = "script Main { void Ready() { /* 한글 */ ";
     int pingUtf16Col = 0;
@@ -659,6 +664,7 @@ bool RunLspEdgeCasesTest(std::string& reason) {
     // 호스트 매니페스트를 디스크에서 바꾼 뒤 didChangeWatchedFiles 없이 hover 요청해도 UAF 없이 동작하는지 확인
     // (단일 서버 세션 내에서 LoadHost 가 dirty=true 를 세우는지 검증)
     fs::remove_all(dir, ec);
+    fs::remove_all(soloDir, ec);
 
     std::string hoverStr;
     if (const loom::JsonValue* h = ResponseTo(msgs1, 2)) {
