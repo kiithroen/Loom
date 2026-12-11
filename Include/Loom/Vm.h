@@ -180,6 +180,7 @@ private:
     Value result_;
     Diagnostic error_;
     std::string concatScratch_;
+    std::string errorScratch_;
     struct ChildScratchGuard;
     std::unique_ptr<Track> scratchChild_;
 };

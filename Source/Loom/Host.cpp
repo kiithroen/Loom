@@ -107,6 +107,8 @@ int Host::Add(HostFunction function, std::string* error) {
     if (!function.objectMember && FindEnum(function.name)) {
         return fail("같은 이름의 호스트 enum 이 이미 있다: " + function.name);
     }
+    dispatch_.push_back(
+        {std::move(function.callback), static_cast<uint16_t>(function.params.size()), function.waits});
     functions_.push_back(std::move(function));
     return static_cast<int>(functions_.size() - 1);
 }

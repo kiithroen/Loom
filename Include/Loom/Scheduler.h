@@ -233,11 +233,12 @@ private:
     int updateInstance_ = -1;
     std::vector<Slot> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     std::priority_queue<int, std::vector<int>, std::greater<int>> freeInstances_;
+    std::vector<int> deadInstances_;
     int activeInstances_ = 0;
-    bool hasDeadInstances_ = false;
     bool hasDeadTracks_ = false;
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서
+    std::vector<PendingEvent> dispatchEvents_;
     int nextTrackId_ = 0;
     bool ticking_ = false;
     bool gcPending_ = false;  // 틱 도중에 CollectGarbage 를 불렀다. 틱 끝에 회수한다

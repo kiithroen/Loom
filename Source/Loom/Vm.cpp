@@ -214,6 +214,9 @@ void Track::ClearScratch() {
         error_ = Diagnostic{};
     }
     concatScratch_.clear();
+    if (!errorScratch_.empty()) {
+        errorScratch_.clear();
+    }
     if (scratchChild_) {
         scratchChild_->ClearScratch();
     }
@@ -453,12 +456,11 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
     load();
 
     int64_t budget = budget_;
-    const HostFunction* const hostFns = host.Data();
+    const HostDispatch* const hostDispatch = host.DispatchData();
     const auto* const functions = module_->functions.data();
     Value* const fields = owner_.fields ? owner_.fields->data() : nullptr;
     char* const signals = owner_.signals ? owner_.signals->data() : nullptr;
     const bool* const checkAlive = (mode_ != TrackMode::Exit && mode_ != TrackMode::Defer) ? owner_.alive : nullptr;
-    std::string hostError;
 
     // 명령 해석 고리. 꺼내고(fetch) → 가르고(decode) → 한다(execute).
     // pc 는 꺼낸 직후 다음 명령을 가리킨다. 점프 거리 sBx 는 그 다음 명령에서부터 잰다
@@ -515,6 +517,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 std::string_view lhs = strings.Get(R[GetB(i)].stringId);
                 std::string_view rhs = strings.Get(R[GetC(i)].stringId);
                 concatScratch_.clear();
+    if (!errorScratch_.empty()) {
+        errorScratch_.clear();
+    }
                 concatScratch_.reserve(lhs.size() + rhs.size());
                 concatScratch_.append(lhs);
                 concatScratch_.append(rhs);
@@ -650,19 +655,22 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::CallHostV: {
                 // 인자 개수가 고정이거나(CALLHOST) 다음 워드에 있다(CALLHOSTV). R[A] 부터 보여 주고 결과는 R[A] 에 둔다.
                 // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다
-                const HostFunction& function = hostFns[GetBx(i)];
-                size_t argc = op == Op::CallHostV ? static_cast<size_t>(code[pc++]) : function.params.size();
+                uint32_t hostIdx = GetBx(i);
+                const HostDispatch& dispatch = hostDispatch[hostIdx];
+                size_t argc = op == Op::CallHostV ? static_cast<size_t>(code[pc++]) : static_cast<size_t>(dispatch.argc);
                 // 콜백이 이 인스턴스를 Despawn 하면 스케줄러가 그 자리에서 이 트랙의 defer 를 돌린다. 그 오류 스택이 이 자리를 쓴다
                 frames_.back().pc = pc;
-                if (!function.waits) {
+                if (!dispatch.waits) {
                     HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, owner_.instance,
                                   owner_.handle};
-                    hostError.clear();
+                    errorScratch_.clear();
                     budget_ = budget;
-                    bool ok = function.callback(call, hostError);
+                    bool ok = dispatch.callback(call, errorScratch_);
                     budget = budget_;
                     if (!ok) {
-                        return Fail(pc, std::move(hostError));
+                        std::string err = std::move(errorScratch_);
+                        errorScratch_.clear();
+                        return Fail(pc, std::move(err));
                     }
                     if (checkAlive && !*checkAlive) {
                         return Abandon(pc, host, strings);
@@ -670,6 +678,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     R[a] = call.result;
                     break;
                 }
+                const HostFunction& function = host.At(hostIdx);
                 HostWaitCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, {}, {},
                                   owner_.instance, owner_.handle};
                 budget_ = budget;

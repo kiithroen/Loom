@@ -277,6 +277,13 @@ struct HostFunction {
     HostWaitCallback waitCallback;
 };
 
+// VM 이 CALLHOST 에서 캐시 효율적으로 읽는 핫 디스패치 항목
+struct HostDispatch {
+    HostCallback callback;
+    uint16_t argc = 0;
+    bool waits = false;
+};
+
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
 class Host {
 public:
@@ -322,6 +329,7 @@ public:
     std::string Signature(int index) const;
     const HostFunction& At(int index) const { return functions_[index]; }
     const HostFunction* Data() const { return functions_.data(); }
+    const HostDispatch* DispatchData() const { return dispatch_.data(); }
     size_t Size() const { return functions_.size(); }
 
     // 컴파일 타임 호스트 enum 을 등록한다. 스크립트에서 선언 없이 `이름.멤버` 로 읽는다
@@ -341,6 +349,7 @@ private:
     static HostFunction MakeWaitBinding(std::string name, F function);
 
     std::vector<HostFunction> functions_;
+    std::vector<HostDispatch> dispatch_;
     std::vector<HostEnum> enums_;
 };
 

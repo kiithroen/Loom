@@ -221,7 +221,7 @@ bool Scheduler::Despawn(int instance) {
     Instance& in = *instances_[instance].instance;
     in.alive = false;
     activeInstances_--;
-    hasDeadInstances_ = true;
+    deadInstances_.push_back(instance);
     // defer·exit 안에서 또 Despawn 해도(다른 오브젝트든 자기든) 안쪽은 Sweep 하지 않는다. 바깥이 아직 트랙 목록과 그 인스턴스의 필드로 돌고 있다
     despawnDepth_++;
     // 이 인스턴스의 update 가 돌다가 Despawn 했으면 그 update 의 defer 도 exit 보다 먼저 돈다. update 는 트랙 목록에 없다
@@ -267,15 +267,15 @@ void Scheduler::Sweep() {
         });
         hasDeadTracks_ = false;
     }
-    if (hasDeadInstances_) {
-        for (size_t i = 0; i < instances_.size(); i++) {
-            Slot& slot = instances_[i];
+    if (!deadInstances_.empty()) {
+        for (int idx : deadInstances_) {
+            Slot& slot = instances_[idx];
             if (slot.instance && !slot.instance->alive) {
                 slot.instance.reset();
-                freeInstances_.push(static_cast<int>(i));
+                freeInstances_.push(idx);
             }
         }
-        hasDeadInstances_ = false;
+        deadInstances_.clear();
     }
 }
 
@@ -352,7 +352,9 @@ SpawnResult Scheduler::SpawnScript(std::string_view name, std::span<const FieldI
 
 TrackOwner Scheduler::OwnerOf(int instance) {
     Instance& in = *instances_[instance].instance;
-    return {&in.fields, &in.signals, &in.alive, &in.state, instance, HandleOf(instance),
+    ObjectHandle handle =
+        in.alive ? ObjectHandle{static_cast<uint32_t>(instance), instances_[instance].generation} : ObjectHandle::Null();
+    return {&in.fields, &in.signals, &in.alive, &in.state, instance, handle,
             traceHooks_.onEmit ? &Scheduler::HandleEmit : nullptr, traceHooks_.onEmit ? this : nullptr};
 }
 
@@ -544,7 +546,12 @@ SendResult Scheduler::SendEvent(ObjectHandle target, std::string_view event, std
 // 새 인자로 띄워 그 자리에서 첫 대기까지 돌린다. 그래서 한 틱에 같은 이벤트가 둘 와도 둘 다 돈다(앞의 것이 멈춰 있을 때만 끊긴다).
 // 핸들러가 go 하면 뒤 이벤트는 새 상태의 핸들러로 간다
 void Scheduler::DispatchEvents() {
-    std::vector<PendingEvent> events = std::exchange(events_, {});
+    if (events_.empty()) {
+        return;
+    }
+    std::vector<PendingEvent> events;
+    events.swap(dispatchEvents_);
+    events.swap(events_);
     for (PendingEvent& pending : events) {
         int instance = ResolveHandle(pending.target);
         if (instance < 0) {
@@ -581,6 +588,10 @@ void Scheduler::DispatchEvents() {
         tracks_.push_back({nextTrackId_++, Track(module_, handler, pending.args, OwnerOf(instance)), now_, -1, 0,
                            instance, pending.event});
         Run(static_cast<int>(tracks_.size() - 1));
+    }
+    events.clear();
+    if (dispatchEvents_.capacity() < events.capacity()) {
+        dispatchEvents_.swap(events);
     }
 }
 
