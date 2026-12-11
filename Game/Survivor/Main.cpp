@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Pause);
     // 이동은 여덟 방향에 묶지 않고 스틱이 기운 쪽으로 간다
     config.touchStick = framework::TouchStickMode::Analog;
-#if !defined(NDEBUG)
+#ifdef LOOM_DEV
     config.profilerTouchButtons = framework::Mask(framework::Button::Skill);
 #endif
     config.hdr = true;
@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
         in.downPressed = input.moveY > kStickThreshold && prevMoveY <= kStickThreshold;
         in.confirmPressed = input.IsPressed(framework::Button::Action);
         prevMoveY = input.moveY;
-#if !defined(NDEBUG)
+#ifdef LOOM_DEV
         if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
             survivor::SpawnStressRing(world, kStressSpawn);
         }

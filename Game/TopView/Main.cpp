@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
         game::ApplyDialogueTap(world.Dialogue(), game::kVirtualWidth, game::kVirtualHeight, input, gameInput, MeasureText);
-#if !defined(NDEBUG)
+#ifdef LOOM_DEV
         // 프로파일러가 켜져 있으면 스킬 버튼은 스킬 대신 부하 시험 적을 띄운다
         const bool stressSpawn = framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill);
         if (stressSpawn) {

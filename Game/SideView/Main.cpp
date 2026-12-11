@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
         in.dashPressed = input.IsPressed(framework::Button::Roll);
         in.shotPressed = input.IsPressed(framework::Button::Secondary);
         in.shotHeld = input.IsDown(framework::Button::Secondary);
-#if !defined(NDEBUG)
+#ifdef LOOM_DEV
         if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
             world.SpawnStressMobs(kStressSpawn);
         }

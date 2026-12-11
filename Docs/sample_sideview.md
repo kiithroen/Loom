@@ -116,7 +116,7 @@
 
 - 키 배치는 `Controls.h` 다. 안드로이드·웹은 좌우 우선 터치 스틱을 띄운다
 - 데스크톱은 F5 나 에셋 폴더 변경에 다시 읽는다. 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`)
-- Debug 구성에서 프로파일러를 켜면 `Skill` 버튼이 Walker 를 상한 없이 띄운다(`SpawnStressMobs`). 프로파일러 구역은 `LOOM_PROFILE_SCOPE`, 카운터는 `Main.cpp` 다
+- 개발 구성(`LOOM_DEV`)에서 프로파일러를 켜면 `Skill` 버튼이 Walker 를 상한 없이 띄운다(`SpawnStressMobs`). 프로파일러 구역은 `LOOM_PROFILE_SCOPE`, 카운터는 `Main.cpp` 다
 
 ## 캡처 도구
 
