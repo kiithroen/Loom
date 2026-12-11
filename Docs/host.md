@@ -33,7 +33,7 @@
 | `HostSelf`(첫 인자만, 스크립트 인자가 아니다) | 부른 트랙의 인스턴스 번호(`id`, 스크립트 밖이면 -1)와 핸들 |
 
 - 그 밖의 C++ 타입(`int`, `float`)과 `Value` 반환은 `static_assert` 로 막는다. 스크립트의 식은 모두 컴파일 타임에 타입이 정해진다
-- `loom::BindSelf`(`Loom/ObjectTable.h`)는 부른 스크립트의 게임 오브젝트를 찾아 첫 인자로 넘긴다
+- `loom::BindSelf`(`Loom/Embed/ObjectTable.h`)는 부른 스크립트의 게임 오브젝트를 찾아 첫 인자로 넘긴다
 - `Add` 콜백은 `HostCall`(`args` 는 VM 레지스터를 복사 없이 보여 준다)을 받고, 문자열을 돌려주면 런타임 오류가 된다
 
 ## 이름 규칙
@@ -100,7 +100,10 @@ host.BindWait("WaitMoveTo(target)", [world](HostSelf self, int64_t target) -> Wa
 
 - `ScriptRuntime` 은 호스트·모듈·스케줄러·런타임 오류를 묶는다. 스크립트 폴더(하위 폴더까지 상대 경로 순서, `LoadDirectory` 의 `mods` 로 모드 폴더를 얹는다)나 바이트코드를 읽어 모듈을 바꾸고, 컴파일이 실패하거나 `ModuleCheck` 가 거절하면 돌던 모듈과 스케줄러를 그대로 둔다. 그래서 핫 리로드가 실패해도 게임은 계속 돈다. 바꾸면 옛 트랙을 끊고 문자열 풀도 새로 만들므로 옛 `StringId` 를 들고 있지 않는다
 - `RuntimeTools.h`: `TraceRecorder` 는 상태 전환·이벤트·시그널의 최근 줄을 남긴다(건 스케줄러보다 오래 살아야 한다). `FormatRuntimeError` 는 오류와 호출 스택을 로그 여러 줄로 적는다. `ReadFolderFiles` 는 순회 순서에 기대지 않는 폴더 읽기, `SourceWatcher` 는 핫 리로드 감지, `DumpHostManifest` 는 `--dump-host` 처리다
-- `ObjectTable.h`: `ObjectTable` 은 스크립트 인스턴스와 값 구조체(`int instance` 필드)의 테이블이다. 원소가 `deque` 라 도는 중에 스폰해도 참조가 산다. 스케줄러를 바꾸면 `Clear` 로 Despawn 없이 버린다. `BindSelf`·`BindObjectProperty` 는 부른 인스턴스나 핸들로 오브젝트를 찾아 self 동사와 object 속성을 건다
-- `ScriptSlot.h`: 엔티티 없이 한 칸에 하나만 도는 스크립트(게임 모드, 방 컨트롤러, 유물, 스킬)를 세대 핸들로 붙잡는다. 스크립트가 스스로 끝나 번호가 다른 인스턴스에 다시 쓰여도 그 인스턴스를 지우거나 이벤트를 보내지 않는다. 스크립트를 다시 읽어 스케줄러가 바뀌면 `Forget` 으로 칸만 비운다
+- `Embed/` 는 엔진과 상관없는 헤더만인 임베딩 도구다. Loom 헤더와 표준 라이브러리에만 기댄다
+  - `ObjectTable.h`: `ObjectTable` 은 스크립트 인스턴스와 값 구조체(`int instance` 필드)의 테이블이다. 원소가 `deque` 라 도는 중에 스폰해도 참조가 산다. 스케줄러를 바꾸면 `Clear` 로 Despawn 없이 버린다. `BindSelf`·`BindObjectProperty` 는 부른 인스턴스나 핸들로 오브젝트를 찾아 self 동사와 object 속성을 건다
+  - `ScriptSlot.h`: 엔티티 없이 한 칸에 하나만 도는 스크립트(게임 모드, 방 컨트롤러, 유물, 스킬)를 세대 핸들로 붙잡는다. 스크립트가 스스로 끝나 번호가 다른 인스턴스에 다시 쓰여도 그 인스턴스를 지우거나 이벤트를 보내지 않는다. 스크립트를 다시 읽어 스케줄러가 바뀌면 `Forget` 으로 칸만 비운다
+  - `ChoicePrompt.h`: 스크립트가 대기 호스트 함수로 띄우고 플레이어 답을 기다리는 질문(대사, 선택지)과 그 대기 함수 `MakeWaitChoose`. 질문마다 `serial` 이 늘어 다른 질문에 밀린 대기는 답을 받지 못한다. 입력과 화면은 게임이 정한다
+  - `FixedLoop.h`: 프레임 시간을 모아 고정 틱으로 나눈다. 컴파일에 준 `tickRate` 로 돌리고, 프레임이 튀면 누적을 잘라 따라잡기를 멈춘다
 - `HeadlessTest.h` 는 테스트 실행 파일의 러너 도우미다. 테스트 함수는 실패하면 `reason` 에 사유를 적고 `false` 를 돌려준다
 - `Loom/Json.h` 는 매니페스트·LDtk·데이터 파일을 읽는 DOM 이다(쓰기는 없다). RFC 8259 를 엄격히 따르고 중첩 깊이에 한도가 있으며, 소수점·지수 없는 정수 리터럴은 정확한 int64 로 든다. 오류는 `줄:칸: 까닭`, `JsonReader` 는 `경로: 까닭` 으로 자리를 알린다

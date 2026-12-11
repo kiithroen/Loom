@@ -464,7 +464,7 @@ void DrawBanner(const World& world) {
 }
 
 void DrawChoicePanel(const World& world) {
-    const framework::ChoicePrompt& choice = world.CurrentChoice();
+    const loom::ChoicePrompt& choice = world.CurrentChoice();
     DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, kChoiceBackAlpha));
     DrawTextCentered("LEVEL UP", kVirtualWidth / 2, 24, {255, 220, 90, 255});
 

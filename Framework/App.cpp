@@ -8,7 +8,7 @@
 #include <span>
 
 #include "Framework/DebugFont.h"
-#include "Framework/FixedLoop.h"
+#include "Loom/Embed/FixedLoop.h"
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/PostFx.h"
 #include "Framework/GpuSync.h"
@@ -480,7 +480,7 @@ struct AppState {
     RenderMode renderMode = RenderMode::Ldr;
     bool gpuSync = false;
     ProfilerControls profilerControls;
-    FixedLoop loop;
+    loom::FixedLoop loop;
     InputState pendingInput{};
     uint32_t prevTouchDown = 0;
     int prevTouchCount = 0;

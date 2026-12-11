@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "Framework/FixedLoop.h"
+#include "Loom/Embed/FixedLoop.h"
 #include "Framework/Input.h"
 #include "Loom/ScriptRuntime.h"
 #include "Loom/Compiler.h"

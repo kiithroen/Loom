@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "Framework/DebugTime.h"
-#include "Framework/FixedLoop.h"
+#include "Loom/Embed/FixedLoop.h"
 #include "Framework/Input.h"
 #include "Loom/ScriptRuntime.h"
 #include "Loom/Compiler.h"
@@ -1078,7 +1078,7 @@ bool TestBytecodeHeader(std::string& reason) {
 }
 
 bool TestFrameworkRuntime(std::string& reason) {
-    framework::FixedLoop loop(60, 3);
+    loom::FixedLoop loop(60, 3);
     int steps = 0;
     if (loop.Advance(-0.5f, [&]() { steps++; }) != 0 || steps != 0) {
         reason = "음수 dt 처리 실패";

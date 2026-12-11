@@ -1,7 +1,7 @@
 #pragma once
 
 // 스크립트가 대기 호스트 함수로 띄우고 플레이어의 답을 기다리는 질문(대사 넘기기, 선택지)과 그 선택지 대기 호스트 함수.
-// 입력을 어떻게 읽어 커서를 옮기고 답할지와 화면은 게임이 정한다. 헤드리스(raylib 없음)라 시뮬레이션과 테스트가 같이 쓴다
+// 입력을 어떻게 읽어 커서를 옮기고 답할지와 화면은 게임이 정한다. 엔진과 상관없는 임베딩 도구다(Docs/host.md "호스트 쪽 도구")
 
 #include <cstdint>
 #include <functional>
@@ -13,7 +13,7 @@
 #include "Loom/Host.h"
 #include "Loom/Value.h"
 
-namespace framework {
+namespace loom {
 
 // 보이는(빈 문자열이 아닌) 선택지 가운데 from 에서 step 쪽(+1 아래, -1 위)으로 처음 만나는 것의 인덱스. 끝에서 반대쪽으로 돈다.
 // 보이는 선택지가 없으면 from 을 그대로 돌려준다
@@ -131,4 +131,4 @@ inline loom::HostFunction MakeWaitChoose(std::string name, const ChoicePrompt& p
     return function;
 }
 
-}  // namespace framework
+}  // namespace loom

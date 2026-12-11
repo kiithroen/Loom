@@ -100,7 +100,7 @@ void World::RegisterHost() {
             pendingLevelUps_--;
         }
     });
-    host.Add(framework::MakeWaitChoose(
+    host.Add(loom::MakeWaitChoose(
         "WaitChooseSkill", choice_,
         [this](std::vector<std::string> options) { return OpenChoice(std::move(options)); },
         [this]() { CloseChoice(); }));

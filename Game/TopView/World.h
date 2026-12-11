@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "Dungeon.h"
-#include "Framework/ChoicePrompt.h"
-#include "Loom/ObjectTable.h"
+#include "Loom/Embed/ChoicePrompt.h"
+#include "Loom/Embed/ObjectTable.h"
 #include "Framework/ScreenFx.h"
-#include "Loom/ScriptSlot.h"
+#include "Loom/Embed/ScriptSlot.h"
 #include "Loom/ScriptRuntime.h"
 #include "GameData.h"
 #include "MetaProgress.h"
@@ -541,7 +541,7 @@ struct DialogueState {
     int textLength = 0;                // 대사의 글자(UTF-8 코드포인트) 수
     int revealed = 0;                  // 지금까지 드러낸 글자 수. 한 틱에 한 글자씩 는다
     int navPrev = 0;                   // 지난 틱의 위아래 입력(-1, 0, 1). 2 면 아직 모른다(처음 입력은 커서를 옮기지 않는다)
-    framework::ChoicePrompt prompt;    // 지금 질문(대사면 선택지가 비어 있다). serial 은 대사와 선택지가 함께 쓴다
+    loom::ChoicePrompt prompt;    // 지금 질문(대사면 선택지가 비어 있다). serial 은 대사와 선택지가 함께 쓴다
 };
 
 // 연출 전용 픽셀 파티클. 게임 판정에는 쓰지 않는다. life 가 0 이면 빈 칸이다

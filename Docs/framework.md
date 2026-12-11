@@ -19,7 +19,7 @@
 | 타일 | 정수 칸 번호. `TileOrigin`·`TileCenter`·`WorldToTile`(음수도 아래로 내림)로 오간다 |
 | 화면 | 카메라는 캔버스 왼쪽 위에 오는 월드 정수 픽셀. 그릴 자리는 `ToScreen(월드, 카메라)` |
 
-- `RunApp` 은 흐른 시간을 모아 `FixedLoop` 로 틱을 0번 이상 돌리고, 틱이 돌지 않은 프레임은 캔버스를 다시 그리지 않는다. 틱 레이트보다 자주 그리지 않고(데스크톱·안드로이드 `SetTargetFPS`) 틱 사이를 보간하지 않는다
+- `RunApp` 은 흐른 시간을 모아 `loom::FixedLoop` 로 틱을 0번 이상 돌리고, 틱이 돌지 않은 프레임은 캔버스를 다시 그리지 않는다. 틱 레이트보다 자주 그리지 않고(데스크톱·안드로이드 `SetTargetFPS`) 틱 사이를 보간하지 않는다
 - `SnapToPixel` 은 `floor(v + 0.5)` 라 0 을 지나도 반올림 방향이 같다. `ToScreen` 은 월드 좌표를 먼저 반올림하므로 카메라가 움직여도 오브젝트끼리의 간격이 흔들리지 않는다
 - 경사에 선 발 높이는 `SnapFootY`(기울기는 `StandingSlopeDy`)로 정한다. 두 축을 따로 반올림하면 발이 1픽셀씩 떴다 앉는다
 - 칸 크기, 카메라 따라가기, 위치에서 스프라이트를 맞추는 오프셋은 게임이 정한다
@@ -95,13 +95,12 @@ raylib 없이 돌아 `*_sim` 과 헤드리스 테스트도 쓸 수 있다.
 
 | 파일 | 역할과 규칙 |
 |---|---|
-| `FixedLoop.h`, `HotReload.h`, `ScriptCounters.h`, `Synth.*`, `Silhouette.h`, `TextFit.h` | 고정 틱 누적기, 데스크톱 개발 구성의 핫 리로드 판단, 스크립트 통계 카운터, 결정적 칩튠 합성, 실루엣 사본, 글줄 자르기 |
+| `HotReload.h`, `ScriptCounters.h`, `Synth.*`, `Silhouette.h`, `TextFit.h` | 데스크톱 개발 구성의 핫 리로드 판단, 스크립트 통계 카운터, 결정적 칩튠 합성, 실루엣 사본, 글줄 자르기 |
 | `Input.h`, `InputBindings.h` | `InputState`·`Button` 과 바인딩 표(`AppConfig::bindings`). 기본 배치가 없어 표가 비면 키보드·마우스·패드 입력이 없다. 개발 키(`F1`·`F2`·`F4`·`F8`·`F11`)는 표와 상관없다 |
 | `TouchStick.h`, `TouchTaps.h` | 터치 스틱·버튼 배치와 탭 모드(`AppHooks::touchTapMode`). 스틱으로 고르는 화면에서는 탭 모드를 끈다 |
 | `Options.h`, `OptionsMenu.h` | 공통 옵션(`settings.txt`, 모르는 키를 남겨 게임이 같은 파일에 키를 더할 수 있다)과 설정 화면 규칙 |
 | `Ldtk.*` | LDtk 프로젝트 읽기(`ldtk::ParseProject`, 레벨 따로 저장·여러 월드·레이어 오프셋은 실패). JSON 은 `Loom/Json.h` 로 읽는다 |
 | `HitShapes.h` | 가운데 기준 원·사각형 겹침과 선분 진입 비율. 밀어내지 않는다 |
-| `ChoicePrompt.h` | 답을 기다리는 질문과 `MakeWaitChoose`(질문마다 `serial` 이 늘어 밀린 대기는 답을 받지 못한다) |
 | `ScreenFx.h` | 남은 틱에 비례해 줄어드는 세기 `FxPulse`·`ScreenShake`. 난수를 쓰지 않는다 |
 
 ## 모드

@@ -9,9 +9,9 @@
 #include <string_view>
 #include <vector>
 
-#include "Framework/ChoicePrompt.h"
-#include "Loom/ObjectTable.h"
-#include "Loom/ScriptSlot.h"
+#include "Loom/Embed/ChoicePrompt.h"
+#include "Loom/Embed/ObjectTable.h"
+#include "Loom/Embed/ScriptSlot.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
@@ -253,7 +253,7 @@ public:
     const std::vector<Skill>& Skills() const { return skills_; }
     int SkillLevel(std::string_view name) const;
     // 레벨업 선택 화면(WaitChooseSkill). 선택지의 줄바꿈 앞은 제목, 뒤는 설명이다
-    const framework::ChoicePrompt& CurrentChoice() const { return choice_; }
+    const loom::ChoicePrompt& CurrentChoice() const { return choice_; }
     int PendingLevelUps() const { return pendingLevelUps_; }
     int XpToNext() const;
     int StatTotal(Stat stat) const;
@@ -373,7 +373,7 @@ private:
     std::array<int, kStatCount> notifiedStats_{};  // 지난 틱 끝에 본 보정치 합. 최대 체력 채우기와 StatsChanged 판단의 기준이다
     bool forceNotifyStats_ = false;  // 핫 리로드 뒤 첫 틱 끝에는 합이 그대로여도 StatsChanged 를 보낸다
     std::vector<int> runInstances_;  // Director·Progression
-    framework::ChoicePrompt choice_;  // 떠 있는 동안 월드와 스크립트가 멈춘다
+    loom::ChoicePrompt choice_;  // 떠 있는 동안 월드와 스크립트가 멈춘다
     Grid grid_;
     mutable std::vector<int> queryScratch_;
     struct SquadGoal {

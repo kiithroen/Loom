@@ -346,7 +346,7 @@ void World::RegisterShopHost() {
 
     // 선택지를 띄우고 플레이어가 고를 때까지 멈춘 뒤 고른 선택지의 인자 자리(0 부터)를 돌려준다.
     // 빈 문자열은 숨긴 선택지라 번호는 숨겨도 바뀌지 않는다. 다른 질문에 밀려나면 -1
-    host.Add(framework::MakeWaitChoose(
+    host.Add(loom::MakeWaitChoose(
         "WaitChoose", dialogue_.prompt,
         [this](std::vector<std::string> options) { return OpenDialogueChoice(std::move(options)); },
         [this]() { CloseDialogue(); }));

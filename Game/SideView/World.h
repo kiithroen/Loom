@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "CharacterAnim.h"
-#include "Loom/ObjectTable.h"
+#include "Loom/Embed/ObjectTable.h"
 #include "Framework/ScreenFx.h"
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
