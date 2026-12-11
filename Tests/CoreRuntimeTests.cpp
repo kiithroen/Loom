@@ -1089,6 +1089,20 @@ bool TestFrameworkRuntime(std::string& reason) {
         reason = "maxSubSteps 상한 클램프 실패";
         return false;
     }
+    if (loop.Alpha() > 1e-4f) {
+        reason = "상한까지 따라잡은 뒤 보간 비율이 0 이 아님";
+        return false;
+    }
+    // 틱 길이보다 짧은 프레임은 틱 없이 비율만 쌓고, 한 틱을 넘기면 남은 시간이 비율이 된다
+    const float tick = loop.FixedDt();
+    if (loop.Advance(tick * 0.25f, [&]() { steps++; }) != 0 || std::abs(loop.Alpha() - 0.25f) > 1e-4f) {
+        reason = "틱 미만 프레임의 보간 비율 불일치";
+        return false;
+    }
+    if (loop.Advance(tick * 1.5f, [&]() { steps++; }) != 1 || std::abs(loop.Alpha() - 0.75f) > 1e-4f) {
+        reason = "틱을 넘긴 프레임의 보간 비율 불일치";
+        return false;
+    }
 
     framework::InputState acc;
     framework::InputState f1{1.0f, 0.0f, framework::Mask(framework::Button::Action),

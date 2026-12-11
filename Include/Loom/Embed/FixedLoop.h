@@ -30,6 +30,9 @@ public:
         return steps;
     }
 
+    // 마지막 틱 뒤로 남은 누적 시간을 틱 길이에 대한 비율로 돌려준다(0 이상 1 이하). 화면이 지난 틱과 이번 틱 사이를 채우는 보간 비율이다
+    float Alpha() const { return std::clamp(accumulator_ / fixedDt_, 0.0f, 1.0f); }
+
     void Reset() { accumulator_ = 0.0f; }
     int TickRate() const { return tickRate_; }
     float FixedDt() const { return fixedDt_; }
