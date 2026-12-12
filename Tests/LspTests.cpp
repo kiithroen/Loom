@@ -755,6 +755,51 @@ bool RunLspBomPositionTest(std::string& reason) {
            Expect(p3.line == 1 && p3.column == 1, reason, "BOM 오프셋 3 위치");
 }
 
+bool RunLspSkipDirsTest(std::string& reason) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir = fs::temp_directory_path(ec) / "loom_lsp_skip_dirs_test";
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Scripts", ec);
+
+    const std::string manifest = R"({"functions":[],"enums":[]})";
+    {
+        std::ofstream mf(dir / "host_manifest.json", std::ios::binary);
+        mf << manifest;
+        std::ofstream sf(dir / "Scripts" / "Main.loom", std::ios::binary);
+        sf << "script MainHero {}\n";
+    }
+    const char* skipped[] = {"Binaries", "Intermediate", "Saved", "DerivedDataCache", "External/Loom/Sample"};
+    for (int i = 0; i < 5; ++i) {
+        const fs::path sub = dir / skipped[i];
+        fs::create_directories(sub / "Scripts", ec);
+        std::ofstream mf(sub / "host_manifest.json", std::ios::binary);
+        mf << manifest;
+        std::ofstream sf(sub / "Scripts" / "Sub.loom", std::ios::binary);
+        sf << "script Ignored" << i << " {}\n";
+    }
+
+    const std::string in =
+        Request(1, "initialize", "{\"processId\":null,\"rootUri\":\"" + Uri(dir) + "\",\"capabilities\":{}}") +
+        Notification("initialized", "{}") +
+        Request(2, "workspace/symbol", "{\"query\":\"\"}") +
+        Request(3, "shutdown", "null") +
+        Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    const int code = loom::lsp::RunServer(input, output);
+    const std::vector<loom::JsonValue> msgs = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+
+    std::string symbols;
+    if (const loom::JsonValue* r = ResponseTo(msgs, 2)) {
+        Flatten(*r, symbols);
+    }
+    return Expect(code == 0, reason, "skip_dirs 서버 정상 종료") &&
+           Expect(symbols.find("MainHero") != std::string::npos, reason, "정상 프로젝트 심볼 포함: " + symbols) &&
+           Expect(symbols.find("Ignored") == std::string::npos, reason, "건너뛴 폴더 심볼 제외: " + symbols);
+}
+
 }  // namespace
 
 void RunLspTests(int& passed, int& failed) {
@@ -771,4 +816,5 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
+    RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
 }

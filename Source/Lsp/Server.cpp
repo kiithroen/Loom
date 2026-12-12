@@ -360,6 +360,12 @@ std::map<std::string, HostSite, std::less<>> ScanHostSites(const std::vector<std
     return sites;
 }
 
+bool ShouldSkipDir(std::string_view name) {
+    return name.starts_with(".") || name.starts_with("build") || name == "node_modules" || name == "dist" ||
+           name == "Binaries" || name == "Intermediate" || name == "Saved" || name == "DerivedDataCache" ||
+           name == "External";
+}
+
 void CollectSources(const fs::path& dir, int depth, std::vector<std::string>& out) {
     std::error_code ec;
     std::vector<fs::path> entries;
@@ -370,7 +376,7 @@ void CollectSources(const fs::path& dir, int depth, std::vector<std::string>& ou
     for (const fs::path& p : entries) {
         std::error_code e2;
         if (fs::is_directory(p, e2)) {
-            if (depth > 0) {
+            if (depth > 0 && !ShouldSkipDir(FromFsPath(p.filename()))) {
                 CollectSources(p, depth - 1, out);
             }
         } else if (p.extension() == ".cpp" || p.extension() == ".h") {
@@ -1196,7 +1202,7 @@ void Server::DiscoverProjects() {
             std::string name = FromFsPath(item.path().filename());
             std::error_code itemEc;
             if (item.is_directory(itemEc) && !itemEc) {
-                if (!name.starts_with(".") && !name.starts_with("build") && name != "node_modules" && name != "dist") {
+                if (!ShouldSkipDir(name)) {
                     subdirs.push_back(item.path());
                 }
             } else if (!itemEc && firstLoom.empty() && item.path().extension() == ".loom") {
