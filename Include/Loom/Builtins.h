@@ -10,6 +10,9 @@ namespace loom {
 inline constexpr std::string_view kTickRateName = "TickRate";
 inline constexpr std::string_view kSecondsName = "Seconds";
 
+// 호스트가 틱 레이트를 따로 주지 않을 때 쓰는 초당 틱 수(CompileOptions·ScriptRuntime·FixedLoop·호스트 매니페스트의 기본값)
+inline constexpr int kDefaultTickRate = 60;
+
 constexpr bool IsBuiltinName(std::string_view name) { return name == kTickRateName || name == kSecondsName; }
 
 }  // namespace loom

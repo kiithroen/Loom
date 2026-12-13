@@ -689,6 +689,60 @@ bool RunLspEdgeCasesTest(std::string& reason) {
            Expect(soloCleared, reason, "단독 파일 didClose 시 빈 진단 발행");
 }
 
+// 매니페스트의 tickRate 로 분석한다: 초 리터럴·TickRate 설명이 그 값을 쓰고, 진단 컴파일도 Build 에 준 틱 레이트로 한다
+bool RunLspManifestTickRateTest(std::string& reason) {
+    constexpr int kRate = 30;  // 기본값과 다른 아무 값
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_tick_rate_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Scripts", ec);
+    loom::FakeWorld world;
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << MakeLspHost(world).ExportManifestJson(kRate);
+    const std::string script = "script Timer\n{\n    int delay = 0.5s;\n    int rate = TickRate;\n}\n";
+    std::ofstream(dir / "Scripts" / "t.loom", std::ios::binary) << script;
+    const std::string uri = Uri(dir / "Scripts" / "t.loom");
+
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    in += Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + uri +
+                                                   "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" + Escape(script) + "\"}}");
+    in += Request(2, "textDocument/hover", PositionParams(uri, 2, static_cast<int>(std::string_view("    int delay = ").size()) + 1));
+    in += Request(3, "textDocument/hover", PositionParams(uri, 3, static_cast<int>(std::string_view("    int rate = ").size()) + 1));
+    in += Request(4, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+    auto text = [](const loom::JsonValue* m) {
+        std::string flat;
+        if (m) {
+            Flatten(*m, flat);
+        }
+        return flat;
+    };
+    const std::string seconds = text(ResponseTo(messages, 2));
+    const std::string rate = text(ResponseTo(messages, 3));
+    const std::string expectedTicks = std::to_string(kRate / 2) + "틱 (초당 " + std::to_string(kRate) + "틱 기준)";
+    if (!Expect(seconds.find(expectedTicks) != std::string::npos, reason, "초 리터럴 hover: " + seconds) ||
+        !Expect(rate.find("const int TickRate = " + std::to_string(kRate)) != std::string::npos, reason,
+                "TickRate hover: " + rate)) {
+        return false;
+    }
+
+    // 진단 컴파일이 Build 의 틱 레이트를 쓰는지: 컴파일러가 거부하는 틱 레이트를 주면 그 오류가 나온다
+    loom::lsp::Project project;
+    const loom::Host host;
+    project.Build({{"t.loom", script}}, host, 0);
+    bool rejected = false;
+    for (const loom::Diagnostic& d : project.Compile()) {
+        rejected = rejected || d.message.find("tickRate") != std::string::npos;
+    }
+    return Expect(rejected, reason, "진단 컴파일이 Build 에 준 틱 레이트를 쓴다");
+}
+
 bool RunLspBomPositionTest(std::string& reason) {
     loom::lsp::Project project;
     const loom::Host host;
@@ -714,6 +768,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
     RunTest("Lsp/mod_project", RunLspModProjectTest, passed, failed);
+    RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
 }

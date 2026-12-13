@@ -322,11 +322,12 @@ bool SameFunctionSignature(const HostFunction& a, const HostFunction& b) {
 }  // namespace
 
 // 호스트 시그니처(enum·함수)를 JSON 매니페스트로 내보낸다. 호스트 앱 없이 `loom check --host` 로 스크립트를 검증하는 용도다
-std::string Host::ExportManifestJson() const {
+std::string Host::ExportManifestJson(int tickRate) const {
     std::string out;
     out.reserve(2048);
     out += "{\n";
     out += "  \"version\": 1,\n";
+    out += std::format("  \"tickRate\": {},\n", tickRate);
     out += "  \"enums\": [";
     if (!enums_.empty()) {
         out += "\n";
@@ -409,7 +410,7 @@ std::string Host::ExportManifestJson() const {
 
 // 매니페스트를 읽어 호스트에 합친다. 이미 같은 이름이 있으면 시그니처가 같아야 하고, 새 항목의 콜백은 호출 시
 // 오류를 돌려주는 자리표시자다. 임시 복사본에서 모두 검증한 뒤에만 바꿔 실패하면 원본을 보존한다
-bool Host::ImportManifestJson(std::string_view json, std::string* error) {
+bool Host::ImportManifestJson(std::string_view json, std::string* error, int* tickRate) {
     auto fail = [&](std::string msg) -> bool {
         if (error) {
             *error = std::move(msg);
@@ -427,14 +428,18 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error) {
     }
     JsonReader r;
     int64_t version = -1;
+    int parsedTickRate = kDefaultTickRate;
     const JsonValue* enums = nullptr;
     const JsonValue* functions = nullptr;
-    if (!r.OptionalInt64(root, "version", "", version) || !r.OptionalArray(root, "enums", "", enums) ||
-        !r.OptionalArray(root, "functions", "", functions)) {
+    if (!r.OptionalInt64(root, "version", "", version) || !r.OptionalInt(root, "tickRate", "", parsedTickRate) ||
+        !r.OptionalArray(root, "enums", "", enums) || !r.OptionalArray(root, "functions", "", functions)) {
         return fail(r.Error());
     }
     if (version != 1) {
         return fail(std::format("지원하지 않는 매니페스트 버전이다: {}", version));
+    }
+    if (parsedTickRate <= 0) {
+        return fail(std::format("tickRate 는 1 이상이어야 한다: {}", parsedTickRate));
     }
 
     std::vector<HostEnum> parsedEnums;
@@ -555,6 +560,9 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error) {
     }
 
     *this = std::move(staged);
+    if (tickRate != nullptr) {
+        *tickRate = parsedTickRate;
+    }
     return true;
 }
 

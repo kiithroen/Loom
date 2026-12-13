@@ -184,10 +184,12 @@ public:
         std::string text;
     };
 
-    // files 순서가 컴파일 순서다. host 는 Project 보다 오래 살아야 한다
-    void Build(std::vector<FileInput> files, const Host& host);
+    // files 순서가 컴파일 순서다. host 는 Project 보다 오래 살아야 한다. tickRate 는 호스트 매니페스트의 틱 레이트로,
+    // 진단 컴파일과 TickRate·초 리터럴 설명에 쓴다
+    void Build(std::vector<FileInput> files, const Host& host, int tickRate = kDefaultTickRate);
 
     const Host& GetHost() const { return *host_; }
+    int TickRate() const { return tickRate_; }
     int FileCount() const { return static_cast<int>(files_.size()); }
     const SourceFile& File(int index) const { return *files_[index]; }
     int FindFile(std::string_view path) const;  // 없으면 -1
@@ -209,8 +211,8 @@ public:
     // 이름에 query 가 (대소문자 무시) 들어가는 프로젝트 선언. 지역·인자·핸들러는 뺀다
     std::vector<int> FindSymbols(std::string_view query) const;
 
-    // 실제 컴파일러로 모든 파일을 컴파일해 진단을 돌려준다. Diagnostic::file 은 FileInput::path 다
-    std::vector<Diagnostic> Compile(const CompileOptions& options = {}) const;
+    // 실제 컴파일러로 모든 파일을 Build 에 준 틱 레이트로 컴파일해 진단을 돌려준다. Diagnostic::file 은 FileInput::path 다
+    std::vector<Diagnostic> Compile() const;
 
     // 한 줄 선언 모양(hover 의 첫 줄, 완성 항목의 detail)
     std::string Declaration(int symbol) const;
@@ -229,6 +231,7 @@ private:
     friend class Features;
 
     const Host* host_ = nullptr;
+    int tickRate_ = kDefaultTickRate;
     std::vector<std::unique_ptr<SourceFile>> files_;
     std::vector<Symbol> symbols_;
 

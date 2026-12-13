@@ -113,13 +113,13 @@ std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv) {
     return std::nullopt;
 }
 
-bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std::string& error) {
+bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std::string& error, int tickRate) {
     std::ofstream out(path, std::ios::binary);
     if (!out) {
         error = "호스트 매니페스트 파일을 열 수 없다: " + path.string();
         return false;
     }
-    const std::string json = host.ExportManifestJson();
+    const std::string json = host.ExportManifestJson(tickRate);
     out.write(json.data(), static_cast<std::streamsize>(json.size()));
     out.close();
     if (!out) {
@@ -129,9 +129,9 @@ bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std:
     return true;
 }
 
-int DumpHostManifest(const Host& host, const std::filesystem::path& path) {
+int DumpHostManifest(const Host& host, const std::filesystem::path& path, int tickRate) {
     std::string error;
-    if (!WriteHostManifest(host, path, error)) {
+    if (!WriteHostManifest(host, path, error, tickRate)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }

@@ -2,14 +2,16 @@
 
 #include <algorithm>
 
+#include "Loom/Builtins.h"
+
 namespace loom {
 
 // 프레임 델타 시간을 모아 고정 틱 간격으로 시뮬레이션을 진행한다. 스크립트의 시간은 틱이므로(초 리터럴은 컴파일 때 tickRate 로 틱이 된다)
 // 호스트는 컴파일에 준 tickRate 로 이 루프를 돌린다. 프레임이 튀면 누적을 maxSubSteps 틱어치로 잘라 따라잡기를 멈춘다
 class FixedLoop {
 public:
-    explicit FixedLoop(int tickRate = 60, int maxSubSteps = 5)
-        : tickRate_(tickRate > 0 ? tickRate : 60),
+    explicit FixedLoop(int tickRate = kDefaultTickRate, int maxSubSteps = 5)
+        : tickRate_(tickRate > 0 ? tickRate : kDefaultTickRate),
           maxSubSteps_(maxSubSteps > 0 ? maxSubSteps : 1),
           fixedDt_(1.0f / static_cast<float>(tickRate_)) {}
 

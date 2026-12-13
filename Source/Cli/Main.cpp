@@ -109,8 +109,9 @@ bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods,
     return true;
 }
 
+// 매니페스트가 있으면 그 시그니처를 들이고, --tick-rate 를 주지 않았으면(tickRateGiven 거짓) 매니페스트의 틱 레이트를 options 에 넣는다
 bool ConfigureHost(loom::Host& host, const std::string& hostManifestPath, bool testHost,
-                   std::unique_ptr<loom::FakeWorld>& fakeWorld) {
+                   std::unique_ptr<loom::FakeWorld>& fakeWorld, loom::CompileOptions& options, bool tickRateGiven) {
     if (!hostManifestPath.empty()) {
         std::string json;
         if (!ReadSource(hostManifestPath.c_str(), json)) {
@@ -118,9 +119,13 @@ bool ConfigureHost(loom::Host& host, const std::string& hostManifestPath, bool t
             return false;
         }
         std::string err;
-        if (!host.ImportManifestJson(json, &err)) {
+        int manifestTickRate = loom::kDefaultTickRate;
+        if (!host.ImportManifestJson(json, &err, &manifestTickRate)) {
             std::fprintf(stderr, "호스트 매니페스트 오류: %s\n", err.c_str());
             return false;
+        }
+        if (!tickRateGiven) {
+            options.tickRate = manifestTickRate;
         }
     } else {
         loom::AddStandardLibrary(host);
@@ -140,6 +145,7 @@ void PrintDiagnostics(const std::vector<loom::Diagnostic>& diagnostics) {
 
 int RunCheck(int argc, char** argv) {
     loom::CompileOptions options;
+    bool tickRateGiven = false;
     bool testHost = false;
     std::string hostManifestPath;
     std::vector<const char*> inputs;
@@ -156,6 +162,7 @@ int RunCheck(int argc, char** argv) {
         } else if (arg == "--mod" && i + 1 < argc) {
             mods.push_back(argv[++i]);
         } else if (arg == "--tick-rate" && i + 1 < argc) {
+            tickRateGiven = true;
             options.tickRate = std::atoi(argv[++i]);
             if (options.tickRate <= 0) {
                 std::fputs("--tick-rate 는 양의 정수여야 한다\n", stderr);
@@ -203,7 +210,7 @@ int RunCheck(int argc, char** argv) {
 
     loom::Host host;
     std::unique_ptr<loom::FakeWorld> fakeWorld;
-    if (!ConfigureHost(host, hostManifestPath, testHost, fakeWorld)) {
+    if (!ConfigureHost(host, hostManifestPath, testHost, fakeWorld, options, tickRateGiven)) {
         return 1;
     }
 
@@ -218,6 +225,7 @@ int RunCheck(int argc, char** argv) {
 
 int RunBuild(int argc, char** argv) {
     loom::CompileOptions options;
+    bool tickRateGiven = false;
     bool testHost = false;
     std::string hostManifestPath;
     std::string headerSymbol;
@@ -234,6 +242,7 @@ int RunBuild(int argc, char** argv) {
         } else if (arg == "--host" && i + 1 < argc) {
             hostManifestPath = argv[++i];
         } else if (arg == "--tick-rate" && i + 1 < argc) {
+            tickRateGiven = true;
             options.tickRate = std::atoi(argv[++i]);
             if (options.tickRate <= 0) {
                 std::fputs("--tick-rate 는 양의 정수여야 한다\n", stderr);
@@ -270,7 +279,7 @@ int RunBuild(int argc, char** argv) {
 
     loom::Host host;
     std::unique_ptr<loom::FakeWorld> fakeWorld;
-    if (!ConfigureHost(host, hostManifestPath, testHost, fakeWorld)) {
+    if (!ConfigureHost(host, hostManifestPath, testHost, fakeWorld, options, tickRateGiven)) {
         return 1;
     }
     loom::StringPool strings;

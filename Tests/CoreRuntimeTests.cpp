@@ -90,6 +90,23 @@ static bool TestCoreHostManifest(std::string& reason) {
         return false;
     }
 
+    // tickRate: 내보낸 값이 그대로 돌아오고, 필드가 없으면 기본값, 1 미만이면 거부한다
+    constexpr int kRate = 30;  // 기본값과 다른 아무 값
+    int tickRate = 0;
+    if (!loom::Host().ImportManifestJson(src.ExportManifestJson(kRate), &err, &tickRate) || tickRate != kRate) {
+        reason = "매니페스트가 tickRate 를 옮기지 못했다: " + std::to_string(tickRate);
+        return false;
+    }
+    if (!loom::Host().ImportManifestJson(R"({"version": 1})", &err, &tickRate) || tickRate != loom::kDefaultTickRate) {
+        reason = "tickRate 가 없는 매니페스트는 기본 틱 레이트여야 한다: " + std::to_string(tickRate);
+        return false;
+    }
+    if (loom::Host().ImportManifestJson(R"({"version": 1, "tickRate": 0})", &err, &tickRate) ||
+        err.find("tickRate") == std::string::npos) {
+        reason = "1 미만의 tickRate 를 거부하지 않았다: " + err;
+        return false;
+    }
+
     if (dst.ImportManifestJson("{broken", &err)) {
         reason = "잘못된 JSON을 거부하지 않았다";
         return false;

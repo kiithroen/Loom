@@ -49,7 +49,7 @@ uint64_t NewSeed() {
 int main(int argc, char** argv) {
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         survivor::World world;
-        return loom::DumpHostManifest(world.Host(), *manifestPath);
+        return loom::DumpHostManifest(world.Host(), *manifestPath, framework::kTickRate);
     }
 
     survivor::World world;

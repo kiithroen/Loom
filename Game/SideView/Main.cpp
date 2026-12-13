@@ -56,7 +56,7 @@ uint64_t NewSeed() {
 int main(int argc, char** argv) {
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         sideview::World world;
-        return loom::DumpHostManifest(world.Host(), *manifestPath);
+        return loom::DumpHostManifest(world.Host(), *manifestPath, framework::kTickRate);
     }
 
     sideview::World world;

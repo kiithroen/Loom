@@ -396,6 +396,7 @@ struct ProjectEntry {
     std::string manifestPath;
     fs::file_time_type manifestTime{};
     std::unique_ptr<Host> host;
+    int tickRate = kDefaultTickRate;  // 매니페스트의 tickRate(없거나 못 읽으면 기본값)
     std::unique_ptr<FakeWorld> world;
     std::string hostError;
     Project project;
@@ -843,11 +844,12 @@ void Server::LoadHost(ProjectEntry& entry) {
     entry.diagnosticsDirty = true;
     entry.hostError.clear();
     entry.sitesScanned = false;
+    entry.tickRate = kDefaultTickRate;
     std::string json;
     std::string error;
     if (!ReadFileText(entry.manifestPath, json)) {
         error = "열 수 없다";
-    } else if (!entry.host->ImportManifestJson(json, &error)) {
+    } else if (!entry.host->ImportManifestJson(json, &error, &entry.tickRate)) {
         entry.host = std::make_unique<Host>();
     }
     if (!error.empty()) {
@@ -910,7 +912,7 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
         }
         inputs.push_back(std::move(input));
     }
-    entry.project.Build(std::move(inputs), *entry.host);
+    entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
     // 호스트 함수의 설명은 C++ 등록 자리 위의 주석에서 가져온다
     if (!entry.manifestPath.empty()) {
         for (int i = 0; i < entry.project.SymbolCount(); i++) {

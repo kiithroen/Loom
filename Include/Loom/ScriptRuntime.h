@@ -31,13 +31,13 @@ public:
 
     // Load* 는 실패하면 지금 모듈·스케줄러를 그대로 둔다. 성공하면 옛 스케줄러의 트랙을 끊고(KillAll) 바꾼다.
     // 모듈마다 문자열 풀을 새로 만든다. 바꾸면 옛 모듈의 문자열(옛 StringId)은 풀과 함께 버려진다. 실패한 모듈의 문자열도 남지 않는다
-    bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
-    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
+    bool LoadSource(std::string_view source, std::string& error, int tickRate = kDefaultTickRate);
+    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = kDefaultTickRate);
     // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약).
     // mods 는 dir 위에 차례로 얹는 모드 스크립트 폴더다. 폴더마다 read 로 읽고 같은 상대 경로 파일은 뒤 폴더 것으로 바꾼다(OverlayByName).
     // 모드 파일의 유닛 이름은 모드 폴더 경로를 붙인 경로라 오류 위치에 어느 모드 파일인지 보인다.
     // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) mods 없이 다시 읽고, 그것이 성공하면 true 를 돌려주되 error 에 모드 오류를 남긴다
-    bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60,
+    bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = kDefaultTickRate,
                        FolderReader read = ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 

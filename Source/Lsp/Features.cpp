@@ -12,7 +12,6 @@ namespace loom::lsp {
 
 namespace {
 
-constexpr int kTickRate = 60;  // 초 리터럴 호버의 틱 수 계산(CompileOptions 기본값과 같다)
 
 bool IsKeyword(TokenKind kind) {
     return kind >= TokenKind::KwScript && kind <= TokenKind::KwSelf;
@@ -197,7 +196,7 @@ public:
                 if (!s.paramTypes.empty()) {
                     return CallLabel(id, nullptr);
                 }
-                return s.name == "Length" ? "int Length" : "const int " + s.name + " = " + std::to_string(kTickRate);
+                return s.name == "Length" ? "int Length" : "const int " + s.name + " = " + std::to_string(p_.TickRate());
             case SymbolKind::ValueMember: return "float " + s.valueText + "." + s.name;
         }
         return s.name;
@@ -718,8 +717,9 @@ public:
         }
         if (t.kind == TokenKind::Seconds) {
             double seconds = std::strtod(std::string(t.text.substr(0, t.text.size() - 1)).c_str(), nullptr);
-            long long ticks = std::llround(seconds * kTickRate);
-            return HoverResult{std::to_string(ticks) + "틱 (초당 " + std::to_string(kTickRate) + "틱 기준)", tokenRange};
+            long long ticks = std::llround(seconds * p_.TickRate());
+            return HoverResult{std::to_string(ticks) + "틱 (초당 " + std::to_string(p_.TickRate()) + "틱 기준)",
+                               tokenRange};
         }
         return std::nullopt;
     }

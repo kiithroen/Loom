@@ -1418,8 +1418,9 @@ std::string Binder::LeadingDoc(Position pos) const {
 
 // ---- Project ---------------------------------------------------------------------------------------------------
 
-void Project::Build(std::vector<FileInput> files, const Host& host) {
+void Project::Build(std::vector<FileInput> files, const Host& host, int tickRate) {
     host_ = &host;
+    tickRate_ = tickRate;
     files_.clear();
     symbols_.clear();
     globals_.clear();
@@ -1549,7 +1550,7 @@ std::vector<int> Project::FindSymbols(std::string_view query) const {
     return out;
 }
 
-std::vector<Diagnostic> Project::Compile(const CompileOptions& options) const {
+std::vector<Diagnostic> Project::Compile() const {
     std::vector<SourceUnit> units;
     units.reserve(files_.size());
     for (const auto& f : files_) {
@@ -1559,6 +1560,8 @@ std::vector<Diagnostic> Project::Compile(const CompileOptions& options) const {
         return {};
     }
     StringPool strings;
+    CompileOptions options;
+    options.tickRate = tickRate_;
     CompileResult result = CompileUnits(units, strings, *host_, options);
     return result.diagnostics;
 }

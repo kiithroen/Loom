@@ -64,7 +64,7 @@ void SaveMetaProgress(const game::MetaProgress& progress) {
 int main(int argc, char** argv) {
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         game::World world;
-        return loom::DumpHostManifest(world.Host(), *manifestPath);
+        return loom::DumpHostManifest(world.Host(), *manifestPath, framework::kTickRate);
     }
 
     // 월드의 스케줄러가 기록기를 가리키므로 기록기를 먼저 만들어 나중에 사라지게 한다

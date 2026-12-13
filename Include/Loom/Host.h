@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "Loom/Builtins.h"
 #include "Loom/Value.h"
 
 namespace loom {
@@ -340,8 +341,11 @@ public:
     const HostEnum* FindEnum(std::string_view name) const;
     const std::vector<HostEnum>& Enums() const { return enums_; }
 
-    std::string ExportManifestJson() const;
-    bool ImportManifestJson(std::string_view json, std::string* error = nullptr);
+    // 매니페스트에는 시그니처와 함께 호스트가 컴파일·실행하는 틱 레이트(tickRate)를 적는다. 호스트 앱 없이 검사하는
+    // `loom check`·언어 서버가 초 리터럴과 TickRate 를 호스트와 같은 값으로 계산하게 하려는 것이다
+    std::string ExportManifestJson(int tickRate = kDefaultTickRate) const;
+    // tickRate 가 널이 아니면 매니페스트의 틱 레이트를 넣는다(필드가 없으면 kDefaultTickRate). 실패하면 건드리지 않는다
+    bool ImportManifestJson(std::string_view json, std::string* error = nullptr, int* tickRate = nullptr);
 
 private:
     template <typename F>
