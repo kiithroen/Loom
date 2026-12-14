@@ -7,6 +7,10 @@ const BUILD_DIRS = ['Release', 'RelWithDebInfo', 'Debug', ''];
 const EXE_EXT = process.platform === 'win32' ? '.exe' : '';
 const EXE_NAME = `loom${EXE_EXT}`;
 const RESTART_DEBOUNCE_MS = 2000;
+// build 폴더를 찾을 때 작업 영역 폴더에서 내려가는 깊이. 서브모듈(External/Loom/build)까지 닿는다.
+const BUILD_SEARCH_DEPTH = 3;
+// build 폴더를 찾으며 들어가지 않는 폴더(점 폴더, 패키지, Unreal 산출물·애셋).
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'Content']);
 
 let client: LanguageClient | undefined;
 let context: vscode.ExtensionContext;
@@ -46,7 +50,7 @@ interface ServerChoice {
   missingConfigured?: string;  // 설정했지만 loom.exe 가 없던 경로
 }
 
-// 설정 경로 우선. 거기 없거나 설정이 비면 작업 영역 build 폴더에서 수정 시각이 가장 최근인 loom.exe 를 고른다.
+// 설정 경로 우선. 거기 없거나 설정이 비면 작업 영역과 그 아래(서브모듈 등)의 build 폴더에서 수정 시각이 가장 최근인 loom.exe 를 고른다.
 function findServer(): ServerChoice {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const configured = vscode.workspace.getConfiguration('loom').get<string>('server.path', '').trim();
@@ -61,17 +65,48 @@ function findServer(): ServerChoice {
 function findInBuild(folders: readonly vscode.WorkspaceFolder[]): string | undefined {
   let best: string | undefined;
   let bestTime = -1;
-  for (const folder of folders) {
+  const visit = (root: string, depth: number): void => {
     for (const dir of BUILD_DIRS) {
-      const candidate = path.join(folder.uri.fsPath, 'build', dir, EXE_NAME);
+      const candidate = path.join(root, 'build', dir, EXE_NAME);
       const t = mtimeOf(candidate);
       if (t !== undefined && t > bestTime) {
         best = candidate;
         bestTime = t;
       }
     }
-  }
+    if (depth <= 0) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name.startsWith('build') || SKIP_DIRS.has(e.name)) continue;
+      visit(path.join(root, e.name), depth - 1);
+    }
+  };
+  for (const folder of folders) visit(folder.uri.fsPath, BUILD_SEARCH_DEPTH);
   return best;
+}
+
+// loom.exe 를 빌드한 Loom 저장소의 뿌리. exe 폴더에서 위로 올라가며 Include/Loom 과 Source/Loom 이 함께 있는 폴더를 찾는다.
+function findLoomRoot(exe: string): string | undefined {
+  let dir = path.dirname(exe);
+  for (let i = 0; i < 6; i++) {
+    try {
+      if (fs.statSync(path.join(dir, 'Include', 'Loom')).isDirectory() &&
+          fs.statSync(path.join(dir, 'Source', 'Loom')).isDirectory()) {
+        return dir;
+      }
+    } catch {
+      // 없으면 한 단계 위로 간다.
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
 }
 
 // 원본 exe 가 잠기지 않도록 저장소 밖 폴더에 사본을 만들고 옛 사본은 지운다.
@@ -94,7 +129,8 @@ function copyServer(original: string): string {
   return target;
 }
 
-function resolveHostSourceDirs(): string[] {
+// 설정한 폴더와, 서버를 빌드한 Loom 저장소의 표준 함수 소스(Source/Loom). 표준 함수는 프로젝트 구조와 상관없이 정의로 간다.
+function resolveHostSourceDirs(serverExe: string): string[] {
   const dirs = vscode.workspace.getConfiguration('loom').get<string[]>('hostSourceDirs', []);
   const result: string[] = [];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
@@ -106,6 +142,11 @@ function resolveHostSourceDirs(): string[] {
         // 없는 폴더는 건너뛴다.
       }
     }
+  }
+  const loomRoot = findLoomRoot(serverExe);
+  if (loomRoot) {
+    const std = path.join(loomRoot, 'Source', 'Loom');
+    if (!result.includes(std)) result.push(std);
   }
   return result;
 }
@@ -188,7 +229,7 @@ async function startOnce(): Promise<void> {
     synchronize: {
       fileEvents: fileWatcher
     },
-    initializationOptions: { hostSourceDirs: resolveHostSourceDirs() },
+    initializationOptions: { hostSourceDirs: resolveHostSourceDirs(original) },
     outputChannelName: 'Loom'
   };
   const next = new LanguageClient('loom', 'Loom', serverOptions, clientOptions);

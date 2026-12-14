@@ -743,6 +743,58 @@ bool RunLspManifestTickRateTest(std::string& reason) {
     return Expect(rejected, reason, "진단 컴파일이 Build 에 준 틱 레이트를 쓴다");
 }
 
+// 호스트 등록 자리는 매니페스트 폴더 하위(Unreal 처럼 Source/<모듈>/World)까지 찾고, 산출물·애셋 폴더는 건너뛰며,
+// 테스트 폴더의 가짜 등록보다 실제 등록이 이긴다
+bool RunLspNestedHostSourceTest(std::string& reason) {
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_nested_host_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Scripts", ec);
+    loom::FakeWorld world;
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << MakeLspHost(world).ExportManifestJson();
+    auto writeHost = [&](const fs::path& rel, std::string_view doc) {
+        fs::create_directories((dir / rel).parent_path(), ec);
+        std::ofstream(dir / rel, std::ios::binary) << "void Register(Host& host) {\n    // " << doc
+                                                   << "\n    host.Bind(\"Mix(a, b)\", Mix);\n}\n";
+    };
+    // 이름 순서로 실제 등록보다 앞서는 자리들
+    writeHost("Content/Pack/Host.cpp", "애셋 폴더");
+    writeHost("Binaries/Host.cpp", "산출물 폴더");
+    writeHost("Plugins/Game/Source/Tests/FakeHost.cpp", "테스트 가짜");
+    writeHost("Source/Game/World/GameHost.cpp", "실제 등록");
+    const std::string script = "script A\n{\n    float m = Mix(1.0, 2.0);\n}\n";
+    std::ofstream(dir / "Scripts" / "a.loom", std::ios::binary) << script;
+    const std::string uri = Uri(dir / "Scripts" / "a.loom");
+    const int col = static_cast<int>(std::string_view("    float m = ").size()) + 1;
+
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    in += Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + uri +
+                                                   "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" + Escape(script) + "\"}}");
+    in += Request(2, "textDocument/definition", PositionParams(uri, 2, col));
+    in += Request(3, "textDocument/hover", PositionParams(uri, 2, col));
+    in += Request(4, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+    auto text = [](const loom::JsonValue* m) {
+        std::string flat;
+        if (m) {
+            Flatten(*m, flat);
+        }
+        return flat;
+    };
+    const std::string definition = text(ResponseTo(messages, 2));
+    const std::string hover = text(ResponseTo(messages, 3));
+    return Expect(definition.find("Source/Game/World/GameHost.cpp") != std::string::npos, reason,
+                  "정의는 하위 폴더의 실제 등록 자리: " + definition) &&
+           Expect(hover.find("실제 등록") != std::string::npos, reason, "설명은 실제 등록 자리의 주석: " + hover);
+}
+
 bool RunLspBomPositionTest(std::string& reason) {
     loom::lsp::Project project;
     const loom::Host host;
@@ -814,6 +866,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
     RunTest("Lsp/mod_project", RunLspModProjectTest, passed, failed);
     RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
+    RunTest("Lsp/nested_host_source", RunLspNestedHostSourceTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
