@@ -36,9 +36,11 @@ PC·웹·안드로이드 빌드, 테스트 실행, 구성, 배포 묶음을 다�
 |---|---|
 | `run-<게임>.bat` | PC 게임을 띄운다. 실행 파일이 없으면 `build.bat <게임>` 부터 돌리고, 인자는 게임에 넘긴다 |
 | `build-web.bat` | `build-web/` 에 Emscripten·Ninja 로 구성해 웹 대상(샘플과 서바이버 웹 벤치)을 Release 로 빌드한다 |
-| `run-web.bat [게임] [포트]` | 웹을 증분 빌드하고 `Tools/serve_web.py`(캐시 끔)로 띄워 그 게임 페이지를 연다 |
+| `build-web.bat --dev` | 최적화한 개발 빌드를 `build-web-dev/` 에 `RelWithDebInfo` 로 빌드한다(구성 절) |
+| `run-web.bat [게임] [포트] [--dev]` | 웹을 증분 빌드하고 `Tools/serve_web.py`(캐시 끔)로 띄워 그 게임 페이지를 연다. `--dev` 는 개발 빌드를 띄운다 |
 | `package-web.bat [게임]` | 올릴 파일(`index.html`, `.js`·`.wasm`·`.data`, 라이선스 고지)을 `dist\web\`(탑다운)이나 `dist\web-<게임>\` 에 모아 zip 으로 묶는다 |
 | `build-android.bat [게임]` | Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버이고, 게임을 주지 않으면 모두 만든다 |
+| `build-android.bat [게임] --profile` | 최적화한 개발 APK(`profile` 빌드 타입)를 디버그 키로 서명해 만든다 |
 | `build-android.bat [게임] --release` | 서명한 릴리스 AAB(스토어)와 APK(기기 확인)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다 |
 | `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치를 Release 로 빌드해 돌린다([`sample_survivor.md`](sample_survivor.md)) |
 
@@ -49,9 +51,10 @@ PC·웹·안드로이드 빌드, 테스트 실행, 구성, 배포 묶음을 다�
 | CMake 구성 | 쓰는 곳 | `LOOM_DEV` |
 |---|---|---|
 | `Debug` | `build.bat`, 안드로이드 디버그 | 정의 |
-| `RelWithDebInfo` | 최적화한 개발 빌드 | 정의 |
+| `RelWithDebInfo` | 최적화한 개발 빌드: PC, 웹 `build-web.bat --dev`, 안드로이드 `profile` | 정의 |
 | `Release`·`MinSizeRel` | 출시: 웹, PC 배포 | 정의하지 않음 |
 
+- 최적화한 개발 빌드는 출시 빌드의 성능을 재면서 프로파일러 부하 시험·디버그 HUD 를 쓰는 용도다. 웹은 `build-web.bat` 이 `RelWithDebInfo` 플래그를 `-O3` 로 바꾸고 DWARF(`-g`) 대신 함수 이름(`--profiling-funcs`)만 남긴다. DWARF 를 남기면 링크 뒤 wasm 최적화가 줄어 출시 빌드와 시간이 달라진다. 안드로이드 `profile` 은 디버그 불가 빌드 타입이라 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드한다
 - `loom_project_options` 가 `LOOM_DEV_GENEX` 로 `LOOM_DEV=1` 을 정의하므로 한 구성의 모든 타깃이 같은 값을 본다. 반대 뜻의 매크로는 두지 않는다
 - 옵션 `LOOM_DEV_FEATURES`(기본 켬)를 끄면 구성과 상관없이 정의하지 않는다. 안드로이드 릴리스는 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드하므로 Gradle 이 이 옵션을 끈다
 - `LOOM_ENABLE_DEBUG_UI`(데스크톱만 켬)는 imgui·rlImGui 로 디버그 패널(`game_debug_ui`)을 만든다. 패널은 개발 구성에서만 링크되고 그때만 같은 이름의 매크로가 정의된다(패널 코드는 그 `#ifdef` 로 감싼다)

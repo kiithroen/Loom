@@ -146,6 +146,15 @@ android {
                 }
             }
         }
+        // 최적화한 개발 빌드. 디버그 불가 빌드라 네이티브는 릴리스처럼 RelWithDebInfo 이고 LOOM_DEV 는 켜 둔다.
+        // 업로드 키 없이 설치하도록 디버그 키로 서명한다
+        create("profile") {
+            isDebuggable = false
+            isJniDebuggable = false
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     externalNativeBuild {
