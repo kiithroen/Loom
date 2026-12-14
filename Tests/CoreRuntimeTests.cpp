@@ -9,6 +9,7 @@
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <source_location>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -100,6 +101,32 @@ static bool TestCoreHostManifest(std::string& reason) {
     if (!loom::Host().ImportManifestJson(R"({"version": 1})", &err, &tickRate) || tickRate != loom::kDefaultTickRate) {
         reason = "tickRate 가 없는 매니페스트는 기본 틱 레이트여야 한다: " + std::to_string(tickRate);
         return false;
+    }
+    // source: 등록 함수는 부른 파일을 남기고, 매니페스트에는 sourceBase 기준 상대 경로로 적으며, 읽을 때 그대로 둔다.
+    // 매니페스트에 source 가 없는 항목은 읽는 쪽(Host.cpp)으로 채우지 않는다
+    const std::string here = std::source_location::current().file_name();
+    if (src.Find("AddNums")->source != here || src.FindEnum("TileKind")->source != here) {
+        reason = "등록 함수가 부른 파일을 남기지 않았다: " + src.Find("AddNums")->source;
+        return false;
+    }
+    {
+        const std::u8string base = std::filesystem::path(here).parent_path().generic_u8string();
+        loom::Host back;
+        if (!back.ImportManifestJson(src.ExportManifestJson(loom::kDefaultTickRate,
+                                                            std::string(base.begin(), base.end())),
+                                     &err) ||
+            back.Find("AddNums")->source != "CoreRuntimeTests.cpp" ||
+            back.FindEnum("TileKind")->source != "CoreRuntimeTests.cpp") {
+            reason = "매니페스트가 등록 파일을 상대 경로로 옮기지 못했다: " + err;
+            return false;
+        }
+        loom::Host bare;
+        if (!bare.ImportManifestJson(R"({"version": 1, "enums": [{"name": "E", "members": {"A": 0}}], "functions": [{"name": "F"}]})",
+                                     &err) ||
+            !bare.Find("F")->source.empty() || !bare.FindEnum("E")->source.empty()) {
+            reason = "source 없는 매니페스트 항목에 등록 파일을 채웠다";
+            return false;
+        }
     }
     if (loom::Host().ImportManifestJson(R"({"version": 1, "tickRate": 0})", &err, &tickRate) ||
         err.find("tickRate") == std::string::npos) {
@@ -332,8 +359,11 @@ script Lamp {
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);
+    // 등록 파일은 매니페스트 폴더 기준 상대 경로로 적는다
+    const std::u8string manifestDir = fs::absolute(dir).generic_u8string();
     if (!loom::WriteHostManifest(rt.Host(), dir / "host_manifest.json", err) ||
-        ReadAll(dir / "host_manifest.json") != rt.Host().ExportManifestJson()) {
+        ReadAll(dir / "host_manifest.json") !=
+            rt.Host().ExportManifestJson(loom::kDefaultTickRate, std::string(manifestDir.begin(), manifestDir.end()))) {
         reason = "WriteHostManifest 가 매니페스트를 그대로 쓰지 않았다: " + err;
         return false;
     }

@@ -259,7 +259,8 @@ auto MakeLookup(L&& lookup) {
 }
 
 template <typename Find, typename F, typename R, typename Obj, typename... A>
-int BindSelfAs(loom::Host& host, std::string name, Find find, F fn, std::type_identity<R>, std::tuple<Obj, A...>*) {
+int BindSelfAs(loom::Host& host, std::string name, Find find, F fn, std::type_identity<R>, std::tuple<Obj, A...>*,
+               std::source_location where) {
     using Ret = std::decay_t<R>;
     return host.Bind(std::move(name),
                      [find = std::move(find), fn = std::move(fn)](loom::HostSelf self, A... args) mutable -> Ret {
@@ -272,26 +273,31 @@ int BindSelfAs(loom::Host& host, std::string name, Find find, F fn, std::type_id
                              }
                          }
                          return fn(*obj, args...);
-                     });
+                     },
+                     nullptr, where);
 }
 
 }  // namespace detail
 
 // self 동사(괄호로 부르는 전역 호스트 함수)를 건다. fn(T& 오브젝트, 인자...) 로 쓰면 부른 스크립트 인스턴스의 오브젝트를
 // lookup(테이블, 또는 인스턴스 번호 -> 포인터 함수)으로 찾아 넘긴다. 찾지 못하면(스크립트 밖 호출, 테이블에 없는 인스턴스)
-// fn 을 부르지 않고 반환형의 기본값을 돌려준다. 멈추는 함수(Wait*)는 대기 중에 번호로 다시 찾아야 하므로 이 도우미를 쓰지 않는다
+// fn 을 부르지 않고 반환형의 기본값을 돌려준다. 멈추는 함수(Wait*)는 대기 중에 번호로 다시 찾아야 하므로 이 도우미를 쓰지 않는다.
+// 등록 자리(HostFunction::source)는 이 도우미를 부른 자리다
 template <typename Lookup, typename F>
-int BindSelf(loom::Host& host, std::string name, Lookup&& lookup, F fn) {
+int BindSelf(loom::Host& host, std::string name, Lookup&& lookup, F fn,
+             std::source_location where = std::source_location::current()) {
     using Sig = detail::Signature<std::decay_t<F>>;
     static_assert(std::tuple_size_v<typename Sig::Args> >= 1, "BindSelf 함수는 첫 인자로 오브젝트를 받아야 한다");
     return detail::BindSelfAs(host, std::move(name), detail::MakeLookup(std::forward<Lookup>(lookup)), std::move(fn),
-                              std::type_identity<typename Sig::Return>{}, static_cast<typename Sig::Args*>(nullptr));
+                              std::type_identity<typename Sig::Return>{}, static_cast<typename Sig::Args*>(nullptr), where);
 }
 
 // object 속성(obj.Name)을 건다. get(const T& 오브젝트) 의 반환이 속성 값이다. 핸들을 인스턴스 번호로 풀어 lookup 으로 찾고,
-// 찾지 못하면(사라진 핸들, 테이블에 없는 인스턴스) 런타임 오류다. Despawn 의 exit 안에서는 Core 가 자기 핸들도 무효로 본다
+// 찾지 못하면(사라진 핸들, 테이블에 없는 인스턴스) 런타임 오류다. Despawn 의 exit 안에서는 Core 가 자기 핸들도 무효로 본다.
+// 등록 자리(HostFunction::source)는 이 도우미를 부른 자리다
 template <typename Lookup, typename F>
-int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& lookup, F get) {
+int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& lookup, F get,
+                       std::source_location where = std::source_location::current()) {
     using Sig = detail::Signature<std::decay_t<F>>;
     using R = std::decay_t<typename Sig::Return>;
     static_assert(std::tuple_size_v<typename Sig::Args> == 1, "속성 함수는 오브젝트 하나만 받아야 한다");
@@ -318,7 +324,7 @@ int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& 
     };
     entry.objectMember = true;
     entry.property = true;
-    return runtime.Host().Add(std::move(entry));
+    return runtime.Host().Add(std::move(entry), nullptr, where);
 }
 
 }  // namespace loom

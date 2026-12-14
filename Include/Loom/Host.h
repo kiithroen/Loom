@@ -10,6 +10,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -262,6 +263,7 @@ struct HostEnumMember {
 struct HostEnum {
     std::string name;
     std::vector<std::pair<std::string, int64_t>> members;
+    std::string source;  // 등록한 C++ 파일(HostFunction::source 와 같다)
 };
 
 struct HostFunction {
@@ -278,6 +280,9 @@ struct HostFunction {
     // 등록할 때 이름을 "Clamp(x, lo, hi)" 처럼 적으면 Add 가 나눠 채우고, 수가 인자 수와 다르면 거부한다
     std::vector<std::string> paramNames;
     HostWaitCallback waitCallback;
+    // 등록한 C++ 파일. 등록 함수가 부른 자리(std::source_location)로 채우고, 매니페스트에 실려 언어 서버가 정의로 갈 때 쓴다.
+    // 시그니처에 끼지 않는다. 매니페스트에서 읽은 것은 매니페스트 폴더 기준 상대 경로다(없으면 빈 문자열)
+    std::string source;
 };
 
 // VM 이 CALLHOST 에서 캐시 효율적으로 읽는 핫 디스패치 항목
@@ -293,35 +298,36 @@ public:
     // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다.
     // 잘못된 등록이면 -1 을 돌려주고 error 에 이유를 적는다.
     // 아래 모든 등록 함수의 이름에는 인자 이름을 붙일 수 있다: "Clamp(x, lo, hi)", "WaitAnim(tag)" (HostFunction::paramNames)
-    int Add(HostFunction function, std::string* error = nullptr);
+    // 등록한 자리는 where(기본값: 부른 자리)로 HostFunction::source 에 남긴다. source 를 이미 채웠으면 그대로 둔다
+    int Add(HostFunction function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     // C++ 함수를 걸면 인자·반환 타입을 함수의 시그니처에서 읽는다:
     //   host.Bind("Max", [](double a, double b) { return a > b ? a : b; });
     // 인자에 쓸 수 있는 C++ 타입: bool, int64_t, double, std::string_view, Value(Any).
     // 반환: bool, int64_t, double, std::string, std::string_view, void(Value 는 안 된다)
     template <typename F>
-    int Bind(std::string name, F function, std::string* error = nullptr);
+    int Bind(std::string name, F function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     // 괄호 없이 읽는 속성을 건다. 인자 없는 C++ 함수여야 한다:
     //   host.Property("Position", [&]() { return world.position; });
     template <typename F>
-    int Property(std::string name, F function, std::string* error = nullptr);
+    int Property(std::string name, F function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     // object 핸들의 속성을 건다. ObjectHandle 하나(또는 HostSelf, ObjectHandle)를 받는 C++ 함수여야 한다
     template <typename F>
-    int ObjectProperty(std::string name, F function, std::string* error = nullptr);
+    int ObjectProperty(std::string name, F function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     // object 핸들의 메서드를 건다. HostSelf 를 제외한 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다
     template <typename F>
-    int ObjectBind(std::string name, F function, std::string* error = nullptr);
+    int ObjectBind(std::string name, F function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     // 멈추는 호스트 함수를 건다. WaitResult<T> 를 돌려주는 C++ 함수여야 하며 이름은 Wait 로 시작해야 한다
     template <typename F>
-    int BindWait(std::string name, F function, std::string* error = nullptr);
+    int BindWait(std::string name, F function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     // object 핸들의 멈추는 메서드를 건다. HostSelf 제외 첫 인자가 ObjectHandle, 반환은 WaitResult<T> 여야 한다
     template <typename F>
-    int ObjectBindWait(std::string name, F function, std::string* error = nullptr);
+    int ObjectBindWait(std::string name, F function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
     const HostFunction* Find(std::string_view name) const;
     int IndexOf(std::string_view name) const;  // 없으면 -1
@@ -336,18 +342,25 @@ public:
     size_t Size() const { return functions_.size(); }
 
     // 컴파일 타임 호스트 enum 을 등록한다. 스크립트에서 선언 없이 `이름.멤버` 로 읽는다
-    bool AddEnum(HostEnum def, std::string* error = nullptr);
-    bool Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error = nullptr);
+    bool AddEnum(HostEnum def, std::string* error = nullptr, std::source_location where = std::source_location::current());
+    bool Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error = nullptr,
+              std::source_location where = std::source_location::current());
     const HostEnum* FindEnum(std::string_view name) const;
     const std::vector<HostEnum>& Enums() const { return enums_; }
 
     // 매니페스트에는 시그니처와 함께 호스트가 컴파일·실행하는 틱 레이트(tickRate)를 적는다. 호스트 앱 없이 검사하는
-    // `loom check`·언어 서버가 초 리터럴과 TickRate 를 호스트와 같은 값으로 계산하게 하려는 것이다
-    std::string ExportManifestJson(int tickRate = kDefaultTickRate) const;
+    // `loom check`·언어 서버가 초 리터럴과 TickRate 를 호스트와 같은 값으로 계산하게 하려는 것이다.
+    // sourceBase(UTF-8 폴더 경로, 보통 매니페스트 폴더)를 주면 함수·enum 의 등록 파일을 그 기준 상대 경로로 바꿔 source 로 적는다.
+    // 비었으면 source 를 그대로 적고, 상대 경로로 바꿀 수 없는 파일(다른 드라이브, 상대 경로로 기록된 파일)은 적지 않는다
+    std::string ExportManifestJson(int tickRate = kDefaultTickRate, std::string_view sourceBase = {}) const;
     // tickRate 가 널이 아니면 매니페스트의 틱 레이트를 넣는다(필드가 없으면 kDefaultTickRate). 실패하면 건드리지 않는다
     bool ImportManifestJson(std::string_view json, std::string* error = nullptr, int* tickRate = nullptr);
 
 private:
+    // Add·AddEnum 의 본체. source 를 건드리지 않는다(매니페스트에서 읽은 항목은 기록된 source 를 그대로 둔다)
+    int Register(HostFunction function, std::string* error);
+    bool RegisterEnum(HostEnum def, std::string* error);
+
     template <typename F>
     static HostFunction MakeBinding(std::string name, F function);
 
@@ -540,23 +553,26 @@ struct WaitResultTraits<WaitResult<T>> {
 }  // namespace host_detail
 
 template <typename F>
-int Host::Bind(std::string name, F function, std::string* error) {
-    return Add(MakeBinding(std::move(name), std::move(function)), error);
+int Host::Bind(std::string name, F function, std::string* error, std::source_location where) {
+    HostFunction entry = MakeBinding(std::move(name), std::move(function));
+    entry.source = where.file_name();
+    return Register(std::move(entry), error);
 }
 
 template <typename F>
-int Host::Property(std::string name, F function, std::string* error) {
+int Host::Property(std::string name, F function, std::string* error, std::source_location where) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr bool kValid =
         std::is_same_v<Args, std::tuple<>> || std::is_same_v<Args, std::tuple<HostSelf>>;
     static_assert(kValid, "속성은 인자가 없거나 HostSelf 하나만 받는 함수여야 한다");
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.property = true;
-    return Add(std::move(entry), error);
+    entry.source = where.file_name();
+    return Register(std::move(entry), error);
 }
 
 template <typename F>
-int Host::ObjectProperty(std::string name, F function, std::string* error) {
+int Host::ObjectProperty(std::string name, F function, std::string* error, std::source_location where) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr bool kValid =
         std::is_same_v<Args, std::tuple<ObjectHandle>> || std::is_same_v<Args, std::tuple<HostSelf, ObjectHandle>>;
@@ -564,11 +580,12 @@ int Host::ObjectProperty(std::string name, F function, std::string* error) {
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.objectMember = true;
     entry.property = true;
-    return Add(std::move(entry), error);
+    entry.source = where.file_name();
+    return Register(std::move(entry), error);
 }
 
 template <typename F>
-int Host::ObjectBind(std::string name, F function, std::string* error) {
+int Host::ObjectBind(std::string name, F function, std::string* error, std::source_location where) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr size_t kArity = std::tuple_size_v<Args>;
     constexpr bool kValid = []() constexpr {
@@ -587,16 +604,19 @@ int Host::ObjectBind(std::string name, F function, std::string* error) {
     static_assert(kValid, "object 메서드는 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다");
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.objectMember = true;
-    return Add(std::move(entry), error);
+    entry.source = where.file_name();
+    return Register(std::move(entry), error);
 }
 
 template <typename F>
-int Host::BindWait(std::string name, F function, std::string* error) {
-    return Add(MakeWaitBinding(std::move(name), std::move(function)), error);
+int Host::BindWait(std::string name, F function, std::string* error, std::source_location where) {
+    HostFunction entry = MakeWaitBinding(std::move(name), std::move(function));
+    entry.source = where.file_name();
+    return Register(std::move(entry), error);
 }
 
 template <typename F>
-int Host::ObjectBindWait(std::string name, F function, std::string* error) {
+int Host::ObjectBindWait(std::string name, F function, std::string* error, std::source_location where) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr size_t kArity = std::tuple_size_v<Args>;
     constexpr bool kValid = []() constexpr {
@@ -615,7 +635,8 @@ int Host::ObjectBindWait(std::string name, F function, std::string* error) {
     static_assert(kValid, "object 메서드는 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다");
     HostFunction entry = MakeWaitBinding(std::move(name), std::move(function));
     entry.objectMember = true;
-    return Add(std::move(entry), error);
+    entry.source = where.file_name();
+    return Register(std::move(entry), error);
 }
 
 template <typename F>

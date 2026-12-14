@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,6 +102,12 @@ struct MobWorld {
         loom::BindObjectProperty(runtime, "Hp", mobs, [](const Mob& mob) -> int64_t { return mob.hp; });
         host.Bind("NoteTracked", [this](bool v) { tracked.push_back(v); });
         host.Bind("NoteHp", [this](int64_t v) { hps.push_back(v); });
+        // 도우미로 건 함수의 등록 자리는 도우미 안(ObjectTable.h)이 아니라 도우미를 부른 이 파일이다
+        const std::string here = std::source_location::current().file_name();
+        if (host.Find("ReportX")->source != here || host.FindObjectMember("Hp")->source != here) {
+            reason = "바인딩 도우미의 등록 자리가 부른 파일이 아니다: " + host.Find("ReportX")->source;
+            return false;
+        }
         std::string err;
         if (!runtime.LoadSource(kMobSource, err)) {
             reason = "스크립트 로드 실패: " + err;

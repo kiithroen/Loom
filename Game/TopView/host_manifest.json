@@ -4,43 +4,53 @@
   "enums": [
     {
       "name": "TelegraphKind",
-      "members": { "None": 0, "Normal": 1, "Unparryable": 2 }
+      "members": { "None": 0, "Normal": 1, "Unparryable": 2 },
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "SpikeState",
-      "members": { "Retracted": 0, "Warning": 1, "Active": 2 }
+      "members": { "Retracted": 0, "Warning": 1, "Active": 2 },
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "RoomKind",
-      "members": { "Start": 0, "Combat": 1, "Treasure": 2, "Boss": 3, "Shop": 4 }
+      "members": { "Start": 0, "Combat": 1, "Treasure": 2, "Boss": 3, "Shop": 4 },
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "PlayerFlag",
-      "members": { "SpikeImmune": 0, "WaterImmune": 1, "LavaImmune": 2 }
+      "members": { "SpikeImmune": 0, "WaterImmune": 1, "LavaImmune": 2 },
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerMod",
-      "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2, "RollCooldownScale": 3, "SkillCooldownScale": 4 }
+      "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2, "RollCooldownScale": 3, "SkillCooldownScale": 4 },
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "DropKind",
-      "members": { "ShieldHeart": 0, "AttackOrb": 1, "SpeedOrb": 2 }
+      "members": { "ShieldHeart": 0, "AttackOrb": 1, "SpeedOrb": 2 },
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "BuyResult",
-      "members": { "Bought": 0, "NotEnoughGold": 1, "SoldOut": 2, "CannotCarry": 3 }
+      "members": { "Bought": 0, "NotEnoughGold": 1, "SoldOut": 2, "CannotCarry": 3 },
+      "source": "WorldShop.cpp"
     },
     {
       "name": "UnlockResult",
-      "members": { "Unlocked": 0, "NotEnoughShards": 1, "NotAvailable": 2 }
+      "members": { "Unlocked": 0, "NotEnoughShards": 1, "NotAvailable": 2 },
+      "source": "WorldShop.cpp"
     },
     {
       "name": "CurseChoice",
-      "members": { "Relic": 0, "Gold": 1 }
+      "members": { "Relic": 0, "Gold": 1 },
+      "source": "WorldShop.cpp"
     },
     {
       "name": "CurseResult",
-      "members": { "Accepted": 0, "TooWeak": 1, "Unavailable": 2, "CannotCarry": 3 }
+      "members": { "Accepted": 0, "TooWeak": 1, "Unavailable": 2, "CannotCarry": 3 },
+      "source": "WorldShop.cpp"
     }
   ],
   "functions": [
@@ -53,7 +63,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Min",
@@ -64,7 +75,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Max",
@@ -75,7 +87,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Clamp",
@@ -86,7 +99,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Sqrt",
@@ -97,7 +111,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Floor",
@@ -108,7 +123,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Round",
@@ -119,7 +135,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Length",
@@ -130,7 +147,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Distance",
@@ -141,7 +159,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Normalize",
@@ -152,7 +171,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Dot",
@@ -163,7 +183,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "AbsInt",
@@ -174,7 +195,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "MinInt",
@@ -185,7 +207,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "MaxInt",
@@ -196,7 +219,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "ClampInt",
@@ -207,7 +231,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "StrLen",
@@ -218,7 +243,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Substr",
@@ -229,7 +255,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Find",
@@ -240,7 +267,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Contains",
@@ -251,7 +279,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "StartsWith",
@@ -262,7 +291,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "EndsWith",
@@ -273,7 +303,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "ToString",
@@ -284,7 +315,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Lerp",
@@ -295,7 +327,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Length3",
@@ -306,7 +339,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Distance3",
@@ -317,7 +351,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Normalize3",
@@ -328,7 +363,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Dot3",
@@ -339,7 +375,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Cross",
@@ -350,7 +387,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Lerp3",
@@ -361,7 +399,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Length4",
@@ -372,7 +411,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Dot4",
@@ -383,7 +423,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Normalize4",
@@ -394,7 +435,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "QuatIdentity",
@@ -405,7 +447,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "QuatFromAxisAngle",
@@ -416,7 +459,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "QuatNormalize",
@@ -427,7 +471,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "QuatConjugate",
@@ -438,7 +483,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "QuatSlerp",
@@ -449,7 +495,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "LerpColor",
@@ -460,7 +507,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Ceil",
@@ -471,7 +519,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Sign",
@@ -482,7 +531,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Pow",
@@ -493,7 +543,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Sin",
@@ -504,7 +555,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Cos",
@@ -515,7 +567,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Tan",
@@ -526,7 +579,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Asin",
@@ -537,7 +591,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Acos",
@@ -548,7 +603,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Atan2",
@@ -559,7 +615,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "DegToRad",
@@ -570,7 +627,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "RadToDeg",
@@ -581,7 +639,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Clamp01",
@@ -592,7 +651,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "InverseLerp",
@@ -603,7 +663,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "SmoothStep",
@@ -614,7 +675,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "MoveTowards",
@@ -625,7 +687,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Lerp2",
@@ -636,7 +699,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "RandomSeed",
@@ -647,7 +711,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Random",
@@ -658,7 +723,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "RandomRange",
@@ -669,7 +735,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "RandomInt",
@@ -680,7 +747,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "RandomChance",
@@ -691,7 +759,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "BitAnd",
@@ -702,7 +771,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "BitOr",
@@ -713,7 +783,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "BitXor",
@@ -724,7 +795,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "BitNot",
@@ -735,7 +807,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "BitShl",
@@ -746,7 +819,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "BitShr",
@@ -757,7 +831,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "HasFlag",
@@ -768,7 +843,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "HasAnyFlag",
@@ -779,7 +855,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "SetFlag",
@@ -790,7 +867,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "ClearFlag",
@@ -801,7 +879,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "ToggleFlag",
@@ -812,7 +891,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Rotate2",
@@ -823,7 +903,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "DeltaAngle",
@@ -834,7 +915,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "LerpAngle",
@@ -845,7 +927,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "MoveTowardsAngle",
@@ -856,7 +939,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "MoveTowards2",
@@ -867,7 +951,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "MoveTowards3",
@@ -878,7 +963,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "SignInt",
@@ -889,7 +975,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Repeat",
@@ -900,7 +987,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "PingPong",
@@ -911,7 +999,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "RandomWeighted",
@@ -922,7 +1011,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "../../Source/Loom/StdLib.cpp"
     },
     {
       "name": "Pos",
@@ -933,7 +1023,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "Hp",
@@ -944,7 +1035,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "IsAlive",
@@ -955,7 +1047,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "MaxHp",
@@ -966,7 +1059,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "Speed",
@@ -977,7 +1071,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "Damage",
@@ -988,7 +1083,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "Facing",
@@ -999,7 +1095,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "IsStunned",
@@ -1010,7 +1107,8 @@
       "waits": false,
       "property": true,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "PlayerPos",
@@ -1021,7 +1119,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "PlayerHp",
@@ -1032,7 +1131,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "PlayerMaxHp",
@@ -1043,7 +1143,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "PlayerAttackDamage",
@@ -1054,7 +1155,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "LastAttackWasCounter",
@@ -1065,7 +1167,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "FireSwordBeam",
@@ -1076,7 +1179,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "MoveTowardPlayer",
@@ -1087,7 +1191,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "MoveDir",
@@ -1098,7 +1203,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "StopMove",
@@ -1109,7 +1215,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "SetTelegraph",
@@ -1120,7 +1227,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "MeleeAttack",
@@ -1131,7 +1239,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "FireProjectile",
@@ -1142,7 +1251,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "SetDead",
@@ -1153,7 +1263,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "SetSpikeState",
@@ -1164,7 +1275,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "LockDoors",
@@ -1175,7 +1287,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "UnlockDoors",
@@ -1186,7 +1299,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SpawnRoomEnemies",
@@ -1197,7 +1311,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "AliveEnemyCount",
@@ -1208,7 +1323,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SetBossPhase",
@@ -1219,7 +1335,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "FireSpread",
@@ -1230,7 +1347,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "MarkFloorCleared",
@@ -1241,7 +1359,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "FloorNumber",
@@ -1252,7 +1371,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "MaxFloors",
@@ -1263,7 +1383,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomCenter",
@@ -1274,7 +1395,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "WasRoomDamaged",
@@ -1285,7 +1407,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "OpenFloorStairs",
@@ -1296,7 +1419,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SpawnSkillReward",
@@ -1307,7 +1431,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SpawnWeaponReward",
@@ -1318,7 +1443,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SpawnRelicChoice",
@@ -1329,7 +1455,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "TriggerVictory",
@@ -1340,7 +1467,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RestoreGuardStamina",
@@ -1351,7 +1479,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "FireRing",
@@ -1362,7 +1491,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "TeleportNearPlayer",
@@ -1373,7 +1503,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SpawnEnemy",
@@ -1384,7 +1515,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomKindCurrent",
@@ -1395,7 +1527,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomDepth",
@@ -1406,7 +1539,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "IsRewardRoom",
@@ -1417,7 +1551,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomSpawnCount",
@@ -1428,7 +1563,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomSpawnPos",
@@ -1439,7 +1575,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomBossSpawnCount",
@@ -1450,7 +1587,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "RoomBossSpawnPos",
@@ -1461,7 +1599,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostRoom.cpp"
     },
     {
       "name": "SetPlayerStats",
@@ -1472,7 +1611,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "GrantRelicById",
@@ -1483,7 +1623,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "SetPlayerFlag",
@@ -1494,7 +1635,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "AddPlayerMod",
@@ -1505,7 +1647,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerFacing",
@@ -1516,7 +1659,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "RotateVec2",
@@ -1527,7 +1671,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "HealPlayer",
@@ -1538,7 +1683,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "GrantParryCounter",
@@ -1549,7 +1695,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerShockwave",
@@ -1560,7 +1707,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "FirePlayerProjectile",
@@ -1571,7 +1719,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "DashPlayer",
@@ -1582,7 +1731,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "EquipSkill",
@@ -1593,7 +1743,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "EquipWeapon",
@@ -1604,7 +1755,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerMeleeBox",
@@ -1615,7 +1767,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "SpawnHeart",
@@ -1626,7 +1779,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "SpawnDrop",
@@ -1637,7 +1791,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerShield",
@@ -1648,7 +1803,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "Send",
@@ -1659,7 +1815,8 @@
       "waits": false,
       "property": false,
       "objectMember": true,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "Log",
@@ -1670,7 +1827,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": 0
+      "formatParam": 0,
+      "source": "WorldHost.cpp"
     },
     {
       "name": "WaitMoveTo",
@@ -1681,7 +1839,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "WaitDash",
@@ -1692,7 +1851,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostEnemy.cpp"
     },
     {
       "name": "CanAttack",
@@ -1703,7 +1863,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "CanRoll",
@@ -1714,7 +1875,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "CanPlayerSkill",
@@ -1725,7 +1887,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "CanGuardCancel",
@@ -1736,7 +1899,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "TryPlayerInteract",
@@ -1747,7 +1911,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "SetMoveScale",
@@ -1758,7 +1923,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "SetLockFacing",
@@ -1769,7 +1935,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "WeaponCooldownTicks",
@@ -1780,7 +1947,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerBeginAttack",
@@ -1791,7 +1959,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "BeginGuard",
@@ -1802,7 +1971,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "EndGuard",
@@ -1813,7 +1983,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "RegenGuardStamina",
@@ -1824,7 +1995,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "BeginRoll",
@@ -1835,7 +2007,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "EndRoll",
@@ -1846,7 +2019,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "WaitRoll",
@@ -1857,7 +2031,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "PlayerCastSkill",
@@ -1868,7 +2043,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "IsAttackHeld",
@@ -1879,7 +2055,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "BeginCharge",
@@ -1890,7 +2067,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "EndCharge",
@@ -1901,7 +2079,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "IsChargeReady",
@@ -1912,7 +2091,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "WaitSpinAttack",
@@ -1923,7 +2103,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "WaitGuardBreak",
@@ -1934,7 +2115,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldHostPlayer.cpp"
     },
     {
       "name": "WaitSay",
@@ -1945,7 +2127,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": 1
+      "formatParam": 1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "WaitChoose",
@@ -1956,7 +2139,8 @@
       "waits": true,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "PlayerGold",
@@ -1967,7 +2151,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "SpawnGold",
@@ -1978,7 +2163,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "DropGold",
@@ -1989,7 +2175,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "ShopShelfCount",
@@ -2000,7 +2187,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "ShopItemName",
@@ -2011,7 +2199,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "ShopItemPrice",
@@ -2022,7 +2211,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "IsShopItemSold",
@@ -2033,7 +2223,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "ShopItemLabel",
@@ -2044,7 +2235,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "BuyShopItem",
@@ -2055,7 +2247,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "UnlockAltarName",
@@ -2066,7 +2259,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "UnlockAltarCost",
@@ -2077,7 +2271,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "MetaShards",
@@ -2088,7 +2283,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "UnlockAltar",
@@ -2099,7 +2295,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "CurseHpCost",
@@ -2110,7 +2307,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "CursePayable",
@@ -2121,7 +2319,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "CurseOfferLabel",
@@ -2132,7 +2331,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     },
     {
       "name": "AcceptCurse",
@@ -2143,7 +2343,8 @@
       "waits": false,
       "property": false,
       "objectMember": false,
-      "formatParam": -1
+      "formatParam": -1,
+      "source": "WorldShop.cpp"
     }
   ]
 }

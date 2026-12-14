@@ -366,7 +366,7 @@ bool ShouldSkipDir(std::string_view name) {
            name == "External";
 }
 
-// dir 아래 depth 단계까지의 .cpp·.h 를 이름 순서로 모은다. 산출물 폴더(ShouldSkipDir)와 Unreal 애셋 폴더(Content)는 들어가지 않는다
+// dir 아래 depth 단계까지의 .cpp·.h 를 이름 순서로 모은다. 산출물 폴더(ShouldSkipDir)는 들어가지 않는다
 void CollectSources(const fs::path& dir, int depth, std::vector<std::string>& out) {
     std::error_code ec;
     std::vector<fs::path> entries;
@@ -377,8 +377,7 @@ void CollectSources(const fs::path& dir, int depth, std::vector<std::string>& ou
     for (const fs::path& p : entries) {
         std::error_code e2;
         if (fs::is_directory(p, e2)) {
-            const std::string name = FromFsPath(p.filename());
-            if (depth > 0 && !ShouldSkipDir(name) && name != "Content") {
+            if (depth > 0 && !ShouldSkipDir(FromFsPath(p.filename()))) {
                 CollectSources(p, depth - 1, out);
             }
         } else if (p.extension() == ".cpp" || p.extension() == ".h") {
@@ -939,28 +938,54 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
 const HostSite* Server::HostSiteOf(ProjectEntry& entry, const std::string& name) {
     if (!entry.sitesScanned) {
         entry.sitesScanned = true;
-        // 매니페스트 폴더는 엔진마다 C++ 를 두는 깊이가 달라(Game/X/*.cpp, Source/<모듈>/World/*.cpp, Plugins/<플러그인>/Source/...)
-        // 하위 폴더까지 훑는다. 테스트가 같은 이름을 가짜로 등록하기도 하니 Tests·Test 폴더 아래 파일은 뒤로 미뤄 실제 등록이 이기게 한다
-        std::vector<std::string> files;
-        if (!entry.manifestPath.empty()) {
-            CollectSources(ToFsPath(ParentDir(entry.manifestPath)), 6, files);
-        }
-        for (const std::string& dir : hostSourceDirs_) {
-            CollectSources(ToFsPath(dir), 2, files);
-        }
-        std::stable_partition(files.begin(), files.end(), [](const std::string& f) {
-            return f.find("/Tests/") == std::string::npos && f.find("/Test/") == std::string::npos;
-        });
-        std::set<std::string, std::less<>> names;
+        entry.sites.clear();
+        // 호스트가 함수·enum 마다 등록 파일(source)을 남겼으면 그 파일에서만 찾는다. 매니페스트에서 읽은 source 는 매니페스트 폴더 기준
+        // 상대 경로이고, 매니페스트 없는 테스트 호스트는 이 서버를 빌드한 자리의 절대 경로다. source 가 없거나 그 파일에서 못 찾은
+        // 이름만 매니페스트 폴더 바로 아래와 loom.hostSourceDirs 를 훑는다(source 를 싣기 전에 만든 매니페스트)
+        std::map<std::string, std::set<std::string, std::less<>>> byFile;  // 파일 → 그 파일에서 찾을 이름
+        std::set<std::string, std::less<>> unsourced;
+        auto place = [&](const std::string& symbol, const std::string& source) {
+            fs::path file = ToFsPath(source);
+            if (!source.empty() && file.is_relative() && !entry.manifestPath.empty()) {
+                file = ToFsPath(ParentDir(entry.manifestPath)) / file;
+            }
+            if (source.empty() || file.is_relative()) {
+                unsourced.insert(symbol);
+            } else {
+                byFile[FromFsPath(file.lexically_normal())].insert(symbol);
+            }
+        };
         if (entry.host) {
             for (size_t i = 0; i < entry.host->Size(); i++) {
-                names.insert(entry.host->At(static_cast<int>(i)).name);
+                const HostFunction& fn = entry.host->At(static_cast<int>(i));
+                place(fn.name, fn.source);
             }
             for (const HostEnum& e : entry.host->Enums()) {
-                names.insert(e.name);
+                place(e.name, e.source);
             }
         }
-        entry.sites = ScanHostSites(files, names);
+        for (const auto& [file, names] : byFile) {
+            std::map<std::string, HostSite, std::less<>> found = ScanHostSites({file}, names);
+            for (const std::string& symbol : names) {
+                if (auto it = found.find(symbol); it != found.end()) {
+                    entry.sites.try_emplace(symbol, std::move(it->second));
+                } else {
+                    unsourced.insert(symbol);
+                }
+            }
+        }
+        if (!unsourced.empty()) {
+            std::vector<std::string> files;
+            if (!entry.manifestPath.empty()) {
+                CollectSources(ToFsPath(ParentDir(entry.manifestPath)), 0, files);
+            }
+            for (const std::string& dir : hostSourceDirs_) {
+                CollectSources(ToFsPath(dir), 2, files);
+            }
+            for (auto& [symbol, site] : ScanHostSites(files, unsourced)) {
+                entry.sites.try_emplace(symbol, std::move(site));
+            }
+        }
     }
     auto it = entry.sites.find(name);
     return it == entry.sites.end() ? nullptr : &it->second;

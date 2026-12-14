@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <format>
 
 #include "Loom/Builtins.h"
@@ -13,7 +14,14 @@ namespace loom {
 // 호스트 함수·속성·object 멤버 등록. 규칙: 멈출 수 있는 함수는 이름이 Wait 로 시작해야 하고(반대도 마찬가지),
 // 속성은 인자 없이 값을 돌려주며 멈추지 않아야 한다. 이름 충돌과 Any 반환은 거부한다.
 // 성공하면 등록 순번을 돌려주고, 이 순번이 바이트코드의 호스트 호출 번호가 된다
-int Host::Add(HostFunction function, std::string* error) {
+int Host::Add(HostFunction function, std::string* error, std::source_location where) {
+    if (function.source.empty()) {
+        function.source = where.file_name();
+    }
+    return Register(std::move(function), error);
+}
+
+int Host::Register(HostFunction function, std::string* error) {
     auto fail = [&](std::string msg) -> int {
         if (error) {
             *error = std::move(msg);
@@ -177,7 +185,14 @@ std::string Host::Signature(int index) const {
     return out;
 }
 
-bool Host::AddEnum(HostEnum def, std::string* error) {
+bool Host::AddEnum(HostEnum def, std::string* error, std::source_location where) {
+    if (def.source.empty()) {
+        def.source = where.file_name();
+    }
+    return RegisterEnum(std::move(def), error);
+}
+
+bool Host::RegisterEnum(HostEnum def, std::string* error) {
     auto fail = [&](std::string msg) -> bool {
         if (error) {
             *error = std::move(msg);
@@ -213,14 +228,16 @@ bool Host::AddEnum(HostEnum def, std::string* error) {
     return true;
 }
 
-bool Host::Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error) {
+bool Host::Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error,
+                std::source_location where) {
     HostEnum def;
     def.name = std::move(name);
+    def.source = where.file_name();
     def.members.reserve(members.size());
     for (const HostEnumMember& m : members) {
         def.members.emplace_back(std::string(m.name), m.value);
     }
-    return AddEnum(std::move(def), error);
+    return RegisterEnum(std::move(def), error);
 }
 
 const HostEnum* Host::FindEnum(std::string_view name) const {
@@ -308,6 +325,39 @@ void AppendJsonString(std::string& out, std::string_view s) {
     out.push_back('"');
 }
 
+// 등록 파일 경로(UTF-8)를 base 폴더 기준 '/' 구분 상대 경로로 바꾼다. base 가 비면 그대로 둔다.
+// 절대 경로가 아니거나(컴파일러가 상대 경로로 기록) 다른 드라이브라 바꿀 수 없으면 빈 문자열이다
+std::string ManifestSourcePath(const std::string& source, std::string_view base) {
+    namespace fs = std::filesystem;
+    if (source.empty() || base.empty()) {
+        return source;
+    }
+    auto fromUtf8 = [](std::string_view s) {
+        return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+    };
+    // 컴파일러가 적은 대소문자·구분자가 실제와 다를 수 있어 있는 경로는 실제 경로로 맞춘 뒤 비교한다
+    auto resolve = [](const fs::path& p) {
+        std::error_code ec;
+        fs::path real = fs::weakly_canonical(p, ec);
+        return ec ? p.lexically_normal() : real;
+    };
+    const fs::path file = fromUtf8(source);
+    if (!file.is_absolute()) {
+        return {};
+    }
+    std::error_code ec;
+    const fs::path baseDir = fs::absolute(fromUtf8(base), ec);
+    if (ec) {
+        return {};
+    }
+    const fs::path rel = resolve(file).lexically_relative(resolve(baseDir));
+    if (rel.empty()) {
+        return {};
+    }
+    const std::u8string u8 = rel.generic_u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
 bool SameEnum(const HostEnum& a, const HostEnum& b) {
     return a.name == b.name && a.members == b.members;
 }
@@ -322,7 +372,7 @@ bool SameFunctionSignature(const HostFunction& a, const HostFunction& b) {
 }  // namespace
 
 // 호스트 시그니처(enum·함수)를 JSON 매니페스트로 내보낸다. 호스트 앱 없이 `loom check --host` 로 스크립트를 검증하는 용도다
-std::string Host::ExportManifestJson(int tickRate) const {
+std::string Host::ExportManifestJson(int tickRate, std::string_view sourceBase) const {
     std::string out;
     out.reserve(2048);
     out += "{\n";
@@ -347,7 +397,12 @@ std::string Host::ExportManifestJson(int tickRate) const {
                 out += ": ";
                 out += std::to_string(e.members[m].second);
             }
-            out += " }\n";
+            out += " }";
+            if (const std::string source = ManifestSourcePath(e.source, sourceBase); !source.empty()) {
+                out += ",\n      \"source\": ";
+                AppendJsonString(out, source);
+            }
+            out += "\n";
             out += "    }";
             if (i + 1 < enums_.size()) {
                 out += ",";
@@ -394,7 +449,12 @@ std::string Host::ExportManifestJson(int tickRate) const {
             out += std::format("      \"waits\": {},\n", fn.waits ? "true" : "false");
             out += std::format("      \"property\": {},\n", fn.property ? "true" : "false");
             out += std::format("      \"objectMember\": {},\n", fn.objectMember ? "true" : "false");
-            out += std::format("      \"formatParam\": {}\n", fn.formatParam);
+            out += std::format("      \"formatParam\": {}", fn.formatParam);
+            if (const std::string source = ManifestSourcePath(fn.source, sourceBase); !source.empty()) {
+                out += ",\n      \"source\": ";
+                AppendJsonString(out, source);
+            }
+            out += "\n";
             out += "    }";
             if (i + 1 < functions_.size()) {
                 out += ",";
@@ -447,7 +507,8 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error, int* ti
         const JsonValue& item = enums->Items()[i];
         const std::string path = JsonReader::Index("enums", i);
         HostEnum def;
-        if (!r.ExpectObject(item, path) || !r.ReadString(item, "name", path, def.name)) {
+        if (!r.ExpectObject(item, path) || !r.ReadString(item, "name", path, def.name) ||
+            !r.OptionalString(item, "source", path, def.source)) {
             return fail(r.Error());
         }
         const JsonValue* members = r.RequireObject(item, "members", path);
@@ -477,7 +538,8 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error, int* ti
             !r.OptionalBool(item, "variadic", path, fn.variadic) ||
             !r.OptionalBool(item, "waits", path, fn.waits) || !r.OptionalBool(item, "property", path, fn.property) ||
             !r.OptionalBool(item, "objectMember", path, fn.objectMember) ||
-            !r.OptionalInt(item, "formatParam", path, fn.formatParam)) {
+            !r.OptionalInt(item, "formatParam", path, fn.formatParam) ||
+            !r.OptionalString(item, "source", path, fn.source)) {
             return fail(r.Error());
         }
         if (fn.name.empty()) {
@@ -541,7 +603,7 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error, int* ti
             continue;
         }
         std::string addErr;
-        if (!staged.AddEnum(std::move(e), &addErr)) {
+        if (!staged.RegisterEnum(std::move(e), &addErr)) {
             return fail(std::move(addErr));
         }
     }
@@ -554,7 +616,7 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error, int* ti
             continue;
         }
         std::string addErr;
-        if (staged.Add(std::move(fn), &addErr) < 0) {
+        if (staged.Register(std::move(fn), &addErr) < 0) {
             return fail(std::move(addErr));
         }
     }

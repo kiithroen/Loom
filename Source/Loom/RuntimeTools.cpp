@@ -119,7 +119,12 @@ bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std:
         error = "호스트 매니페스트 파일을 열 수 없다: " + path.string();
         return false;
     }
-    const std::string json = host.ExportManifestJson(tickRate);
+    // 등록 파일은 매니페스트 폴더 기준 상대 경로로 적는다(커밋한 매니페스트가 기계마다 달라지지 않게)
+    std::error_code ec;
+    std::filesystem::path absolute = std::filesystem::absolute(path, ec);
+    const std::u8string base = (ec ? path : absolute).parent_path().generic_u8string();
+    const std::string json =
+        host.ExportManifestJson(tickRate, std::string_view(reinterpret_cast<const char*>(base.data()), base.size()));
     out.write(json.data(), static_cast<std::streamsize>(json.size()));
     out.close();
     if (!out) {

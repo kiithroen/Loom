@@ -93,8 +93,8 @@ host.BindWait("WaitMoveTo(target)", [world](HostSelf self, int64_t target) -> Wa
 
 ## 매니페스트와 `loom check`
 
-- `Host::ExportManifestJson(tickRate)` 은 호스트가 스크립트를 컴파일하는 틱 레이트(`tickRate`)와 enum·함수 시그니처(`paramNames` 포함)를 등록 순서의 JSON 으로 낸다. 게임 실행 파일은 `--dump-host <경로>` 면 `DumpHostManifest(host, 경로, 틱 레이트)` 로 이것만 쓰고 끝나고, `build.bat` 이 이렇게 `Game/<게임>/host_manifest.json` 을 다시 쓴다. 다른 엔진도 덤프할 때 자기 틱 레이트를 넘긴다
-- `Host::ImportManifestJson()` 은 호스트에 합치고, 받을 자리를 주면 `tickRate` 를 돌려준다(없으면 기본 60, 1 미만은 거부). 있는 이름은 시그니처가 같아야 하고, 새 함수는 부르면 런타임 오류를 내는 자리표시자다. 실패하면 `Host` 를 바꾸지 않는다
+- `Host::ExportManifestJson(tickRate, sourceBase)` 은 호스트가 스크립트를 컴파일하는 틱 레이트(`tickRate`)와 enum·함수 시그니처(`paramNames` 포함)를 등록 순서의 JSON 으로 낸다. 항목마다 등록한 C++ 파일을 `sourceBase` 기준 상대 경로 `source` 로 적는다(언어 서버의 정의로 이동). 등록 함수(`Bind`·`Add`·`Enum` 등)가 `std::source_location` 기본 인자로 부른 자리의 파일을 `HostFunction::source`·`HostEnum::source` 에 남긴다. 그래서 등록을 감싸는 도우미는 `where` 를 받아 넘겨야 한다(`BindSelf`·`BindObjectProperty` 처럼). 줄 번호는 적지 않는다(C++ 를 고칠 때마다 매니페스트가 바뀌지 않게). 게임 실행 파일은 `--dump-host <경로>` 면 `DumpHostManifest(host, 경로, 틱 레이트)` 로 이것만 쓰고 끝나고, `build.bat` 이 이렇게 `Game/<게임>/host_manifest.json` 을 다시 쓴다. 다른 엔진도 덤프할 때 자기 틱 레이트를 넘긴다
+- `Host::ImportManifestJson()` 은 호스트에 합치고(`source` 는 적힌 그대로, 없으면 비워 둔다), 받을 자리를 주면 `tickRate` 를 돌려준다(없으면 기본 60, 1 미만은 거부). 있는 이름은 시그니처가 같아야 하고, 새 함수는 부르면 런타임 오류를 내는 자리표시자다. 실패하면 `Host` 를 바꾸지 않는다
 - `loom check --host Game/<게임>/host_manifest.json <파일|폴더>...` 는 게임 빌드 없이 매니페스트의 틱 레이트로 컴파일 검사한다(`--tick-rate N` 이 있으면 그것을 쓴다). `--host` 가 없으면 표준 함수만, `--test-host` 는 테스트 함수를 더한다. `--mod <모드 폴더>`(여러 번)는 기본 스크립트 폴더 하나 위에 게임과 같은 규칙으로 모드를 얹어 검사한다([`framework.md`](framework.md) "모드"). 스크립트를 고칠 때는 C++ 대신 매니페스트에서 이름을 찾는다
 
 ## 호스트 쪽 도구

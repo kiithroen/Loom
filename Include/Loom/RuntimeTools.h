@@ -62,6 +62,7 @@ using FolderReader = bool (*)(const std::filesystem::path& dir, std::string_view
 LOOM_API std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv);
 
 // 호스트 매니페스트 JSON(Host::ExportManifestJson)을 파일로 쓴다. tickRate 는 호스트가 스크립트를 컴파일할 때 주는 틱 레이트다.
+// 함수·enum 을 등록한 C++ 파일은 매니페스트 폴더 기준 상대 경로로 적는다.
 // 실패하면 error 에 사유를 적고 false 를 돌려준다
 LOOM_API bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std::string& error,
                                 int tickRate = kDefaultTickRate);

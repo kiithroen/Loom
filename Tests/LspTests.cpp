@@ -5,8 +5,10 @@
 #include <cctype>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <source_location>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -16,6 +18,7 @@
 #include "Loom/Debug.h"
 #include "Loom/Host.h"
 #include "Loom/Json.h"
+#include "Loom/RuntimeTools.h"
 #include "Loom/StdLib.h"
 #include "Lsp/Analysis.h"
 #include "Lsp/Server.h"
@@ -431,7 +434,13 @@ bool RunLspServerRoundTripTest(std::string& reason) {
     fs::create_directories(dir / "Scripts" / "Enemies", ec);
     loom::FakeWorld world;
     loom::Host host = MakeLspHost(world);
-    std::ofstream(dir / "host_manifest.json", std::ios::binary) << host.ExportManifestJson();
+    // 이 파일에서 등록한 함수의 source 를 매니페스트 폴더의 Host.cpp 로 바꿔 적는다(엔진 프로젝트의 상대 경로 source 와 같은 꼴)
+    std::string manifest = host.ExportManifestJson();
+    const std::string selfSource = "\"source\": \"" + Escape(std::source_location::current().file_name()) + "\"";
+    for (size_t at = manifest.find(selfSource); at != std::string::npos; at = manifest.find(selfSource, at)) {
+        manifest.replace(at, selfSource.size(), "\"source\": \"Host.cpp\"");
+    }
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << manifest;
     std::ofstream(dir / "Host.cpp", std::ios::binary) << "void Register(Host& host) {\n"
                                                          "    // 두 수를 섞는다\n"
                                                          "    host.Bind(\"Mix(a, b)\", Mix);\n"
@@ -743,25 +752,37 @@ bool RunLspManifestTickRateTest(std::string& reason) {
     return Expect(rejected, reason, "진단 컴파일이 Build 에 준 틱 레이트를 쓴다");
 }
 
-// 호스트 등록 자리는 매니페스트 폴더 하위(Unreal 처럼 Source/<모듈>/World)까지 찾고, 산출물·애셋 폴더는 건너뛰며,
-// 테스트 폴더의 가짜 등록보다 실제 등록이 이긴다
-bool RunLspNestedHostSourceTest(std::string& reason) {
-    fs::path dir = fs::temp_directory_path() / "loom_lsp_nested_host_test";
+// 호스트 정의는 매니페스트에 실린 등록 파일(source)로 간다. 폴더 깊이·구조와 상관없고, 매니페스트 폴더 바로 아래에 같은 이름을
+// 등록한 다른 파일이 있어도 source 파일이 이긴다
+bool RunLspManifestHostSourceTest(std::string& reason) {
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_host_source_test";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "Scripts", ec);
-    loom::FakeWorld world;
-    std::ofstream(dir / "host_manifest.json", std::ios::binary) << MakeLspHost(world).ExportManifestJson();
     auto writeHost = [&](const fs::path& rel, std::string_view doc) {
         fs::create_directories((dir / rel).parent_path(), ec);
         std::ofstream(dir / rel, std::ios::binary) << "void Register(Host& host) {\n    // " << doc
                                                    << "\n    host.Bind(\"Mix(a, b)\", Mix);\n}\n";
     };
-    // 이름 순서로 실제 등록보다 앞서는 자리들
-    writeHost("Content/Pack/Host.cpp", "애셋 폴더");
-    writeHost("Binaries/Host.cpp", "산출물 폴더");
-    writeHost("Plugins/Game/Source/Tests/FakeHost.cpp", "테스트 가짜");
-    writeHost("Source/Game/World/GameHost.cpp", "실제 등록");
+    const fs::path deep = fs::path("Plugins") / "Game" / "Source" / "Game" / "Private" / "World" / "Rules" / "GameHost.cpp";
+    writeHost("Host.cpp", "매니페스트 폴더의 다른 등록");
+    writeHost(deep, "실제 등록");
+
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::HostFunction mix;
+    mix.name = "Mix(a, b)";
+    mix.params = {loom::HostType::Float, loom::HostType::Float};
+    mix.returns = loom::HostType::Float;
+    mix.callback = [](loom::HostCall&, std::string&) { return true; };
+    const std::u8string deepPath = (dir / deep).generic_u8string();
+    mix.source = std::string(deepPath.begin(), deepPath.end());
+    std::string err;
+    if (!Expect(host.Add(std::move(mix), &err) >= 0, reason, "Mix 등록: " + err) ||
+        !Expect(loom::WriteHostManifest(host, dir / "host_manifest.json", err, loom::kDefaultTickRate), reason,
+                "매니페스트 쓰기: " + err)) {
+        return false;
+    }
     const std::string script = "script A\n{\n    float m = Mix(1.0, 2.0);\n}\n";
     std::ofstream(dir / "Scripts" / "a.loom", std::ios::binary) << script;
     const std::string uri = Uri(dir / "Scripts" / "a.loom");
@@ -780,6 +801,11 @@ bool RunLspNestedHostSourceTest(std::string& reason) {
     std::ostringstream output;
     loom::lsp::RunServer(input, output);
     std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    std::string manifest;
+    {
+        std::ifstream mf(dir / "host_manifest.json", std::ios::binary);
+        manifest.assign(std::istreambuf_iterator<char>(mf), std::istreambuf_iterator<char>());
+    }
     fs::remove_all(dir, ec);
     auto text = [](const loom::JsonValue* m) {
         std::string flat;
@@ -790,9 +816,12 @@ bool RunLspNestedHostSourceTest(std::string& reason) {
     };
     const std::string definition = text(ResponseTo(messages, 2));
     const std::string hover = text(ResponseTo(messages, 3));
-    return Expect(definition.find("Source/Game/World/GameHost.cpp") != std::string::npos, reason,
-                  "정의는 하위 폴더의 실제 등록 자리: " + definition) &&
-           Expect(hover.find("실제 등록") != std::string::npos, reason, "설명은 실제 등록 자리의 주석: " + hover);
+    const std::u8string rel = deep.generic_u8string();
+    return Expect(manifest.find("\"source\": \"" + std::string(rel.begin(), rel.end()) + "\"") != std::string::npos, reason,
+                  "매니페스트에 매니페스트 폴더 기준 등록 파일이 실린다") &&
+           Expect(definition.find("World/Rules/GameHost.cpp") != std::string::npos, reason,
+                  "정의는 source 의 등록 자리: " + definition) &&
+           Expect(hover.find("실제 등록") != std::string::npos, reason, "설명은 source 등록 자리의 주석: " + hover);
 }
 
 bool RunLspBomPositionTest(std::string& reason) {
@@ -866,7 +895,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
     RunTest("Lsp/mod_project", RunLspModProjectTest, passed, failed);
     RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
-    RunTest("Lsp/nested_host_source", RunLspNestedHostSourceTest, passed, failed);
+    RunTest("Lsp/manifest_host_source", RunLspManifestHostSourceTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
