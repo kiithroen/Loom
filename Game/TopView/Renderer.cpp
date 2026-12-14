@@ -32,6 +32,13 @@ std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float foc
 
 namespace {
 
+// 디버그 HUD(히트박스·상태 라벨·틱 통계·추적 로그)는 개발 구성에서만 그린다. 출시 구성에서는 상수 false 라 분기가 코드째 빠진다
+#ifdef LOOM_DEV
+constexpr bool kDebugHudBuild = true;
+#else
+constexpr bool kDebugHudBuild = false;
+#endif
+
 Color RelicColor(std::string_view colorName) {
     if (colorName == "red") return game::palette::kRed;
     if (colorName == "cyan") return game::palette::kCyanMagic;
@@ -1413,7 +1420,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 LOOM_PROFILE_SCOPE("Particles");
                 DrawParticles(atlas, world, originX, originY);
             }
-            if (state.debugHud && player.attack.visualTicks > 0) {
+            if (kDebugHudBuild && state.debugHud && player.attack.visualTicks > 0) {
                 game::AttackHitbox box = world.PlayerAttackHitbox();
                 int rx = originX + framework::SnapToPixel(box.minX);
                 int ry = originY + framework::SnapToPixel(box.minY);
@@ -1594,7 +1601,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             framework::DrawErrorStrip(state.loadError, width, height, Color{120, 20, 20, 220}, WHITE);
         }
 
-        if (state.debugHud) {
+        if (kDebugHudBuild && state.debugHud) {
             // 방 그리기와 같은 카메라 오프셋을 빼야 대형 방에서 라벨이 액터 위에 붙는다
             auto [dbgCamX, dbgCamY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             std::string_view pst = world.PlayerStateName();

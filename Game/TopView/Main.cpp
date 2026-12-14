@@ -61,11 +61,14 @@ void SaveMetaProgress(const game::MetaProgress& progress) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+#ifdef LOOM_DEV
+    // build.bat 이 host_manifest.json 을 갱신하는 개발용 진입점. 출시 구성에는 없다
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         game::World world;
         return loom::DumpHostManifest(world.Host(), *manifestPath, framework::kTickRate);
     }
+#endif
 
     // 월드의 스케줄러가 기록기를 가리키므로 기록기를 먼저 만들어 나중에 사라지게 한다
     loom::TraceRecorder trace;
@@ -86,8 +89,10 @@ int main(int argc, char** argv) {
     framework::HotReload hotReload;
     const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_TOPVIEW_DIR);
 
-    // 추적 로그는 디버그 HUD 를 켰을 때만 모은다
+#ifdef LOOM_DEV
+    // 추적 로그는 디버그 HUD 를 켰을 때만 모은다. 출시 구성은 HUD 를 켤 수 없어 훅을 걸지 않는다
     auto updateTraceHooks = [&]() { world.SetTraceHooks(debugHud ? trace.Hooks() : loom::TraceHooks{}); };
+#endif
 
     framework::AppConfig config;
     config.title = "Loom Dungeon";
@@ -187,10 +192,12 @@ int main(int argc, char** argv) {
                 TraceLog(LOG_WARNING, "Failed to reload assets: %s", loadError.c_str());
             }
         }
+#ifdef LOOM_DEV
         if (input.IsPressed(framework::Button::Debug)) {
             debugHud = !debugHud;
             updateTraceHooks();
         }
+#endif
         // 음소거는 프레임워크 공통 옵션이다. 마스터 볼륨으로 적용되고 저장 파일에 남는다
         if (input.IsPressed(framework::Button::Mute)) {
             framework::GameOptions options = framework::CurrentOptions();

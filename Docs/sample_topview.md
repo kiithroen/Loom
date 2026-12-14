@@ -88,3 +88,4 @@
 - 캡처: `build\Debug\loom_topview_capture.exe <장면> <출력.png>`(데스크톱). 고른 틱들을 게임과 같은 CRT 설정으로 한 시트에 찍는다. 인자 없이 실행하면 장면 목록이 나온다.
 - 핫 리로드: 데스크톱 개발 구성에서 `Scripts/`·`Mods/`·`Rooms/`·`Data/`·`Assets/` 가 바뀌거나 F5 를 누르면 다시 읽고, 실패하면 이전 상태를 둔다.
 - 디버그 패널(`DebugUi.*`, [`framework.md`](framework.md))은 개발 구성에만 링크한다. 게임 탭 `Player`·`Gear`·`Combat`·`Dungeon` 이 무적·장비 교체·적 소환·강제 클리어·층 점프를 준다. 프로파일러를 켜면 스킬 버튼이 부하 시험 적을 띄운다(`SpawnStressEnemies`).
+- 디버그 HUD(F3, 패널의 오버레이 토글): 공격 판정 상자, 플레이어·적 상태 라벨과 대기 사유, 틱 통계, 추적 로그를 그린다. 개발 구성(`LOOM_DEV`)에서만 켜지고, 추적 훅도 HUD 를 켰을 때만 건다.

@@ -46,11 +46,14 @@ uint64_t NewSeed() {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+#ifdef LOOM_DEV
+    // build.bat 이 host_manifest.json 을 갱신하는 개발용 진입점. 출시 구성에는 없다
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         survivor::World world;
         return loom::DumpHostManifest(world.Host(), *manifestPath, framework::kTickRate);
     }
+#endif
 
     survivor::World world;
     world.SetRuntimeErrorSink(framework::LogScriptError);

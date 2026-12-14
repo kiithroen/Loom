@@ -53,11 +53,14 @@ uint64_t NewSeed() {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+#ifdef LOOM_DEV
+    // build.bat 이 host_manifest.json 을 갱신하는 개발용 진입점. 출시 구성에는 없다
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         sideview::World world;
         return loom::DumpHostManifest(world.Host(), *manifestPath, framework::kTickRate);
     }
+#endif
 
     sideview::World world;
     world.SetRuntimeErrorSink(framework::LogScriptError);
@@ -106,10 +109,12 @@ int main(int argc, char** argv) {
     config.uiScale = sideview::kUiScale;
     config.tickRate = framework::kTickRate;
     config.bindings = sideview::ControlBindings();
-    // S 는 게임에서 쓰지 않고 프로파일러 부하 시험(Walker 띄우기)에만 보인다. 스틱은 좌우 우선이라 달리다 아래가 섞이지 않는다
+    // S 는 게임에서 쓰지 않고 개발 구성의 프로파일러 부하 시험(Walker 띄우기)에만 보인다. 스틱은 좌우 우선이라 달리다 아래가 섞이지 않는다
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Secondary) |
                           framework::Mask(framework::Button::Roll) | framework::Mask(framework::Button::Pause);
+#ifdef LOOM_DEV
     config.profilerTouchButtons = framework::Mask(framework::Button::Skill);
+#endif
     config.touchStick = framework::TouchStickMode::Horizontal;
     config.hdr = true;
     config.postFx = sideview::BloomSettings();
