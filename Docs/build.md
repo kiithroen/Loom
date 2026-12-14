@@ -54,11 +54,11 @@ PC·웹·안드로이드 빌드, 테스트 실행, 구성, 배포 묶음을 다�
 | `RelWithDebInfo` | 최적화한 개발 빌드: PC, 웹 `build-web.bat --dev`, 안드로이드 `profile` | 정의 |
 | `Release`·`MinSizeRel` | 출시: 웹, PC 배포 | 정의하지 않음 |
 
-- 최적화한 개발 빌드는 출시 빌드의 성능을 재면서 프로파일러 부하 시험·디버그 HUD 를 쓰는 용도다. 웹은 `build-web.bat` 이 `RelWithDebInfo` 플래그를 `-O3` 로 바꾸고 DWARF(`-g`) 대신 함수 이름(`--profiling-funcs`)만 남긴다. DWARF 를 남기면 링크 뒤 wasm 최적화가 줄어 출시 빌드와 시간이 달라진다. 안드로이드 `profile` 은 디버그 불가 빌드 타입이라 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드한다
+- 최적화한 개발 빌드는 출시 빌드에 가까운 성능에서 프로파일러 HUD·부하 시험·디버그 HUD 를 쓰는 용도다. 웹은 `build-web.bat` 이 `RelWithDebInfo` 플래그를 `-O3` 로 바꾸고 DWARF(`-g`) 대신 함수 이름(`--profiling-funcs`)만 남긴다. DWARF 를 남기면 링크 뒤 wasm 최적화가 줄어 출시 빌드와 시간이 달라진다. 안드로이드 `profile` 은 디버그 불가 빌드 타입이라 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드한다
 - `loom_project_options` 가 `LOOM_DEV_GENEX` 로 `LOOM_DEV=1` 을 정의하므로 한 구성의 모든 타깃이 같은 값을 본다. 반대 뜻의 매크로는 두지 않는다
 - 옵션 `LOOM_DEV_FEATURES`(기본 켬)를 끄면 구성과 상관없이 정의하지 않는다. 안드로이드 릴리스는 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드하므로 Gradle 이 이 옵션을 끈다
 - `LOOM_ENABLE_DEBUG_UI`(데스크톱만 켬)는 imgui·rlImGui 로 디버그 패널(`game_debug_ui`)을 만든다. 패널은 개발 구성에서만 링크되고 그때만 같은 이름의 매크로가 정의된다(패널 코드는 그 `#ifdef` 로 감싼다)
-- 출시 구성에서는 디버그 패널, 데스크톱 에셋 핫 리로드(`Framework/HotReload.h`), 게임 실행 파일의 `--dump-host`, 프로파일러 부하 시험(`Skill` 버튼과 그 터치 버튼), 탑다운 디버그 HUD 가 빠진다. 프로파일러 HUD(`F2`·네 손가락 터치)는 출시 구성에도 남는다
+- 출시 구성에서는 디버그 패널, 데스크톱 에셋 핫 리로드(`Framework/HotReload.h`), 게임 실행 파일의 `--dump-host`, 프로파일러 HUD(`F2`·네 손가락 터치)와 부하 시험(`Skill` 버튼과 그 터치 버튼), 탑다운 디버그 HUD 가 빠진다
 
 ## 안드로이드
 

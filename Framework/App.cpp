@@ -292,6 +292,14 @@ bool SyncWebCanvas() {
 }
 #endif
 
+// 프로파일러 HUD 와 그 조작(F2·네 손가락으로 켜기, F4 렌더 모드, F8 GPU 동기)은 개발 구성에서만 받는다. 출시 구성에서는
+// 상수 false 라 켜는 길과 HUD 그리기가 코드째 빠진다. Profiler 자체는 캡처 도구가 출시 구성에서도 켜서 쓴다
+#ifdef LOOM_DEV
+constexpr bool kProfilerHud = true;
+#else
+constexpr bool kProfilerHud = false;
+#endif
+
 // 프로파일러를 켜고 끄는 터치 손가락 수. 키보드는 F2 다
 constexpr int kProfilerTouchCount = 4;
 
@@ -596,26 +604,25 @@ struct AppState {
         }
     }
 
-    // F2 나 네 손가락 터치로 프로파일러를 켜고 끈다. 끌 때 그동안의 보고서를 로그로 남긴다(안드로이드는 logcat)
+    // F2 나 네 손가락 터치로 프로파일러를 켜고 끈다(개발 구성만). 끌 때 그동안의 보고서를 로그로 남긴다(안드로이드는 logcat)
     void ToggleProfiler(int touches) {
         const bool touchToggle = touches >= kProfilerTouchCount && prevTouchCount < kProfilerTouchCount;
-        if (!IsKeyPressed(KEY_F2) && !touchToggle) {
-            return;
-        }
-        Profiler& prof = Profiler::Instance();
-        if (prof.Enabled()) {
-            const std::string report = prof.FormatReport();
-            size_t pos = 0;
-            while (pos < report.size()) {
-                const size_t end = report.find('\n', pos);
-                TraceLog(LOG_INFO, "%s", report.substr(pos, end - pos).c_str());
-                pos = end == std::string::npos ? report.size() : end + 1;
+        if (kProfilerHud && (IsKeyPressed(KEY_F2) || touchToggle)) {
+            Profiler& prof = Profiler::Instance();
+            if (prof.Enabled()) {
+                const std::string report = prof.FormatReport();
+                size_t pos = 0;
+                while (pos < report.size()) {
+                    const size_t end = report.find('\n', pos);
+                    TraceLog(LOG_INFO, "%s", report.substr(pos, end - pos).c_str());
+                    pos = end == std::string::npos ? report.size() : end + 1;
+                }
             }
-        }
-        prof.SetEnabled(!prof.Enabled());
-        if (!prof.Enabled()) {
-            profilerControls.renderRect = {};
-            profilerControls.syncRect = {};
+            prof.SetEnabled(!prof.Enabled());
+            if (!prof.Enabled()) {
+                profilerControls.renderRect = {};
+                profilerControls.syncRect = {};
+            }
         }
     }
 
@@ -725,7 +732,7 @@ struct AppState {
                 SetOptions(next);
             }
 #endif
-            const bool consumedMouse = HandleProfilerControls(touchBegan);
+            const bool consumedMouse = kProfilerHud && HandleProfilerControls(touchBegan);
             prevTouchCount = touches;
             if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
                 touchOverlayActive = true;
@@ -817,7 +824,7 @@ struct AppState {
                     hooks.onOverlayRender(*canvas);
                     SyncRenderMode();
                 }
-                if (prof.Enabled()) {
+                if (kProfilerHud && prof.Enabled()) {
                     LOOM_PROFILE_SCOPE("ProfilerHud");
                     profilerControls.renderMode = RenderModeName(renderMode);
                     profilerControls.gpuSync = gpuSync;

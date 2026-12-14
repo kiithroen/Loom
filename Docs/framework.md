@@ -58,7 +58,7 @@ Aseprite 애니메이션을 태그 이름으로 재생한다. 데이터와 재�
 
 `Profiler.h`(헤더만)는 프레임 안의 이름 붙은 구역 시간을 계층으로 모아 최근 `Profiler::kHistory` 프레임의 평균·최대·자기 시간과 카운터를 보인다.
 
-- `F2`·네 손가락 터치로 HUD 를 켜고, 끌 때 보고서를 로그에 남긴다. 켜져 있을 때 `F4` 는 렌더 모드(`HDR+bloom`·`HDR`·`LDR`, CRT 게임은 `CRT`·`LDR`), `F8` 은 GPU 동기 측정(`GpuSync.h`)을 바꾼다
+- 개발 구성(`LOOM_DEV`)에서 `F2`·네 손가락 터치로 HUD 를 켜고, 끌 때 보고서를 로그에 남긴다. 출시 구성에는 HUD 와 그 조작이 없고, `Profiler` 와 구역 표시는 남아 캡처 도구가 직접 켜서 잰다. 켜져 있을 때 `F4` 는 렌더 모드(`HDR+bloom`·`HDR`·`LDR`, CRT 게임은 `CRT`·`LDR`), `F8` 은 GPU 동기 측정(`GpuSync.h`)을 바꾼다
 - 앱 루프 구역은 `Input`, `Update`/`Tick`, `Render`/`Flush`, `PostFx`, `Present`/`ProfilerHud`, 기다리는 구역 `Swap+Wait` 다. 바쁜 시간은 프레임에서 기다리는 구역을 뺀 것이다
 - 게임은 `LOOM_PROFILE_SCOPE("이름")`·`LOOM_PROFILE_IDLE_SCOPE`·`SetCounter` 를 쓴다. 이름은 프로그램 끝까지 사는 문자열이다. 구역은 단계 단위로 건다(적 하나마다 걸면 재는 비용이 더 크다)
 - 한 스레드에서만 쓴다. `BeginFrame` 을 부르지 않는 테스트·벤치에서는 구역 표시가 아무것도 하지 않는다
