@@ -83,7 +83,6 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwRecord:
         case TokenKind::KwNamespace:
         case TokenKind::KwPrivate:
-        case TokenKind::KwOverride:
         case TokenKind::KwScript:
         case TokenKind::KwInitial:
         case TokenKind::KwState:
@@ -301,8 +300,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
         case TokenKind::KwNamespace: return ParseNamespace(topLevel);
-        case TokenKind::KwPrivate:
-        case TokenKind::KwOverride: return ParseModified(topLevel);
+        case TokenKind::KwPrivate: return ParsePrivate(topLevel);
         case TokenKind::KwEnum: return ParseEnum(topLevel);
         case TokenKind::KwRecord: return ParseRecord(topLevel);
         case TokenKind::KwScript: return ParseScript(topLevel);
@@ -402,37 +400,19 @@ StmtPtr Parser::ParseNamespace(bool topLevel) {
     return stmt;
 }
 
-// private / override 수식자가 붙은 맨 바깥 선언
-StmtPtr Parser::ParseModified(bool topLevel) {
+// private 가 붙은 맨 바깥 선언(script, enum, record, const, 함수)
+StmtPtr Parser::ParsePrivate(bool topLevel) {
     const Token& mod = Advance();
-    const bool isPrivate = mod.kind == TokenKind::KwPrivate;
-    const bool isOverride = mod.kind == TokenKind::KwOverride;
     if (!topLevel) {
         Fail(mod, std::format("{} 는 맨 바깥 선언에만 쓸 수 있다", mod.text));
-        return nullptr;
-    }
-    if (Check(TokenKind::KwPrivate) || Check(TokenKind::KwOverride)) {
-        Fail(Peek(), "private 와 override 는 함께 쓸 수 없다");
         return nullptr;
     }
     StmtPtr decl;
     switch (Peek().kind) {
         case TokenKind::KwScript: decl = ParseScript(true); break;
         case TokenKind::KwConst: decl = ParseConst(); break;
-        case TokenKind::KwEnum:
-            if (isOverride) {
-                Fail(mod, "override 는 script, const, 함수 선언에만 쓸 수 있다");
-                return nullptr;
-            }
-            decl = ParseEnum(true);
-            break;
-        case TokenKind::KwRecord:
-            if (isOverride) {
-                Fail(mod, "override 는 script, const, 함수 선언에만 쓸 수 있다");
-                return nullptr;
-            }
-            decl = ParseRecord(true);
-            break;
+        case TokenKind::KwEnum: decl = ParseEnum(true); break;
+        case TokenKind::KwRecord: decl = ParseRecord(true); break;
         case TokenKind::KwInt:
         case TokenKind::KwFloat:
         case TokenKind::KwBool:
@@ -461,8 +441,7 @@ StmtPtr Parser::ParseModified(bool topLevel) {
         Fail(mod, std::format("{} 는 변수 선언에 쓸 수 없다", mod.text));
         return nullptr;
     }
-    decl->isPrivate = isPrivate;
-    decl->isOverride = isOverride;
+    decl->isPrivate = true;
     return decl;
 }
 

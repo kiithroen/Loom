@@ -55,7 +55,6 @@ const char* KeywordDoc(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwNamespace: return "파일 단위 네임스페이스 선언. 파일 맨 앞에서 한 번 선언하며, 이 파일의 공용 선언을 `이름.심볼` 로 격리한다.";
         case TokenKind::KwPrivate: return "맨 바깥 선언을 이 파일 안에서만 보이게 비공개로 둔다. 다른 파일과 이름이 겹쳐도 충돌하지 않는다.";
-        case TokenKind::KwOverride: return "상위 레이어(모드)에서 하위 레이어의 같은 이름 `script`·함수·`const`·`const[]` 를 파일 통째 교체 없이 덮어쓴다.";
         case TokenKind::KwScript: return "게임 오브젝트 하나에 붙는 단위. 변수·상태·함수를 가진다. `script 이름 : 조상` 으로 상속한다.";
         case TokenKind::KwState: return "상태. 한 번에 하나만 활성이고 핸들러 블록을 가진다. 식에서는 `state == 이름` 으로 지금 상태를 본다.";
         case TokenKind::KwInitial: return "스크립트가 시작할 상태에 붙인다.";
@@ -154,8 +153,6 @@ public:
         std::string prefix;
         if (s.isPrivate) {
             prefix = "private ";
-        } else if (s.isOverride) {
-            prefix = "override ";
         }
         switch (s.kind) {
             case SymbolKind::Namespace: return "namespace " + s.name;
@@ -219,8 +216,6 @@ public:
         std::string scopePrefix;
         if (s.isPrivate) {
             scopePrefix += "파일 비공개 · ";
-        } else if (s.isOverride) {
-            scopePrefix += "모드 덮어쓰기 · ";
         }
         if (!s.ns.empty()) {
             scopePrefix += "네임스페이스 " + s.ns + " · ";
@@ -280,27 +275,6 @@ public:
         return {};
     }
 
-    // 프로젝트 파일들의 공통 폴더를 뺀 경로. 모드 프로젝트에서는 매니페스트 폴더 아래 경로(Mods/<모드>/Scripts/…)가 된다
-    std::string ShortPath(int file) const {
-        const std::string& path = p_.File(file).path;
-        size_t common = path.size();
-        for (int i = 0; i < p_.FileCount(); i++) {
-            const std::string& other = p_.File(i).path;
-            size_t n = 0;
-            while (n < common && n < other.size() && path[n] == other[n]) {
-                n++;
-            }
-            common = n;
-        }
-        size_t start = 0;
-        for (size_t k = 0; k < common; k++) {
-            if (path[k] == '/' || path[k] == '\\') {
-                start = k + 1;
-            }
-        }
-        return path.substr(start);
-    }
-
     // 컴파일러 모듈 안의 이름(컴파일러의 MakeSymbolName 과 같다): private 은 "__private#<파일 번호>#이름", 네임스페이스 선언은 "Ns.이름".
     // 프로젝트의 파일 번호가 CompiledResult 에 준 입력 순서와 같아 private 이름도 그대로 맞는다
     std::string ModuleName(int id) const {
@@ -356,8 +330,7 @@ public:
         if (s.parent < 0) {
             info = m.FindConstant(ModuleName(id));
         } else if (p_.Sym(s.parent).kind == SymbolKind::Script) {
-            // override script 패치의 상수는 그 패치가 덮어쓰는 스크립트에 들어 있다
-            if (const int script = m.FindScript(ModuleName(p_.DefinitionOf(s.parent))); script >= 0) {
+            if (const int script = m.FindScript(ModuleName(s.parent)); script >= 0) {
                 info = m.scripts[static_cast<size_t>(script)].FindConstant(s.name);
             }
         }
@@ -376,20 +349,20 @@ public:
         return IsPlainLiteral(s.valueText) || text == s.valueText ? std::string() : "값: `" + text + "`";
     }
 
-    // 필드의 초기값을 그 필드를 가진 스크립트(담은 스크립트와 자손)마다 적는다. 자손이나 override script 패치가 값을 바꿔 스크립트마다
-    // 다르거나 초기값이 식일 때만 적는다. 컴파일 오류가 있는 프로젝트는 빈 값이다
-    std::string FieldValuesLine(int id, int effective) const {
+    // 필드의 초기값을 그 필드를 가진 스크립트(담은 스크립트와 자손)마다 적는다. 자손이 값을 바꿔 스크립트마다 다르거나
+    // 초기값이 식일 때만 적는다. 컴파일 오류가 있는 프로젝트는 빈 값이다
+    std::string FieldValuesLine(int id) const {
         const Symbol& s = p_.Sym(id);
         const Project::Compiled& compiled = p_.CompiledResult();
         if (s.kind != SymbolKind::Field || s.parent < 0 || !compiled.result.module) {
             return {};
         }
         const Module& m = *compiled.result.module;
-        const int owner = p_.DefinitionOf(s.parent);
+        const int owner = s.parent;
         std::vector<int> scripts{owner};
         for (int i = 0; i < p_.SymbolCount(); i++) {
             const Symbol& sc = p_.Sym(i);
-            if (i == owner || sc.kind != SymbolKind::Script || sc.file < 0 || sc.isOverride) {
+            if (i == owner || sc.kind != SymbolKind::Script || sc.file < 0) {
                 continue;
             }
             int cur = i;
@@ -403,7 +376,7 @@ public:
         }
         std::string line;
         std::string first;
-        bool show = !IsPlainLiteral(p_.Sym(effective).valueText);
+        bool show = !IsPlainLiteral(s.valueText);
         for (int sc : scripts) {
             const int script = m.FindScript(ModuleName(sc));
             const int field = script >= 0 ? m.scripts[static_cast<size_t>(script)].FindField(s.name) : -1;
@@ -421,17 +394,11 @@ public:
         return show && !line.empty() ? "초기값: " + line : std::string();
     }
 
-    // 덮어쓴 이름은 실제로 컴파일되는 선언(EffectiveOf)의 모양과 출처를 보이고, 그 선언의 파일·줄을 붙인다. 설명 주석은 커서가 가리키는 선언의 것이다.
-    // 상수·필드는 컴파일된 값(ConstValueLine·FieldValuesLine)을 덧붙인다
+    // 선언 모양과 출처, 선언 위 설명 주석. 상수·필드는 컴파일된 값(ConstValueLine·FieldValuesLine)을 덧붙인다
     std::string HoverMarkdown(int id) const {
         const Symbol& s = p_.Sym(id);
-        const int effective = p_.EffectiveOf(id);
-        std::string md = "```loom\n" + Declaration(effective) + "\n```\n";
-        std::string origin = Origin(effective);
-        if (effective != id && p_.Sym(effective).file >= 0) {
-            const Symbol& e = p_.Sym(effective);
-            origin += " · `" + ShortPath(e.file) + ":" + std::to_string(e.pos.line) + "` 의 override 가 덮어썼다";
-        }
+        std::string md = "```loom\n" + Declaration(id) + "\n```\n";
+        std::string origin = Origin(id);
         if (s.kind == SymbolKind::Event) {
             int handlers = 0;
             for (const SymbolLocation& loc : p_.References(id, true)) {
@@ -443,9 +410,9 @@ public:
             origin += " · 이 프로젝트에서 " + std::to_string(handlers) + "곳이 받는다(on·ignore)";
         }
         md += "*" + origin + "*";
-        if (const std::string value = ConstValueLine(effective); !value.empty()) {
+        if (const std::string value = ConstValueLine(id); !value.empty()) {
             md += "\n\n" + value;
-        } else if (const std::string values = FieldValuesLine(id, effective); !values.empty()) {
+        } else if (const std::string values = FieldValuesLine(id); !values.empty()) {
             md += "\n\n" + values;
         }
         if (!s.doc.empty()) {
@@ -459,10 +426,8 @@ public:
         CompletionItem item;
         item.label = s.name;
         item.kind = CompletionKindOf(s);
-        // hover 처럼 덮어쓴 이름은 실제로 컴파일되는 선언(EffectiveOf)의 모양과 출처를 보인다
-        const int effective = p_.EffectiveOf(id);
-        item.detail = Declaration(effective);
-        item.documentation = "*" + Origin(effective) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
+        item.detail = Declaration(id);
+        item.documentation = "*" + Origin(id) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
         item.sortText = std::string(sortGroup) + s.name;
         if (IsCallable(s)) {
             item.snippet = true;
@@ -788,12 +753,6 @@ public:
             addTypes();
             return items;
         }
-        if (ctxKind == TokenKind::KwOverride) {
-            keywords({"script", "const", "void"});
-            types();
-            addTypes();
-            return items;
-        }
         if (level == ScopeKind::State) {
             keywords({"enter", "update", "exit", "on", "ignore"});
             return items;
@@ -840,7 +799,7 @@ public:
             add(id, "4");
         }
         if (level == ScopeKind::File) {
-            keywords({"namespace", "private", "override", "script", "enum", "record", "const", "void", "var"});
+            keywords({"namespace", "private", "script", "enum", "record", "const", "void", "var"});
             types();
         } else {
             keywords({"if", "else", "while", "for", "switch", "case", "default", "return", "break", "continue", "wait",
@@ -923,9 +882,8 @@ public:
             return std::nullopt;
         }
         const Symbol& s = p_.Sym(id);
-        const int effective = p_.EffectiveOf(id);  // 덮어쓴 함수는 실제로 부르는 override 의 인자 이름을 보인다
-        result.label = CallLabel(effective, &result.params);
-        result.documentation = "*" + Origin(effective) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
+        result.label = CallLabel(id, &result.params);
+        result.documentation = "*" + Origin(id) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
         int count = static_cast<int>(result.params.size());
         result.activeParameter = count == 0 ? 0 : std::min(commas, count - 1);
         return result;

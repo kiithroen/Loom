@@ -69,7 +69,7 @@ private:
     bool StartsUserTypeDeclaration() const;
     void ParseTypeRef(Token& outQualifier, Token& outType);
     StmtPtr ParseNamespace(bool topLevel);
-    StmtPtr ParseModified(bool topLevel);
+    StmtPtr ParsePrivate(bool topLevel);
     StmtPtr ParseConst();
     StmtPtr ParseEnum(bool topLevel);
     StmtPtr ParseRecord(bool topLevel);

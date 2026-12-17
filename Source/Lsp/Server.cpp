@@ -1205,8 +1205,7 @@ std::string Server::Definition(const JsonValue* params) {
     if (id < 0) {
         return JNull();
     }
-    // 맨 바깥 override 선언과 override script 패치의 멤버에서는 그것이 덮어쓰는 선언으로 간다(Project::DefinitionOf)
-    const Symbol& s = project.Sym(project.DefinitionOf(id));
+    const Symbol& s = project.Sym(id);
     if (s.file >= 0) {
         return LocationJson(*t.entry, s.file, NameRange(s.pos, s.length));
     }
@@ -1236,12 +1235,12 @@ std::string Server::Definition(const JsonValue* params) {
 }
 
 // 프로젝트가 달라도 같은 선언을 가리키는 이름 경로(바깥 선언부터 "종류:네임스페이스.이름/"). 맨 바깥 공용 선언과 그 아래 이름으로
-// 가리는 선언(스크립트 멤버·상태·시그널, record 필드, enum 멤버)만 만든다. 지역·인자·private·override 아래는 이름으로 가를 수 없어 빈 값이다
+// 가리는 선언(스크립트 멤버·상태·시그널, record 필드, enum 멤버)만 만든다. 지역·인자·private 아래는 이름으로 가를 수 없어 빈 값이다
 static std::string NameKey(const Project& project, int id) {
     std::string key;
     for (int depth = 0; id >= 0; depth++) {
         const Symbol& s = project.Sym(id);
-        if (depth >= 16 || s.file < 0 || s.isPrivate || s.isOverride || s.kind == SymbolKind::Local ||
+        if (depth >= 16 || s.file < 0 || s.isPrivate || s.kind == SymbolKind::Local ||
             s.kind == SymbolKind::Param || s.kind == SymbolKind::Handler) {
             return {};
         }
@@ -1261,7 +1260,7 @@ static std::vector<int> SameDeclarations(const Project& from, int root, const Pr
         if (PathKey(other.File(f).path) == pathKey) {
             const int id = other.SymbolAt(f, s.pos);
             if (id >= 0 && other.Sym(id).name == s.name && other.Sym(id).kind == s.kind) {
-                out.push_back(other.DefinitionOf(id));
+                out.push_back(id);
             }
             return out;
         }
@@ -1271,7 +1270,7 @@ static std::vector<int> SameDeclarations(const Project& from, int root, const Pr
         return out;
     }
     for (int i = 0; i < other.SymbolCount(); i++) {
-        if (other.Sym(i).name == s.name && other.DefinitionOf(i) == i && NameKey(other, i) == key) {
+        if (other.Sym(i).name == s.name && NameKey(other, i) == key) {
             out.push_back(i);
         }
     }
@@ -1279,7 +1278,7 @@ static std::vector<int> SameDeclarations(const Project& from, int root, const Pr
 }
 
 // symbol 이 쓰인 자리를 entry 와 같은 매니페스트의 기본·모드 프로젝트 모두에서 모은다(entry 것이 먼저, 같은 파일 자리는 한 번).
-// 모드는 기본 폴더 파일을 함께 컴파일하므로 기본 파일에 선언한 이름을 모드가 쓰거나 override 한 자리도 함께 바뀌어야 한다.
+// 모드는 기본 폴더 파일을 함께 컴파일하므로 기본 파일에 선언한 이름을 모드가 쓴 자리도 함께 바뀌어야 한다.
 // 모드 폴더에만 있는 파일의 선언(모드가 바꾼 기본 파일 것은 빼고)은 그 모드 안의 이름이라 다른 모드의 같은 이름과 묶지 않는다
 std::vector<Server::ProjectLocation> Server::ReferencesAcross(ProjectEntry& entry, int symbol, bool includeDeclaration) {
     std::vector<ProjectLocation> out;
@@ -1295,8 +1294,8 @@ std::vector<Server::ProjectLocation> Server::ReferencesAcross(ProjectEntry& entr
         return out;
     }
     collect(entry, symbol);
-    // 다른 프로젝트에서는 묶음 뿌리(맨 바깥은 가장 아래 레이어 선언, 스크립트 멤버는 가장 위 조상이나 패치 밖 멤버)로 찾는다.
-    // 모드에만 있는 자손 멤버도 묶음이 기본 파일의 조상 멤버까지 바꾸므로 뿌리의 파일로 다른 모드까지 넓힐지 정한다
+    // 다른 프로젝트에서는 묶음 뿌리(스크립트 멤버는 가장 위 조상의 멤버)로 찾는다. 모드에만 있는 자손 멤버도 묶음이 기본 파일의
+    // 조상 멤버까지 바꾸므로 뿌리의 파일로 다른 모드까지 넓힐지 정한다
     const std::vector<int> group = entry.project.NameGroup(symbol);
     const int root = group.empty() ? -1 : group.front();
     if (root < 0 || entry.project.Sym(root).file < 0) {

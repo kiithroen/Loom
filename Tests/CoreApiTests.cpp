@@ -1717,7 +1717,7 @@ script Runner {
     return true;
 }
 
-// 전역 상수는 선언 순서와 상관없이 참조하고, override 상수가 끌어온 상수의 의존도 먼저 평가하며, 순환은 한 번만 알린다.
+// 전역 상수는 선언 순서와 상관없이 참조하고, 뒤에 모이는 모드 파일의 상수가 끌어온 상수의 의존도 먼저 평가하며, 순환은 한 번만 알린다.
 // 요소에 오류가 있는 상수 배열도 길이만큼 요소를 가진다
 static bool TestConstOrderIndependence(std::string& reason) {
     std::string diag;
@@ -1736,17 +1736,17 @@ script Runner {
     }
 
     const std::string base = R"(
-const int A = 1;
+const int A = M;
 const int C = 3;
 const int D = C + 1;
 script Runner {
     initial state Go { enter { Emit(A); } }
 }
 )";
-    const std::string mod = "override const int A = D;\n";
+    const std::string mod = "const int M = D;\n";
     if (const auto got = CompileAndEmit({{"Base.loom", base, 0}, {"Mod.loom", mod, 1}}, diag); !got || *got != 3 + 1) {
-        reason = got ? std::format("override 가 끌어온 상수의 값이 다르다: {}", *got)
-                     : "override 가 끌어온 상수의 의존을 먼저 평가하지 않았다: " + diag;
+        reason = got ? std::format("모드 파일의 상수가 끌어온 상수의 값이 다르다: {}", *got)
+                     : "모드 파일의 상수가 끌어온 상수의 의존을 먼저 평가하지 않았다: " + diag;
         return false;
     }
 

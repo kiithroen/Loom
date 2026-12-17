@@ -1649,82 +1649,8 @@ script BadUp {
     return true;
 }
 
-// 상위 레이어 override const / const[] / fn / script 및 체이닝·오류 검사를 검증한다
-static bool TestOverrideLayers(std::string& reason) {
-    loom::Host host;
-    loom::AddStandardLibrary(host);
-    int64_t outVal = 0;
-    host.Bind("Emit(v)", [&](int64_t v) { outVal = v; });
-
-    const std::string baseSrc = R"(
-const int BASE_DMG = 10;
-const int[] STEPS = { 1, 2 };
-int Calc(int x) { return x + BASE_DMG; }
-script Boss {
-    int hp = 100;
-    int armor = 5;
-    initial state Idle {
-        enter { Emit(hp + armor + Calc(STEPS[1])); }
-    }
-}
-script MiniBoss : Boss {
-    initial state Idle {
-        enter { Emit(hp * 10 + armor); }
-    }
-}
-)";
-    // 파일명이 알파벳상 Base 보다 앞서더라도 layer 1/2 가 베이스 뒤에 적용되어야 한다
-    const std::string mod1Src = R"(
-override const int BASE_DMG = 25;
-override const int[] STEPS = { 3, 4, 5 };
-override int Calc(int x) { return x * 2 + BASE_DMG; }
-override script Boss {
-    int hp = 200;
-}
-)";
-    const std::string mod2Src = R"(
-override script Boss {
-    int armor = 15;
-}
-)";
-    const std::vector<loom::SourceUnit> units{
-        {"A_Mod1.loom", mod1Src, 1},
-        {"B_Mod2.loom", mod2Src, 2},
-        {"Z_Base.loom", baseSrc, 0},
-    };
-    loom::StringPool strings;
-    loom::CompileResult res = loom::CompileUnits(units, strings, host);
-    if (!res.module) {
-        reason = "override 컴파일 실패: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
-        return false;
-    }
-    auto sched = loom::Scheduler::Create(*res.module, host, strings);
-    sched->SpawnScript("Boss");
-    sched->Tick();
-    // hp=200, armor=15, Calc(STEPS[1]=4) = 4*2 + 25 = 33 -> 248
-    if (outVal != 248) {
-        reason = "override 결과가 다르다: " + std::to_string(outVal);
-        return false;
-    }
-    // 자식 MiniBoss 도 조상 Boss 의 override(hp=200, armor=15)를 상속해야 한다 -> 2015
-    sched->SpawnScript("MiniBoss");
-    sched->Tick();
-    if (outVal != 2015) {
-        reason = "조상 override 가 자식에 반영되지 않았다: " + std::to_string(outVal);
-        return false;
-    }
-
-    // layer 0 에서 override 사용 시 오류
-    const std::string badLayer0 = "const int X = 1;\noverride const int X = 2;\n";
-    loom::StringPool s2;
-    if (loom::CompileSource(badLayer0, s2, host).module != nullptr) {
-        reason = "layer 0 에서의 override 가 막혀야 한다";
-        return false;
-    }
-    return true;
-}
-
-// 서로 다른 파일에서 심볼 이름이 겹칠 때 최초 정의 위치가 진단에 포함되는지 검증한다
+// 서로 다른 파일에서 심볼 이름이 겹칠 때 최초 정의 위치가 진단에 포함되는지, 기본 파일과 모드 파일이 겹치면 파일 이름 순서와
+// 상관없이 모드 쪽 선언이 오류를 받는지 검증한다
 static bool TestDuplicateOriginDiag(std::string& reason) {
     loom::Host host;
     loom::AddStandardLibrary(host);
@@ -1740,6 +1666,20 @@ static bool TestDuplicateOriginDiag(std::string& reason) {
     const std::string& msg = res.diagnostics[0].message;
     if (msg.find("먼저 정의: Mods/A/Scripts/One.loom:1") == std::string::npos) {
         reason = "최초 정의 파일과 줄 번호가 누락되었다: " + msg;
+        return false;
+    }
+
+    // 모드 파일이 이름 순서로 기본 파일보다 앞에 와도 기본 선언을 먼저 모은다
+    const std::vector<loom::SourceUnit> modFirst{{"Mods/A/Scripts/A.loom", b, 1}, {"Scripts/Z.loom", a, 0}};
+    loom::StringPool layered;
+    loom::CompileResult res2 = loom::CompileUnits(modFirst, layered, host);
+    if (res2.module || res2.diagnostics.empty()) {
+        reason = "기본과 모드의 중복 스크립트 오류가 나야 한다";
+        return false;
+    }
+    const loom::Diagnostic& d = res2.diagnostics[0];
+    if (d.file != "Mods/A/Scripts/A.loom" || d.message.find("먼저 정의: Scripts/Z.loom:1") == std::string::npos) {
+        reason = "기본과 겹친 이름은 모드 파일의 선언이 오류를 받아야 한다: " + d.file + ": " + d.message;
         return false;
     }
     return true;
@@ -1845,7 +1785,7 @@ static bool TestLoadDirectoryIsolation(std::string& reason) {
     return true;
 }
 
-// 네임스페이스·override·격리 로드의 세부 엣지케이스(효과 섀도잉, 해석 타입 비교, 종속 상수 재평가, 리포트 인덱스/플래그)를 검증한다
+// 네임스페이스·격리 로드의 세부 엣지케이스(효과 섀도잉, 해석 타입 비교, 리포트 인덱스/플래그)를 검증한다
 static bool TestModEdgeCases(std::string& reason) {
     // 1) 네임스페이스 이름과 같은 object 인자/지역 변수의 Wait* 호스트 메서드 호출이 update 에서 막혀야 한다
     {
@@ -1876,7 +1816,8 @@ script S {
         }
     }
 
-    // 2) 네임스페이스 안(Stat)과 바깥(ModA.Stat)의 같은 타입 상속/오버라이드는 허용하고, 다른 네임스페이스의 동명 타입은 거부해야 한다
+    // 2) 상속으로 다시 선언한 필드·함수의 타입은 네임스페이스 안(Stat)과 바깥(ModA.Stat)에서 같은 타입이면 허용하고,
+    //    다른 네임스페이스의 동명 타입은 거부해야 한다
     {
         loom::Host host;
         loom::AddStandardLibrary(host);
@@ -1909,7 +1850,7 @@ script GoodSub : ModA.Base {
         loom::StringPool s1;
         if (!loom::CompileUnits(std::vector<loom::SourceUnit>{{"A.loom", modA, 0}, {"G.loom", goodSub, 0}}, s1, host)
                  .module) {
-            reason = "네임스페이스 내부 타입 Stat 을 외부 자식에서 ModA.Stat 으로 오버라이드할 수 있어야 한다";
+            reason = "네임스페이스 내부 타입 Stat 을 외부 자식에서 ModA.Stat 으로 다시 선언할 수 있어야 한다";
             return false;
         }
         loom::StringPool s2;
@@ -1920,41 +1861,7 @@ script GoodSub : ModA.Base {
         }
     }
 
-    // 3) 전역 const override 시 종속 상수가 새 값으로 재평가되고, override const 가 상위 레이어 상수도 참조할 수 있어야 한다
-    {
-        loom::Host host;
-        loom::AddStandardLibrary(host);
-        int64_t outVal = 0;
-        host.Bind("Emit(v)", [&](int64_t v) { outVal = v; });
-        const std::string baseSrc = R"(
-const int A = 10;
-const int B = A * 2;
-script Runner {
-    initial state Go { enter { Emit(B); } }
-}
-)";
-        const std::string modSrc = R"(
-const int MOD_BASE = 20;
-override const int A = MOD_BASE + 5;
-)";
-        loom::StringPool strings;
-        loom::CompileResult res =
-            loom::CompileUnits(std::vector<loom::SourceUnit>{{"Base.loom", baseSrc, 0}, {"Mod.loom", modSrc, 1}},
-                               strings, host);
-        if (!res.module) {
-            reason = "종속 상수 override 컴파일 실패: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
-            return false;
-        }
-        auto sched = loom::Scheduler::Create(*res.module, host, strings);
-        sched->SpawnScript("Runner");
-        sched->Tick();
-        if (outVal != 50) {
-            reason = "override const A=25 가 종속 상수 B=A*2 에 반영되어야 한다(실제: " + std::to_string(outVal) + ")";
-            return false;
-        }
-    }
-
-    // 4) ScriptRuntime 격리 경로의 CaseCollisionWarning::incomingLayer 보존, 같은 레이어 대소문자 중복, 핫 리로드 베이스 오류 anyModFailed
+    // 3) ScriptRuntime 격리 경로의 CaseCollisionWarning::incomingLayer 보존, 같은 레이어 대소문자 중복, 핫 리로드 베이스 오류 anyModFailed
     {
         static bool gBreakBase = false;
         gBreakBase = false;
@@ -2170,7 +2077,6 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);
     RunTest("Api/load_directory_mods", TestLoadDirectoryMods, passed, failed);
     RunTest("Api/namespace_and_private", TestNamespaceAndPrivate, passed, failed);
-    RunTest("Api/override_layers", TestOverrideLayers, passed, failed);
     RunTest("Api/duplicate_origin_diag", TestDuplicateOriginDiag, passed, failed);
     RunTest("Api/overlay_case_warning", TestOverlayCaseWarning, passed, failed);
     RunTest("Api/load_directory_isolation", TestLoadDirectoryIsolation, passed, failed);

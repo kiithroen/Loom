@@ -172,8 +172,8 @@ struct MergedScript {
 };
 
 // 같은 자리를 차지하는 멤버인가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다.
-// allowConstOverride 가 참이면(override script 레이어) 스크립트 const·const[] 도 같은 자리로 덮어쓴다
-static bool SameSlot(const Stmt& a, const Stmt& b, bool allowConstOverride = false) {
+// 스크립트 상수·상수 배열은 자리를 나누지 않아 조상과 이름이 겹치면 중복 오류다
+static bool SameSlot(const Stmt& a, const Stmt& b) {
     if (a.kind != b.kind) {
         return false;
     }
@@ -181,8 +181,6 @@ static bool SameSlot(const Stmt& a, const Stmt& b, bool allowConstOverride = fal
         case StmtKind::Var:
         case StmtKind::Function:
         case StmtKind::State: return a.name.text == b.name.text;
-        case StmtKind::Const:
-        case StmtKind::ConstArray: return allowConstOverride && a.name.text == b.name.text;
         case StmtKind::Handler:
             return a.token.kind == b.token.kind && (a.token.kind != TokenKind::KwOn || a.name.text == b.name.text);
         default: return false;
@@ -245,14 +243,14 @@ static bool SameSignature(const ModuleContext& context, const Stmt& a, const Stm
     return true;
 }
 
-// 상속 사슬을 뿌리부터 펼친다. 각 조상과 자기 자신의 override script 패치도 레이어 순서대로 겹쳐 쌓는다.
+// 상속 사슬을 뿌리부터 펼친다. 조상마다 한 층으로 겹쳐 쌓는다.
 // 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 어느 층이 initial 상태를 적으면 그 층의 것이 처음 상태다.
 // 같은 층 안에서 겹친 것은 덮어쓰지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다
 static std::optional<MergedScript> MergeScript(ModuleContext& context, const ScriptEntry& entry,
                                                std::span<const ScriptEntry> scripts) {
     auto findBaseEntry = [&](const ScriptEntry& cur) -> const ScriptEntry* {
-        const Token& baseName = cur.baseDecl->base;
-        const Token& baseQual = cur.baseDecl->baseQualifier;
+        const Token& baseName = cur.decl->base;
+        const Token& baseQual = cur.decl->baseQualifier;
         if (!baseQual.text.empty()) {
             for (const ScriptEntry& s : scripts) {
                 if (!s.isPrivate && s.ns == baseQual.text && s.shortName == baseName.text) {
@@ -282,8 +280,8 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
     };
 
     std::vector<const ScriptEntry*> chain{&entry};
-    while (!chain.back()->baseDecl->base.text.empty()) {
-        const Token& baseName = chain.back()->baseDecl->base;
+    while (!chain.back()->decl->base.text.empty()) {
+        const Token& baseName = chain.back()->decl->base;
         const ScriptEntry* base = findBaseEntry(*chain.back());
         if (!base) {
             context.AddError(baseName, std::format("없는 스크립트다: {}", baseName.text));
@@ -294,30 +292,17 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
             for (const ScriptEntry* s : chain) {
                 path += std::format("{} → ", s->shortName);
             }
-            context.AddError(entry.baseDecl->base, std::format("상속이 돈다: {}{}", path, base->shortName));
+            context.AddError(entry.decl->base, std::format("상속이 돈다: {}{}", path, base->shortName));
             return std::nullopt;
         }
         chain.push_back(base);
     }
     std::reverse(chain.begin(), chain.end());
 
-    struct LayerSpec {
-        const Stmt* decl;
-        bool isOverrideLayer;
-    };
-    std::vector<LayerSpec> layers;
-    for (const ScriptEntry* node : chain) {
-        layers.push_back({node->baseDecl, false});
-        for (const Stmt* patch : node->overrides) {
-            layers.push_back({patch, true});
-        }
-    }
-
     MergedScript merged;
     std::vector<size_t> layerOf;
-    for (size_t layer = 0; layer < layers.size(); layer++) {
-        const Stmt* layerDecl = layers[layer].decl;
-        const bool isOverrideLayer = layers[layer].isOverrideLayer;
+    for (size_t layer = 0; layer < chain.size(); layer++) {
+        const Stmt* layerDecl = chain[layer]->decl;
         bool declaresInitial = false;
         for (const StmtPtr& member : layerDecl->body) {
             declaresInitial |= member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial;
@@ -329,7 +314,7 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
             char initial = member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial ? 1 : 0;
             size_t slot = merged.members.size();
             for (size_t i = 0; i < merged.members.size(); i++) {
-                if (layerOf[i] < layer && SameSlot(*merged.members[i], *member, isOverrideLayer)) {
+                if (layerOf[i] < layer && SameSlot(*merged.members[i], *member)) {
                     slot = i;
                     break;
                 }
@@ -341,21 +326,11 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
                 continue;
             }
             const Stmt& inherited = *merged.members[slot];
-            if ((member->kind == StmtKind::Var || member->kind == StmtKind::Const ||
-                 member->kind == StmtKind::ConstArray) &&
+            if (member->kind == StmtKind::Var &&
                 !SameResolvedType(context, inherited.token, inherited.arrayType, inherited.typeQualifier,
                                   inherited.name.file, member->token, member->arrayType, member->typeQualifier,
                                   member->name.file)) {
-                if (member->kind == StmtKind::Var) {
-                    context.AddError(member->name,
-                                     std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
-                } else if (member->kind == StmtKind::Const) {
-                    context.AddError(member->name,
-                                     std::format("상수 {} 의 타입이 덮어쓰는 대상과 다르다", member->name.text));
-                } else {
-                    context.AddError(member->name,
-                                     std::format("상수 배열 {} 의 타입이 덮어쓰는 대상과 다르다", member->name.text));
-                }
+                context.AddError(member->name, std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
                 continue;
             }
             if (member->kind == StmtKind::Function && !SameSignature(context, inherited, *member)) {
@@ -375,7 +350,7 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
 
 // 스크립트 하나의 이름·필드·상태를 모은다. 이름이 겹치면 오류다
 void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<const ScriptEntry> scripts) {
-    const Stmt& decl = *entry.baseDecl;
+    const Stmt& decl = *entry.decl;
     auto collides = [&](bool isPrivate, std::string_view ns, int file, std::string_view shortName,
                         bool otherPrivate, std::string_view otherNs, int otherFile,
                         std::string_view otherShort) -> bool {
@@ -466,7 +441,7 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
     }
     const std::string_view fullName = context.MakeSymbolName(entry.ns, entry.shortName, entry.isPrivate, entry.declFile);
     ScriptContext script{fullName, static_cast<int>(context.scripts.size()), &decl, {}, {}, {}, {}, {}, {}, {},
-                         entry.shortName, entry.ns, entry.declFile, entry.declLine, entry.lastLayer, entry.isPrivate};
+                         entry.shortName, entry.ns, entry.declFile, entry.declLine, entry.isPrivate};
     // 필드와 함수는 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지)
     std::vector<std::string_view> names;
     auto duplicateName = [&](std::string_view name, int memberFile) {
@@ -493,8 +468,7 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
             Type retType = tc.ResolveType(member->token, true, member->arrayType, member->typeQualifier);
             context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
                                          retType, member->token.kind == TokenKind::KwVoid && !member->arrayType,
-                                         member, script.index, name.text, {}, name.file, name.line,
-                                         context.FileLayer(name.file), false});
+                                         member, script.index, name.text, {}, name.file, name.line, false});
         } else if (member->kind == StmtKind::Var) {
             if (duplicateName(name.text, name.file)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));

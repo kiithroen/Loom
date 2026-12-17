@@ -30,7 +30,9 @@ struct CompileResult {
 struct SourceUnit {
     std::string name;         // 오류·스택 트레이스에 보일 파일 이름
     std::string_view source;  // 원문. CompileUnits 가 끝날 때까지 살아 있어야 한다
-    int layer = 0;            // 레이어 번호(0: 기본 스크립트, 1 이상: 모드 레이어 순서)
+    // 레이어 번호(0: 기본 스크립트, 1 이상: 모드 레이어 순서). 선언은 낮은 레이어부터 모으므로 이름이 겹치면
+    // 높은 레이어(모드) 쪽 선언이 중복 오류를 받는다
+    int layer = 0;
 };
 
 // 단일 소스 문자열을 Lex → Parse → Compile 하여 Module 하나로 컴파일한다.

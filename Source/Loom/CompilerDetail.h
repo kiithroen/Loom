@@ -251,7 +251,6 @@ struct FunctionInfo {
     std::string_view ns{};           // 소속 네임스페이스(전역이면 비어 있다)
     int declFile = -1;               // 선언된 파일 인덱스
     int declLine = 0;                // 선언된 줄 번호
-    int declLayer = 0;               // 선언(또는 마지막 override)된 레이어 번호
     bool isPrivate = false;          // 파일 비공개 여부
 
     // 멈출 수 있는가·go 할 수 있는가(InferEffects). 직접 그러거나(wait, 멈추는 호스트 함수, go), 그런 함수를 부르면 그렇다.
@@ -301,7 +300,6 @@ struct ConstInfo {
     std::string_view ns{};
     int declFile = -1;
     int declLine = 0;
-    int declLayer = 0;
     bool isPrivate = false;
 };
 
@@ -319,7 +317,6 @@ struct ConstArrayInfo {
     std::string_view ns{};
     int declFile = -1;
     int declLine = 0;
-    int declLayer = 0;
     bool isPrivate = false;
 };
 
@@ -338,7 +335,6 @@ struct RecordInfo {
     std::string_view ns{};
     int declFile = -1;
     int declLine = 0;
-    int declLayer = 0;
     bool isPrivate = false;
 
     int FindField(std::string_view field) const {
@@ -359,7 +355,6 @@ struct EnumInfo {
     std::string_view ns{};
     int declFile = -1;
     int declLine = 0;
-    int declLayer = 0;
     bool isPrivate = false;
 
     const int64_t* FindMember(std::string_view member) const {
@@ -388,19 +383,16 @@ struct ScriptContext {
     std::string_view ns{};
     int declFile = -1;
     int declLine = 0;
-    int declLayer = 0;
     bool isPrivate = false;
 };
 
-// 기본 스크립트 선언과 상위 레이어 override 패치 목록을 묶는다
+// 모은 스크립트 선언 하나. 모든 스크립트를 먼저 모아 두므로 조상을 선언 순서와 상관없이 찾는다
 struct ScriptEntry {
-    const Stmt* baseDecl = nullptr;
-    std::vector<const Stmt*> overrides;
+    const Stmt* decl = nullptr;
     std::string_view shortName{};
     std::string_view ns{};
     int declFile = -1;
     int declLine = 0;
-    int lastLayer = 0;
     bool isPrivate = false;
 };
 

@@ -142,7 +142,6 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Const:
             out += "(";
             if (s.isPrivate) out += "private ";
-            if (s.isOverride) out += "override ";
             out += "const ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
@@ -158,7 +157,6 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::ConstArray:
             out += "(";
             if (s.isPrivate) out += "private ";
-            if (s.isOverride) out += "override ";
             out += "const-array ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
@@ -278,7 +276,6 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             // (func 반환타입 이름 (타입 인자) …) 다음 줄에 몸통
             out += "(";
             if (s.isPrivate) out += "private ";
-            if (s.isOverride) out += "override ";
             out += "func ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
@@ -336,7 +333,6 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Script:
             out += "(";
             if (s.isPrivate) out += "private ";
-            if (s.isOverride) out += "override ";
             out += "script ";
             out += s.name.text;
             if (!s.base.text.empty()) {

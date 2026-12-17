@@ -511,9 +511,8 @@ bool RunLspServerRoundTripTest(std::string& reason) {
                   "인자 타입 오류의 진단: " + diagnostics);
 }
 
-// 모드 폴더(<매니페스트 폴더>/Mods/<모드>/Scripts)의 파일은 기본 Scripts 위에 그 모드를 얹은 프로젝트로 묶는다: 기본 파일의 상수로 가고,
-// override 선언 이름에서도 기본 파일의 선언으로 가며, 같은 상대 경로의 기본 파일은 모드 파일로 바뀌어 스크립트 이름이 겹치지 않고,
-// 진단은 모드 폴더 파일에만 보낸다
+// 모드 폴더(<매니페스트 폴더>/Mods/<모드>/Scripts)의 파일은 기본 Scripts 위에 그 모드를 얹은 프로젝트로 묶는다: 바꾼 파일과 모드에만 있는
+// 파일 모두 기본 파일의 상수로 가고, 같은 상대 경로의 기본 파일은 모드 파일로 바뀌어 스크립트 이름이 겹치지 않고, 진단은 모드 폴더 파일에만 보낸다
 bool RunLspModProjectTest(std::string& reason) {
     fs::path dir = fs::temp_directory_path() / "loom_lsp_mod_test";
     std::error_code ec;
@@ -531,7 +530,7 @@ bool RunLspModProjectTest(std::string& reason) {
     const std::string enemy = script("Enemy", "int hp = SPEED;");
     std::ofstream(mod / "enemy.loom", std::ios::binary) << enemy;
     std::ofstream(mod / "Enemies" / "bat.loom", std::ios::binary) << script("Bat", "int hp = SPEED + true;");  // 타입 오류
-    const std::string tune = "override const int SPEED = 4;\n";
+    const std::string tune = "const int FAST = SPEED * 2;\n";
     std::ofstream(mod / "tune.loom", std::ios::binary) << tune;
 
     const std::string uri = Uri(mod / "enemy.loom");
@@ -558,9 +557,9 @@ bool RunLspModProjectTest(std::string& reason) {
     if (const loom::JsonValue* m = ResponseTo(messages, 2)) {
         Flatten(*m, definition);
     }
-    std::string overrideDefinition;
+    std::string tuneDefinition;
     if (const loom::JsonValue* m = ResponseTo(messages, 4)) {
-        Flatten(*m, overrideDefinition);
+        Flatten(*m, tuneDefinition);
     }
     // URI 꼬리 → 그 URI 로 마지막에 보낸 진단 수
     std::map<std::string, size_t> published;
@@ -582,11 +581,11 @@ bool RunLspModProjectTest(std::string& reason) {
     };
     return Expect(definition.find("/Scripts/consts.loom") != std::string::npos && definition.find("Mods") == std::string::npos,
                   reason, "모드 파일의 SPEED 는 기본 폴더의 consts.loom 으로 간다: " + definition) &&
-           Expect(overrideDefinition.find("/Scripts/consts.loom") != std::string::npos &&
-                      overrideDefinition.find("Mods") == std::string::npos,
-                  reason, "override const SPEED 에서 정의로 가면 기본 폴더의 consts.loom 이다: " + overrideDefinition) &&
+           Expect(tuneDefinition.find("/Scripts/consts.loom") != std::string::npos &&
+                      tuneDefinition.find("Mods") == std::string::npos,
+                  reason, "모드에만 있는 파일의 SPEED 도 기본 폴더의 consts.loom 으로 간다: " + tuneDefinition) &&
            Expect(count("/Mods/More/Scripts/tune.loom") == "0", reason,
-                  "override 선언 파일은 진단이 없다: " + count("/Mods/More/Scripts/tune.loom")) &&
+                  "모드에만 있는 오류 없는 파일은 진단이 없다: " + count("/Mods/More/Scripts/tune.loom")) &&
            Expect(count("/Mods/More/Scripts/enemy.loom") == "0", reason,
                   "기본 enemy.loom 을 바꾼 모드 파일은 이름이 겹치지 않아 진단이 없다: " + count("/Mods/More/Scripts/enemy.loom")) &&
            Expect(count("/Mods/More/Scripts/Enemies/bat.loom") != "0" && count("/Mods/More/Scripts/Enemies/bat.loom") != "없음", reason,
@@ -595,10 +594,10 @@ bool RunLspModProjectTest(std::string& reason) {
                   "모드 프로젝트는 기본 폴더 파일의 진단을 보내지 않는다");
 }
 
-// 기본 폴더 파일의 선언을 바꾸면 같은 매니페스트의 모드 폴더 파일(쓴 자리, override 선언, 기본 파일을 같은 상대 경로로 통째로 바꾼
-// 모드 파일)도 함께 바뀌어 기본과 모드마다의 묶음이 모두 오류 없이 컴파일된다. 모드의 override 선언에서 바꿔도 같은 파일을 고치고,
-// 참조 찾기도 모든 모드 폴더를 본다. 한 모드에만 있는 파일의 선언은 다른 모드의 같은 이름과 묶지 않는다. 모드에만 있는 자손 스크립트의
-// 멤버에서 바꾸면 묶음이 기본 파일의 조상 멤버까지 바꾸므로 다른 모드의 패치 멤버와 모드가 바꾼 파일의 같은 자리도 함께 바꾼다
+// 기본 폴더 파일의 선언을 바꾸면 같은 매니페스트의 모드 폴더 파일(쓴 자리, 기본 파일을 같은 상대 경로로 통째로 바꾼 모드 파일)도
+// 함께 바뀌어 기본과 모드마다의 묶음이 모두 오류 없이 컴파일된다. 모드 파일의 쓴 자리에서 바꿔도 같은 파일을 고치고, 참조 찾기도
+// 모든 모드 폴더를 본다. 한 모드에만 있는 파일의 선언은 다른 모드의 같은 이름과 묶지 않는다. 모드에만 있는 자손 스크립트의 멤버에서
+// 바꾸면 묶음이 기본 파일의 조상 멤버까지 바꾸므로 다른 모드의 자손 멤버와 모드가 바꾼 파일의 같은 자리도 함께 바꾼다
 bool RunLspModRenameTest(std::string& reason) {
     fs::path dir = fs::temp_directory_path() / "loom_lsp_mod_rename_test";
     std::error_code ec;
@@ -608,10 +607,9 @@ bool RunLspModRenameTest(std::string& reason) {
                                 "    void Ping(int n) { hp += n; }\n"
                                 "    initial state Idle { enter { hp = Boost(hp); Ping(1); } }\n}\n"},
         {"Scripts/use.loom", "int Twice() { return Boost(2) * 2; }\n"},
-        {"Mods/A/Scripts/a.loom", "override int Boost(int x) { return x + 2; }\nint Own() { return Boost(4); }\n"
-                                  "script Sub : Boss {\n    void Ping(int n) { hp = n; }\n}\n"},
+        {"Mods/A/Scripts/a.loom", "int Own() { return Boost(4); }\nscript Sub : Boss {\n    void Ping(int n) { hp = n; }\n}\n"},
         {"Mods/B/Scripts/b.loom", "int Own() { return 2; }\nint Thrice() { return Boost(3) * Own(); }\n"
-                                  "override script Boss {\n    void Ping(int n) { hp = n * 2; }\n}\n"},
+                                  "script Sub2 : Boss {\n    void Ping(int n) { hp = n * 2; }\n}\n"},
         {"Mods/C/Scripts/common.loom", "int Boost(int x) { return x; }\nscript Boss {\n    int hp = 0;\n"
                                        "    void Ping(int n) { hp -= n; }\n"
                                        "    initial state Idle { enter { hp = Boost(hp); Ping(2); } }\n}\n"},
@@ -743,11 +741,11 @@ bool RunLspModRenameTest(std::string& reason) {
     const auto fromMember = changesOf(7);
     const std::string boostProblems = applyAndCompile(fromBase, "Boost", "Lift");
     const std::string pingProblems = applyAndCompile(fromMember, "Ping", "Poke");
-    const std::string all = "Mods/A/Scripts/a.loom(2) Mods/B/Scripts/b.loom(1) Mods/C/Scripts/common.loom(2) "
+    const std::string all = "Mods/A/Scripts/a.loom(1) Mods/B/Scripts/b.loom(1) Mods/C/Scripts/common.loom(2) "
                             "Scripts/common.loom(2) Scripts/use.loom(1) ";
     return Expect(keys(fromBase) == all, reason, "기본 폴더에서 바꾸면 모든 모드 폴더의 같은 이름을 고친다: " + keys(fromBase)) &&
            Expect(boostProblems.empty(), reason, "기본 폴더에서 Boost 를 바꾼 뒤: " + boostProblems) &&
-           Expect(keys(fromMod) == all, reason, "모드의 override 선언에서 바꿔도 같은 파일을 고친다: " + keys(fromMod)) &&
+           Expect(keys(fromMod) == all, reason, "모드 파일의 쓴 자리에서 바꿔도 같은 파일을 고친다: " + keys(fromMod)) &&
            Expect(references.find("/Mods/A/Scripts/a.loom") != std::string::npos &&
                       references.find("/Mods/B/Scripts/b.loom") != std::string::npos &&
                       references.find("/Mods/C/Scripts/common.loom") != std::string::npos,
@@ -1060,8 +1058,8 @@ bool RunLspSkipDirsTest(std::string& reason) {
            Expect(symbols.find("Ignored") == std::string::npos, reason, "건너뛴 폴더 심볼 제외: " + symbols);
 }
 
-// namespace·private·override 키워드 호버, 한정 이름 정의 이동·완성·인자 도움말, override script 상속 연동을 확인한다
-bool RunLspNamespacePrivateOverrideTest(std::string& reason) {
+// namespace·private 키워드 호버, 한정 이름 정의 이동·완성·인자 도움말, 다른 파일 조상의 멤버 찾기를 확인한다
+bool RunLspNamespacePrivateTest(std::string& reason) {
     loom::FakeWorld world;
     loom::Host host = MakeLspHost(world);
     const std::string baseSrc = R"(private const int SECRET = 100;
@@ -1082,7 +1080,7 @@ script Laser : Boss {
 }
 )";
     const std::string userSrc = R"(const ModA.Stat DEF_STAT = { dmg = ModA.BONUS };
-override script Boss {
+script Rager : Boss {
     int hp = 200;
     state Rage {
         enter {
@@ -1111,10 +1109,8 @@ script Sub : ModA.Laser {
     // 1) 새 키워드 호버 설명(IsKeyword·KeywordDoc)
     auto hNs = project.Hover(1, at(1, modASrc, "namespace"));
     auto hPriv = project.Hover(0, at(0, baseSrc, "private"));
-    auto hOv = project.Hover(2, at(2, userSrc, "override"));
     if (!Expect(hNs && hNs->markdown.find("네임스페이스") != std::string::npos, reason, "namespace 키워드 호버") ||
-        !Expect(hPriv && hPriv->markdown.find("비공개") != std::string::npos, reason, "private 키워드 호버") ||
-        !Expect(hOv && hOv->markdown.find("덮어쓴다") != std::string::npos, reason, "override 키워드 호버")) {
+        !Expect(hPriv && hPriv->markdown.find("비공개") != std::string::npos, reason, "private 키워드 호버")) {
         return false;
     }
 
@@ -1141,13 +1137,13 @@ script Sub : ModA.Laser {
         return false;
     }
 
-    // 4) override script Boss 안에서 베이스 Boss 의 필드(armor)와 상태(Idle) 정의 이동
+    // 4) 자손 Rager 안에서 다른 파일의 조상 Boss 필드(armor)와 상태(Idle) 정의 이동
     int armorId = project.SymbolAt(2, at(2, userSrc, "armor ="));
     int idleId = project.SymbolAt(2, at(2, userSrc, "go Idle", 3));
     if (!Expect(armorId >= 0 && project.Sym(armorId).file == 0 && project.Sym(armorId).name == "armor", reason,
-                "override script 안에서 베이스 필드 armor 정의 이동") ||
+                "자손 안에서 조상 필드 armor 정의 이동") ||
         !Expect(idleId >= 0 && project.Sym(idleId).file == 0 && project.Sym(idleId).name == "Idle", reason,
-                "override script 안에서 베이스 상태 Idle 정의 이동")) {
+                "자손 안에서 조상 상태 Idle 정의 이동")) {
         return false;
     }
 
@@ -1162,7 +1158,7 @@ script Sub : ModA.Laser {
            Expect(sig && sig->label.find("Compute(") != std::string::npos, reason, "ModA.Compute 인자 도움말");
 }
 
-// 이름 바꾸기의 새 이름은 렉서 키워드 표의 철자(namespace·private·override 포함)와 언어 내장 이름을 거부하고, 그 밖의 이름은 받는다
+// 이름 바꾸기의 새 이름은 렉서 키워드 표의 철자(namespace·private 포함)와 언어 내장 이름을 거부하고, 그 밖의 이름은 받는다
 bool RunLspRenameKeywordTest(std::string& reason) {
     fs::path dir = fs::temp_directory_path() / "loom_lsp_rename_keyword_test";
     std::error_code ec;
@@ -1175,7 +1171,7 @@ bool RunLspRenameKeywordTest(std::string& reason) {
     const std::string uri = Uri(dir / "Scripts" / "a.loom");
     const int col = static_cast<int>(std::string_view("const int ").size());
 
-    const std::vector<std::string> rejected = {"namespace", "private", "override", "script", "TickRate"};
+    const std::vector<std::string> rejected = {"namespace", "private", "script", "TickRate"};
     std::string in;
     in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
     in += Notification("initialized", "{}");
@@ -1208,43 +1204,14 @@ bool RunLspRenameKeywordTest(std::string& reason) {
                   "키워드가 아닌 새 이름은 받는다: " + accepted);
 }
 
-// 기본(레이어 0) 위에 override 를 두 층 얹는다. 함수·script 는 레이어 2 → 1 → 기본 체인이고, 상수·상수 배열은 레이어 1 만 덮는다.
-// 레이어 1 의 override script 가 더한 필드 rage 는 레이어 2 의 패치와 자손 Elite 에서 쓴다
-constexpr std::string_view kLayerBase = R"(const int SPEED = 3;
-const int[] TABLE = { 1, 2 };
-int Bonus(int x) { return x + SPEED + TABLE[0]; }
-script Boss {
-    int hp = SPEED;
-    initial state Idle {}
-}
-script Minion : Boss {
-    initial state Run { enter { hp = Bonus(SPEED); } }
-}
-)";
-constexpr std::string_view kLayerMod1 = R"(override const int SPEED = 5;
-override const int[] TABLE = { 3, 4 };
-override int Bonus(int x) { return x * 2 + TABLE[1]; }
-override script Boss {
-    int rage = 1;
-    state Angry { enter { hp = Bonus(rage); } }
-}
-)";
-constexpr std::string_view kLayerMod2 = R"(override int Bonus(int x) { return x + 1; }
-override script Boss {
-    state Calm { enter { rage = 0; go Idle; } }
-}
-script Elite : Boss {
-    initial state Hunt { enter { rage = Bonus(SPEED); } }
-}
-)";
-
-struct LayerFixture {
+// 테스트용 프로젝트 하나. inputs 는 Build 에 준 파일 묶음이고 이름 바꾸기 편집을 그 사본에 적용한다
+struct ProjectFixture {
     loom::FakeWorld world;
     loom::Host host = MakeLspHost(world);
     std::vector<Project::FileInput> inputs;
     Project project;
 
-    explicit LayerFixture(std::vector<Project::FileInput> files) : inputs(files) { project.Build(std::move(files), host); }
+    explicit ProjectFixture(std::vector<Project::FileInput> files) : inputs(files) { project.Build(std::move(files), host); }
 
     // file 의 needle 첫 자리 안쪽(offset 바이트 뒤)의 이름이 가리키는 선언
     int SymbolAt(int file, std::string_view needle, int offset = 1) const {
@@ -1295,78 +1262,6 @@ bool HasDeclarationOf(const Project& project, const std::vector<loom::lsp::Symbo
                        [&](const auto& r) { return r.file == s.file && r.pos == s.pos && r.declaration; });
 }
 
-// override 선언과 그것이 덮어쓰는 아래 레이어 선언(체인 포함)은 한 이름이다: 참조가 같고, 이름 바꾸기가 함께 바꿔 컴파일이 깨지지 않으며,
-// override 선언에서 정의로 가면 가장 아래 레이어 선언이다. 함수·상수·상수 배열·script 를 본다
-bool RunLspOverrideGroupTest(std::string& reason) {
-    LayerFixture fx({{"base.loom", std::string(kLayerBase), 0},
-                     {"mod1.loom", std::string(kLayerMod1), 1},
-                     {"mod2.loom", std::string(kLayerMod2), 2}});
-    if (std::vector<loom::Diagnostic> d = fx.project.Compile(); !d.empty()) {
-        reason = "레이어 픽스처가 컴파일되어야 한다: " + d.front().message;
-        return false;
-    }
-    const Project& p = fx.project;
-
-    // 함수: 레이어 2 → 1 → 기본
-    const int bonus0 = fx.SymbolAt(0, "Bonus(int");
-    const int bonus1 = fx.SymbolAt(1, "Bonus(int");
-    const int bonus2 = fx.SymbolAt(2, "Bonus(int");
-    const std::vector<loom::lsp::SymbolLocation> bonusRefs = p.References(bonus0, true);
-    if (!Expect(bonus0 >= 0 && bonus1 >= 0 && bonus2 >= 0 && bonus0 != bonus1 && bonus1 != bonus2, reason,
-                "Bonus 선언 셋은 각자 심볼이다") ||
-        !Expect(HasDeclarationOf(p, bonusRefs, bonus1) && HasDeclarationOf(p, bonusRefs, bonus2), reason,
-                "기본 Bonus 의 참조에 override 선언 둘이 있다") ||
-        !Expect(SameLocations(bonusRefs, p.References(bonus1, true)) && SameLocations(bonusRefs, p.References(bonus2, true)),
-                reason, "체인의 어느 선언에서 찾아도 참조가 같다") ||
-        !Expect(p.References(bonus2, false).size() == 3, reason, "선언을 빼면 쓰인 자리 셋(Minion·Angry·Elite)") ||
-        !Expect(p.DefinitionOf(bonus1) == bonus0 && p.DefinitionOf(bonus2) == bonus0 && p.DefinitionOf(bonus0) == bonus0,
-                reason, "override 함수 선언의 정의는 기본 선언") ||
-        !fx.RenameCompiles(bonus2, "Reward", reason)) {
-        return false;
-    }
-
-    // 상수·상수 배열: 레이어 1 만 덮는다. 쓰인 자리는 기본 선언에 묶인다
-    const int speed0 = fx.SymbolAt(0, "SPEED = 3");
-    const int speed1 = fx.SymbolAt(1, "SPEED = 5");
-    const int table0 = fx.SymbolAt(0, "TABLE = {");
-    const int table1 = fx.SymbolAt(1, "TABLE = {");
-    const int tableUse = fx.SymbolAt(1, "TABLE[1]");
-    if (!Expect(speed1 >= 0 && HasDeclarationOf(p, p.References(speed0, true), speed1) &&
-                    SameLocations(p.References(speed0, true), p.References(speed1, true)),
-                reason, "override 상수와 기본 상수의 참조가 같다") ||
-        !Expect(p.DefinitionOf(speed1) == speed0, reason, "override 상수 선언의 정의는 기본 선언") ||
-        !Expect(tableUse == table0 && table1 >= 0 && HasDeclarationOf(p, p.References(tableUse, true), table1), reason,
-                "상수 배열을 쓴 자리는 기본 선언을 가리키고 참조에 override 선언이 있다") ||
-        !Expect(p.DefinitionOf(table1) == table0, reason, "override 상수 배열 선언의 정의는 기본 선언") ||
-        !fx.RenameCompiles(speed0, "PACE", reason) || !fx.RenameCompiles(tableUse, "ROWS", reason)) {
-        return false;
-    }
-
-    // script: 레이어 2 → 1 → 기본. 조상 이름(Minion·Elite 의 : Boss)도 함께 바뀐다
-    const int boss0 = fx.SymbolAt(0, "Boss {");
-    const int boss1 = fx.SymbolAt(1, "Boss {");
-    const int boss2 = fx.SymbolAt(2, "Boss {");
-    const std::vector<loom::lsp::SymbolLocation> bossRefs = p.References(boss1, true);
-    if (!Expect(HasDeclarationOf(p, bossRefs, boss0) && HasDeclarationOf(p, bossRefs, boss2) &&
-                    SameLocations(bossRefs, p.References(boss0, true)) && SameLocations(bossRefs, p.References(boss2, true)),
-                reason, "override script 와 기본 script 의 참조가 같다") ||
-        !Expect(p.References(boss0, false).size() == 2, reason, "선언을 빼면 조상 이름 둘(Minion·Elite)") ||
-        !Expect(p.DefinitionOf(boss1) == boss0 && p.DefinitionOf(boss2) == boss0, reason,
-                "override script 선언의 정의는 기본 script") ||
-        !fx.RenameCompiles(boss1, "Chief", reason)) {
-        return false;
-    }
-
-    // override script 패치의 멤버: 기본에 있는 이름은 기본 선언으로, 패치가 더한 이름은 패치에서 찾는다(다른 패치와 자손 포함)
-    const int hpInPatch = fx.SymbolAt(1, "hp = Bonus");
-    const int rage = fx.SymbolAt(1, "rage = 1");
-    return Expect(hpInPatch >= 0 && p.Sym(hpInPatch).file == 0 && p.Sym(hpInPatch).kind == SymbolKind::Field, reason,
-                  "패치 안의 hp 는 기본 Boss 의 필드") &&
-           Expect(rage >= 0 && fx.SymbolAt(2, "rage = 0") == rage, reason, "레이어 2 패치의 rage 는 레이어 1 패치의 필드") &&
-           Expect(fx.SymbolAt(2, "rage = Bonus") == rage, reason, "자손 Elite 의 rage 는 레이어 1 패치의 필드") &&
-           Expect(fx.SymbolAt(2, "Idle;") == fx.SymbolAt(0, "Idle {}"), reason, "패치의 go Idle 은 기본 Boss 의 상태");
-}
-
 // 점 앞 이름은 컴파일러처럼 값 이름(지역·필드·상수·enum)만 같은 이름의 네임스페이스를 가린다. 함수 이름은 가리지 않는다
 bool RunLspNamespaceReceiverTest(std::string& reason) {
     loom::FakeWorld world;
@@ -1413,14 +1308,8 @@ bool IsOneName(const Project& p, const std::vector<int>& members, std::string& r
     return true;
 }
 
-// text 에서 needle 이 처음 나오는 줄(1 부터)
-int LineOf(std::string_view text, std::string_view needle) {
-    const size_t at = text.find(needle);
-    return at == std::string_view::npos ? 0 : 1 + static_cast<int>(std::count(text.begin(), text.begin() + at, '\n'));
-}
-
-// 조상 Mob ← Boss ← Elite 와 레이어 1 의 override script Boss 패치. 필드 stun·함수 Hit·상태 Stagger 는 세 층 이상이 같은 자리로
-// 다시 선언하고, 상태 Chase 는 자손 Elite 가, 스크립트 상수 ARMOR 는 패치가 덮어쓴다
+// 조상 Mob ← Boss ← Elite. 필드 stun·상태 Stagger 는 Mob 과 Boss 가, 함수 Hit 는 셋이 같은 자리로 다시 선언하고,
+// 상태 Chase 는 자손 Elite 가 덮어쓴다
 constexpr std::string_view kSlotBase = R"(script Mob {
     int stun = 2;
     void Hit(int damage) { stun -= damage; }
@@ -1438,13 +1327,6 @@ script Elite : Boss {
     state Chase { update { if (stun > 0) { go Stagger; } } }
 }
 )";
-constexpr std::string_view kSlotPatch = R"(override script Boss {
-    int stun = 6;
-    const int ARMOR = 2;
-    void Hit(int damage) { stun -= damage * ARMOR; }
-    state Stagger { enter { go Chase; } }
-}
-)";
 // 컴파일러가 덮어쓰지 않는 겹침(상속에서 겹친 상수·시그널, 타입이 다른 필드)은 오류다
 constexpr std::string_view kSlotClash = R"(script Base {
     const int K = 1;
@@ -1457,12 +1339,11 @@ script Child : Base {
 }
 )";
 
-// 자손 스크립트와 override script 패치가 컴파일러의 같은 자리로 다시 선언한 멤버는 조상 쪽 멤버와 한 이름이다: 참조가 서로를 포함하고,
-// 어느 멤버에서 이름을 바꿔도 묶음 전체가 바뀌어 컴파일이 깨지지 않는다(빠뜨리면 자손 멤버가 새 멤버가 되어 동작이 몰래 바뀐다).
-// 쓰인 자리는 가장 가까운 선언을 가리키고, 정의로 이동은 자손 멤버면 그 자신, 패치 멤버면 그것이 덮어쓰는 선언이다.
-// 컴파일러가 덮어쓰지 않는 겹침은 묶지 않는다
+// 자손 스크립트가 컴파일러의 같은 자리로 다시 선언한 멤버는 조상 쪽 멤버와 한 이름이다: 참조가 서로를 포함하고, 어느 멤버에서
+// 이름을 바꿔도 묶음 전체가 바뀌어 컴파일이 깨지지 않는다(빠뜨리면 자손 멤버가 새 멤버가 되어 동작이 몰래 바뀐다).
+// 쓰인 자리는 가장 가까운 선언을 가리킨다. 컴파일러가 덮어쓰지 않는 겹침은 묶지 않는다
 bool RunLspMemberSlotGroupTest(std::string& reason) {
-    LayerFixture fx({{"units.loom", std::string(kSlotBase), 0}, {"patch.loom", std::string(kSlotPatch), 1}});
+    ProjectFixture fx({{"units.loom", std::string(kSlotBase)}});
     if (std::vector<loom::Diagnostic> d = fx.project.Compile(); !d.empty()) {
         reason = "같은 자리 픽스처가 컴파일되어야 한다: " + d.front().message;
         return false;
@@ -1470,42 +1351,29 @@ bool RunLspMemberSlotGroupTest(std::string& reason) {
     const Project& p = fx.project;
     const int stunMob = fx.SymbolAt(0, "stun = 2");
     const int stunBoss = fx.SymbolAt(0, "stun = 4");
-    const int stunPatch = fx.SymbolAt(1, "stun = 6");
     const int hitMob = fx.SymbolAt(0, "Hit(int damage) { stun -= damage; }");
     const int hitBoss = fx.SymbolAt(0, "Hit(int damage) { stun -= damage - ARMOR");
     const int hitElite = fx.SymbolAt(0, "Hit(int damage) { stun = damage");
-    const int hitPatch = fx.SymbolAt(1, "Hit(int");
     const int staggerMob = fx.SymbolAt(0, "Stagger { enter { wait");
     const int staggerBoss = fx.SymbolAt(0, "Stagger { enter { Hit");
-    const int staggerPatch = fx.SymbolAt(1, "Stagger {");
     const int chaseMob = fx.SymbolAt(0, "Chase { enter");
     const int chaseElite = fx.SymbolAt(0, "Chase { update");
-    const int armorBoss = fx.SymbolAt(0, "ARMOR = 1");
-    const int armorPatch = fx.SymbolAt(1, "ARMOR = 2");
-    if (!IsOneName(p, {stunMob, stunBoss, stunPatch}, reason, "필드 stun") ||
-        !IsOneName(p, {hitMob, hitBoss, hitElite, hitPatch}, reason, "함수 Hit") ||
-        !IsOneName(p, {staggerMob, staggerBoss, staggerPatch}, reason, "상태 Stagger") ||
-        !IsOneName(p, {chaseMob, chaseElite}, reason, "상태 Chase") ||
-        !IsOneName(p, {armorBoss, armorPatch}, reason, "패치가 덮어쓴 스크립트 상수 ARMOR")) {
+    if (!IsOneName(p, {stunMob, stunBoss}, reason, "필드 stun") ||
+        !IsOneName(p, {hitMob, hitBoss, hitElite}, reason, "함수 Hit") ||
+        !IsOneName(p, {staggerMob, staggerBoss}, reason, "상태 Stagger") ||
+        !IsOneName(p, {chaseMob, chaseElite}, reason, "상태 Chase")) {
         return false;
     }
-    // 조상·자손·패치 어느 멤버에서 바꿔도 묶음 전체가 바뀐다
+    // 조상·가운데·자손 어느 멤버에서 바꿔도 묶음 전체가 바뀐다
     if (!fx.RenameCompiles(stunBoss, "daze", reason) || !fx.RenameCompiles(hitElite, "Strike", reason) ||
-        !fx.RenameCompiles(staggerPatch, "Reel", reason) || !fx.RenameCompiles(chaseMob, "Pursue", reason) ||
-        !fx.RenameCompiles(armorPatch, "GUARD", reason)) {
+        !fx.RenameCompiles(staggerBoss, "Reel", reason) || !fx.RenameCompiles(chaseMob, "Pursue", reason)) {
         return false;
     }
-    if (!Expect(fx.SymbolAt(0, "Hit(stun)") == hitBoss, reason, "Boss 상태의 Hit(stun) 은 Boss 의 Hit 를 가리킨다") ||
-        !Expect(p.DefinitionOf(hitElite) == hitElite && p.DefinitionOf(hitBoss) == hitBoss &&
-                    p.DefinitionOf(chaseElite) == chaseElite,
-                reason, "자손 멤버의 정의는 그 자신") ||
-        !Expect(p.DefinitionOf(hitPatch) == hitBoss && p.DefinitionOf(stunPatch) == stunBoss &&
-                    p.DefinitionOf(staggerPatch) == staggerBoss && p.DefinitionOf(armorPatch) == armorBoss,
-                reason, "패치 멤버의 정의는 그것이 덮어쓰는 선언")) {
+    if (!Expect(fx.SymbolAt(0, "Hit(stun)") == hitBoss, reason, "Boss 상태의 Hit(stun) 은 Boss 의 Hit 를 가리킨다")) {
         return false;
     }
 
-    LayerFixture clash({{"clash.loom", std::string(kSlotClash), 0}});
+    ProjectFixture clash({{"clash.loom", std::string(kSlotClash)}});
     const Project& c = clash.project;
     auto apart = [&](std::string_view baseNeedle, std::string_view childNeedle, std::string_view what) {
         const int a = clash.SymbolAt(0, baseNeedle, 0);
@@ -1520,96 +1388,8 @@ bool RunLspMemberSlotGroupTest(std::string& reason) {
            apart("n = 1;", "n = 1.0", "타입이 다른 필드는 묶지 않는다");
 }
 
-constexpr std::string_view kValueBase = R"(const int SPEED = 3;
-const int SLOW = 1;
-const int[] TABLE = { 1, 2 };
-script Boss {
-    const int ARMOR = 1;
-    int hp = SPEED;
-    initial state Idle { enter { hp = ARMOR + TABLE[0] + TABLE.Length + SLOW; } }
-}
-)";
-constexpr std::string_view kValueMod1 = R"(override const int SPEED = 5;
-override const int[] TABLE = { 3, 4, 5 };
-override script Boss {
-    const int ARMOR = 2;
-}
-)";
-constexpr std::string_view kValueMod2 = "override const int SPEED = 7;\n";
-
-// 덮어쓴 상수를 쓴 자리의 hover 는 실제로 컴파일되는 선언(가장 높은 레이어 override, override script 패치의 상수)의 값과 그 파일·줄을
-// 보인다. 기대 값은 같은 파일 묶음을 컴파일한 모듈에서 읽는다
-bool RunLspOverrideValueHoverTest(std::string& reason) {
-    LayerFixture fx({{"base.loom", std::string(kValueBase), 0},
-                     {"mod1.loom", std::string(kValueMod1), 1},
-                     {"mod2.loom", std::string(kValueMod2), 2}});
-    std::vector<loom::SourceUnit> units;
-    for (const Project::FileInput& f : fx.inputs) {
-        units.push_back({f.path, f.text, f.layer});
-    }
-    loom::StringPool strings;
-    loom::CompileResult compiled = loom::CompileUnits(units, strings, fx.host);
-    if (!compiled.module) {
-        reason = "값 픽스처가 컴파일되어야 한다: " + (compiled.diagnostics.empty() ? "" : compiled.diagnostics.front().message);
-        return false;
-    }
-    const loom::Module& m = *compiled.module;
-    const int boss = m.FindScript("Boss");
-    const loom::ConstantInfo* speed = m.FindConstant("SPEED");
-    const loom::ConstantInfo* slow = m.FindConstant("SLOW");
-    const loom::ConstantInfo* table = m.FindConstant("TABLE");
-    const loom::ConstantInfo* armor = boss >= 0 ? m.scripts[static_cast<size_t>(boss)].FindConstant("ARMOR") : nullptr;
-    const loom::ConstArray* rows = table ? m.ArrayOf(*table) : nullptr;
-    if (!Expect(speed && slow && armor && rows, reason, "모듈에서 상수를 못 찾았다")) {
-        return false;
-    }
-    auto hover = [&](std::string_view needle) {
-        const size_t at = fx.project.File(0).text.find(needle);
-        std::optional<loom::lsp::HoverResult> h = fx.project.Hover(0, fx.project.PositionOf(0, at + 1));
-        return h ? h->markdown : std::string();
-    };
-    auto has = [](const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; };
-    // 덮어쓴 선언의 자리 표시: `파일:줄` 의 override 가 덮어썼다
-    auto site = [&](int file, std::string_view needle) {
-        return "`" + fx.project.File(file).path + ":" +
-               std::to_string(LineOf(fx.project.File(file).text, needle)) + "` 의 override 가 덮어썼다";
-    };
-    const std::string speedHover = hover("SPEED;");
-    const std::string tableHover = hover("TABLE.Length");
-    const std::string armorHover = hover("ARMOR +");
-    const std::string slowHover = hover("SLOW;");
-    return Expect(has(speedHover, "SPEED = " + std::to_string(speed->value.integer)) && has(speedHover, site(2, "SPEED")),
-                  reason, "두 층이 덮어쓴 상수는 가장 높은 레이어의 값: " + speedHover) &&
-           Expect(has(tableHover, "원소 " + std::to_string(rows->elements.size()) + "개") && has(tableHover, site(1, "TABLE")),
-                  reason, "덮어쓴 상수 배열은 override 의 원소 수: " + tableHover) &&
-           Expect(has(armorHover, "ARMOR = " + std::to_string(armor->value.integer)) && has(armorHover, site(1, "ARMOR")),
-                  reason, "override script 패치가 덮어쓴 스크립트 상수는 패치의 값: " + armorHover) &&
-           Expect(has(slowHover, "SLOW = " + std::to_string(slow->value.integer)) && !has(slowHover, "덮어썼다"), reason,
-                  "덮어쓰지 않은 상수는 그대로: " + slowHover);
-}
-
-constexpr std::string_view kTwinBase = R"(int Pick() { return 1; }
-int Twice(int x) { return x * 2; }
-const int RATE = 1;
-script Boss {
-    initial state Idle { enter { print(Pick() + Twice(RATE)); } }
-}
-)";
-constexpr std::string_view kTwinA = R"(override int Pick() { return 2; }
-override float Twice(int x) { return 1.0; }
-override const int RATE = 2;
-override script Boss { int a = 1; }
-)";
-constexpr std::string_view kTwinB = R"(override int Pick() { return 3; }
-override int Twice(int x) { return x + x; }
-override const int RATE = 3;
-override script Boss { int b = 1; }
-)";
-
-// 같은 레이어에서 같은 이름을 두 번 override 하면 컴파일러는 둘째를 오류로 내고 덮어쓰지 않는다. 언어 서버도 첫 것만 뿌리에 잇고
-// 둘째는 어디에도 잇지 않는다. 타입이 달라 오류인 override 는 잇지 않으므로 같은 레이어의 다음 override 가 이어진다(컴파일러와 같다)
-// hover 가 컴파일된 값을 보인다: 식·다른 상수로 정한 상수(override 가 바꾼 상수를 쓴 것, private 상수, enum 상수)의 값, 상수 배열의
-// 원소, 조상 코드에서 본 필드의 스크립트(자손·패치)마다 초기값. 리터럴 하나인 상수는 값 줄을 붙이지 않는다.
+// hover 가 컴파일된 값을 보인다: 식·다른 상수로 정한 상수(private 상수, enum 상수 포함)의 값, 상수 배열의 원소, 조상 코드에서 본
+// 필드의 스크립트(담은 스크립트와 자손)마다 초기값. 리터럴 하나인 상수는 값 줄을 붙이지 않는다.
 // 기대 값은 같은 파일 묶음을 컴파일한 모듈에서 읽는다
 constexpr std::string_view kCompiledBase = R"(enum Mode { Calm, Angry }
 const int BASE = 3;
@@ -1631,13 +1411,8 @@ script Boss : Mob {
 script Elite : Boss {
 }
 )";
-constexpr std::string_view kCompiledMod = R"(override const int BASE = 5;
-override script Boss {
-    int stun = 6;
-}
-)";
 bool RunLspHoverCompiledValuesTest(std::string& reason) {
-    LayerFixture fx({{"base.loom", std::string(kCompiledBase), 0}, {"mod.loom", std::string(kCompiledMod), 1}});
+    ProjectFixture fx({{"base.loom", std::string(kCompiledBase)}});
     std::vector<loom::SourceUnit> units;
     for (const Project::FileInput& f : fx.inputs) {
         units.push_back({f.path, f.text, f.layer});
@@ -1685,78 +1460,16 @@ bool RunLspHoverCompiledValuesTest(std::string& reason) {
     const std::string plain = hover("PLAIN");
     const std::string rate = hover("RATE");
     const std::string hiddenName = std::string(loom::kPrivateSymbolPrefix) + "0#HIDDEN";
-    return Expect(has(speed, "값: `" + constant("SPEED") + "`"), reason, "override 한 BASE 로 계산한 SPEED: " + speed) &&
+    return Expect(has(speed, "값: `" + constant("SPEED") + "`"), reason, "식으로 정한 SPEED: " + speed) &&
            Expect(has(hidden, "값: `" + constant(hiddenName) + "`"), reason, "private 상수의 값: " + hidden) &&
            Expect(has(start, "값: `Mode.Angry`"), reason, "다른 상수로 정한 enum 상수는 멤버 이름: " + start) &&
            Expect(has(tableMd, "값: `" + table + "`"), reason, "상수 배열의 원소: " + tableMd) &&
            Expect(has(stun, "초기값: Mob `" + field("Mob", "stun") + "` · Boss `" + field("Boss", "stun") + "` · Elite `" +
                                 field("Elite", "stun") + "`"),
-                  reason, "조상 코드의 필드는 자손·패치가 바꾼 초기값을 스크립트마다 보인다: " + stun) &&
+                  reason, "조상 코드의 필드는 자손이 바꾼 초기값을 스크립트마다 보인다: " + stun) &&
            Expect(has(hp, "초기값: Mob `" + field("Mob", "hp") + "`"), reason, "식으로 정한 필드의 초기값: " + hp) &&
            Expect(!has(plain, "값: ") && !has(rate, "값: "), reason,
                   "리터럴 하나인 상수는 값 표시가 원문과 달라도(float 1 → 1.0) 값 줄이 없다: " + plain + rate);
-}
-
-// 완성 항목의 설명과 인자 도움말도 hover 처럼 실제로 컴파일되는 override 선언을 보인다
-bool RunLspOverrideCompletionSignatureTest(std::string& reason) {
-    LayerFixture fx({{"base.loom", "const int SPEED = 3;\nint Push(int force) { return force; }\nint Use() { return Push(SPEED); }\n", 0},
-                     {"mod.loom", "override const int SPEED = 7;\noverride int Push(int power) { return power * 2; }\n", 1}});
-    const Project& p = fx.project;
-    const int baseSpeed = fx.SymbolAt(0, "SPEED = 3");
-    const int modSpeed = fx.SymbolAt(1, "SPEED = 7");
-    const std::string& use = p.File(0).text;
-    std::string detail = "(SPEED 항목 없음)";
-    for (const CompletionItem& item : p.Complete(0, p.PositionOf(0, use.find("SPEED)")))) {
-        if (item.label == "SPEED") {
-            detail = item.detail;
-        }
-    }
-    std::optional<loom::lsp::SignatureResult> sig = p.Signature(0, p.PositionOf(0, use.find("Push(SPEED") + 5));
-    const std::string label = sig ? sig->label : std::string("(인자 도움말 없음)");
-    return Expect(baseSpeed >= 0 && modSpeed >= 0 && p.Declaration(modSpeed) != p.Declaration(baseSpeed), reason,
-                  "픽스처의 두 SPEED 선언") &&
-           Expect(detail == p.Declaration(modSpeed), reason, "덮어쓴 상수의 완성 설명은 override 선언이다: " + detail) &&
-           Expect(label.find("power") != std::string::npos && label.find("force") == std::string::npos, reason,
-                  "덮어쓴 함수의 인자 도움말은 override 의 인자 이름이다: " + label);
-}
-
-bool RunLspSameLayerOverrideTest(std::string& reason) {
-    LayerFixture fx({{"base.loom", std::string(kTwinBase), 0},
-                     {"a.loom", std::string(kTwinA), 1},
-                     {"b.loom", std::string(kTwinB), 1}});
-    const std::vector<loom::Diagnostic> diagnostics = fx.project.Compile();
-    const auto duplicates = std::count_if(diagnostics.begin(), diagnostics.end(), [](const loom::Diagnostic& d) {
-        return d.file == "b.loom" && d.message.find("같은 레이어에서 중복 override") != std::string::npos;
-    });
-    const bool twiceMismatch = std::any_of(diagnostics.begin(), diagnostics.end(), [](const loom::Diagnostic& d) {
-        return d.file == "a.loom" && d.message.find("Twice") != std::string::npos;
-    });
-    if (!Expect(duplicates == 3 && twiceMismatch, reason, "컴파일러가 b.loom 의 둘째 override 셋과 a.loom 의 Twice 를 오류로 내야 한다")) {
-        return false;
-    }
-    const Project& p = fx.project;
-    auto linksOnly = [&](std::string_view needle, int linkedFile, int strayFile, std::string_view what) {
-        const int root = fx.SymbolAt(0, needle);
-        const int linked = fx.SymbolAt(linkedFile, needle);
-        const int stray = fx.SymbolAt(strayFile, needle);
-        if (root < 0 || linked < 0 || stray < 0) {
-            reason = std::string(what) + ": 선언을 못 찾았다";
-            return false;
-        }
-        const std::vector<loom::lsp::SymbolLocation> refs = p.References(root, true);
-        return Expect(HasDeclarationOf(p, refs, linked) && !HasDeclarationOf(p, refs, stray) &&
-                          p.NameGroup(stray) == std::vector<int>{stray} && p.DefinitionOf(stray) == stray,
-                      reason, what);
-    };
-    std::optional<loom::lsp::HoverResult> rate =
-        p.Hover(0, p.PositionOf(0, p.File(0).text.find("RATE)") + 1));
-    const std::string rateHover = rate ? rate->markdown : std::string();
-    return linksOnly("Pick()", 1, 2, "같은 레이어 둘째 override 함수는 잇지 않는다") &&
-           linksOnly("RATE = ", 1, 2, "같은 레이어 둘째 override 상수는 잇지 않는다") &&
-           linksOnly("Boss {", 1, 2, "같은 레이어 둘째 override script 는 잇지 않는다") &&
-           linksOnly("Twice(int", 2, 1, "타입이 다른 override 는 잇지 않고 같은 레이어의 다음 것을 잇는다") &&
-           Expect(rateHover.find("a.loom:") != std::string::npos && rateHover.find("b.loom") == std::string::npos, reason,
-                  "상수 hover 는 첫 override 의 값: " + rateHover);
 }
 
 }  // namespace
@@ -1778,13 +1491,9 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
-    RunTest("Lsp/namespace_private_override", RunLspNamespacePrivateOverrideTest, passed, failed);
+    RunTest("Lsp/namespace_private", RunLspNamespacePrivateTest, passed, failed);
     RunTest("Lsp/rename_keyword", RunLspRenameKeywordTest, passed, failed);
-    RunTest("Lsp/override_group", RunLspOverrideGroupTest, passed, failed);
     RunTest("Lsp/namespace_receiver", RunLspNamespaceReceiverTest, passed, failed);
     RunTest("Lsp/member_slot_group", RunLspMemberSlotGroupTest, passed, failed);
-    RunTest("Lsp/override_value_hover", RunLspOverrideValueHoverTest, passed, failed);
-    RunTest("Lsp/override_completion_signature", RunLspOverrideCompletionSignatureTest, passed, failed);
     RunTest("Lsp/hover_compiled_values", RunLspHoverCompiledValuesTest, passed, failed);
-    RunTest("Lsp/same_layer_override", RunLspSameLayerOverrideTest, passed, failed);
 }
