@@ -279,10 +279,37 @@ public:
         return {};
     }
 
+    // 프로젝트 파일들의 공통 폴더를 뺀 경로. 모드 프로젝트에서는 매니페스트 폴더 아래 경로(Mods/<모드>/Scripts/…)가 된다
+    std::string ShortPath(int file) const {
+        const std::string& path = p_.File(file).path;
+        size_t common = path.size();
+        for (int i = 0; i < p_.FileCount(); i++) {
+            const std::string& other = p_.File(i).path;
+            size_t n = 0;
+            while (n < common && n < other.size() && path[n] == other[n]) {
+                n++;
+            }
+            common = n;
+        }
+        size_t start = 0;
+        for (size_t k = 0; k < common; k++) {
+            if (path[k] == '/' || path[k] == '\\') {
+                start = k + 1;
+            }
+        }
+        return path.substr(start);
+    }
+
+    // 덮어쓴 이름은 실제로 컴파일되는 선언(EffectiveOf)의 모양과 출처를 보이고, 그 선언의 파일·줄을 붙인다. 설명 주석은 커서가 가리키는 선언의 것이다
     std::string HoverMarkdown(int id) const {
         const Symbol& s = p_.Sym(id);
-        std::string md = "```loom\n" + Declaration(id) + "\n```\n";
-        std::string origin = Origin(id);
+        const int effective = p_.EffectiveOf(id);
+        std::string md = "```loom\n" + Declaration(effective) + "\n```\n";
+        std::string origin = Origin(effective);
+        if (effective != id && p_.Sym(effective).file >= 0) {
+            const Symbol& e = p_.Sym(effective);
+            origin += " · `" + ShortPath(e.file) + ":" + std::to_string(e.pos.line) + "` 의 override 가 덮어썼다";
+        }
         if (s.kind == SymbolKind::Event) {
             int handlers = 0;
             for (const SymbolLocation& loc : p_.References(id, true)) {
@@ -305,8 +332,10 @@ public:
         CompletionItem item;
         item.label = s.name;
         item.kind = CompletionKindOf(s);
-        item.detail = Declaration(id);
-        item.documentation = "*" + Origin(id) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
+        // hover 처럼 덮어쓴 이름은 실제로 컴파일되는 선언(EffectiveOf)의 모양과 출처를 보인다
+        const int effective = p_.EffectiveOf(id);
+        item.detail = Declaration(effective);
+        item.documentation = "*" + Origin(effective) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
         item.sortText = std::string(sortGroup) + s.name;
         if (IsCallable(s)) {
             item.snippet = true;
@@ -767,8 +796,9 @@ public:
             return std::nullopt;
         }
         const Symbol& s = p_.Sym(id);
-        result.label = CallLabel(id, &result.params);
-        result.documentation = "*" + Origin(id) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
+        const int effective = p_.EffectiveOf(id);  // 덮어쓴 함수는 실제로 부르는 override 의 인자 이름을 보인다
+        result.label = CallLabel(effective, &result.params);
+        result.documentation = "*" + Origin(effective) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
         int count = static_cast<int>(result.params.size());
         result.activeParameter = count == 0 ? 0 : std::min(commas, count - 1);
         return result;

@@ -254,24 +254,203 @@ void Binder::RegisterTopLevel(int id, const Stmt& stmt) {
     if (f_ && !f_->ns.empty()) {
         s.ns = f_->ns;
     }
-    auto& table = s.ns.empty() ? p_.globals_ : p_.nsGlobals_[s.ns];
     if (stmt.isOverride) {
-        // 컴파일러처럼 같은 네임스페이스의 공용 선언을 덮어쓴다. override 는 표에 넣지 않아 표에는 뿌리만 있으므로
-        // 체인(레이어 2 → 레이어 1 → 기본)도 모두 뿌리로 이어진다. 종류가 다르거나 레이어가 높지 않으면 컴파일 오류라 잇지 않는다
-        auto it = table.find(s.name);
-        if (it != table.end()) {
-            const Symbol& root = p_.symbols_[it->second];
-            if (root.kind == s.kind && root.file >= 0 && p_.files_[root.file]->layer < f_->layer) {
-                p_.overrideTarget_[id] = it->second;
-                p_.overrides_[it->second].push_back(id);
-                if (s.kind == SymbolKind::Script) {
-                    p_.scriptBase_[id] = it->second;
-                }
-            }
-        }
+        // override 는 이름 표에 넣지 않는다. 대상에 잇기는 타입을 푼 뒤 LinkOverrides 가 이 순서대로 한다
+        overrideDecls_.push_back(id);
         return;
     }
-    table.emplace(s.name, id);
+    (s.ns.empty() ? p_.globals_ : p_.nsGlobals_[s.ns]).emplace(s.name, id);
+}
+
+namespace {
+
+// 컴파일러가 덮어쓰기에서 보는 타입 같음(SameResolvedType). 이름 타입은 둘 다 풀었으면 같은 선언인지, 하나라도 못 풀었으면
+// 적은 이름이 같은지 본다
+bool SameType(const TypeRef& a, const TypeRef& b) {
+    if ((a.kind == TypeKind::ConstArray) != (b.kind == TypeKind::ConstArray)) {
+        return false;
+    }
+    const TypeKind ka = a.kind == TypeKind::ConstArray ? a.element : a.kind;
+    const TypeKind kb = b.kind == TypeKind::ConstArray ? b.element : b.kind;
+    auto named = [](TypeKind k) { return k == TypeKind::Record || k == TypeKind::Enum; };
+    if (named(ka) && named(kb)) {
+        if (a.symbol >= 0 && b.symbol >= 0) {
+            return a.symbol == b.symbol;
+        }
+        return a.name == b.name && a.qualifier == b.qualifier;
+    }
+    return ka == kb;
+}
+
+// 덮어쓰는 선언의 타입이 덮어쓰이는 선언과 맞는가. 필드·상수는 타입, 함수는 반환·인자 타입이고 상태·script 는 보지 않는다
+bool SameDeclType(const Symbol& base, const Symbol& over) {
+    switch (base.kind) {
+        case SymbolKind::Function:
+        case SymbolKind::Method:
+            if (!SameType(base.type, over.type) || base.paramTypes.size() != over.paramTypes.size()) {
+                return false;
+            }
+            for (size_t i = 0; i < base.paramTypes.size(); i++) {
+                if (!SameType(base.paramTypes[i], over.paramTypes[i])) {
+                    return false;
+                }
+            }
+            return true;
+        case SymbolKind::Field:
+        case SymbolKind::Const:
+        case SymbolKind::ConstArray: return SameType(base.type, over.type);
+        default: return true;
+    }
+}
+
+}  // namespace
+
+void Binder::LinkOverrides() {
+    LinkTopLevelOverrides();
+    // 핸들러는 이름이 없고 시그널은 덮어쓰지 않아 뺀다
+    std::map<int, std::vector<int>> body;
+    for (int id = 0; id < static_cast<int>(p_.symbols_.size()); id++) {
+        const Symbol& m = p_.symbols_[id];
+        switch (m.kind) {
+            case SymbolKind::Field:
+            case SymbolKind::Method:
+            case SymbolKind::State:
+            case SymbolKind::Const:
+            case SymbolKind::ConstArray:
+                if (m.parent >= 0 && p_.symbols_[m.parent].kind == SymbolKind::Script) {
+                    body[m.parent].push_back(id);
+                }
+                break;
+            default: break;
+        }
+    }
+    for (int id = 0; id < static_cast<int>(p_.symbols_.size()); id++) {
+        const Symbol& s = p_.symbols_[id];
+        if (s.kind == SymbolKind::Script && s.file >= 0 && !s.isOverride) {
+            LinkScriptMembers(id, body);
+        }
+    }
+    // 같은 자리 묶음을 맨 위 멤버 아래로 모은다. 링크는 늘 앞 층을 가리켜 돌지 않는다
+    for (const auto& [member, base] : p_.slotBase_) {
+        int top = base;
+        for (auto it = p_.slotBase_.find(top); it != p_.slotBase_.end(); it = p_.slotBase_.find(top)) {
+            top = it->second;
+        }
+        p_.slotGroups_[top].push_back(member);
+    }
+}
+
+// 컴파일러(Compiler.cpp 의 override 수집)처럼 레이어 오름차순으로 같은 네임스페이스의 같은 종류·같은 이름 공용 선언(뿌리)에 잇는다.
+// override 는 이름 표에 없어 체인(레이어 2 → 1 → 기본)도 모두 뿌리에 이어진다. 마지막으로 이은 레이어보다 높아야 하고(같은 레이어의
+// 둘째 override 는 오류다) 함수·상수·상수 배열은 타입도 같아야 한다. override script 에 상속을 적으면 오류라 잇지 않는다
+void Binder::LinkTopLevelOverrides() {
+    std::map<int, int> lastLayer;  // 뿌리 → 마지막으로 이은 레이어
+    for (int id : overrideDecls_) {
+        const Symbol& s = p_.symbols_[id];
+        const std::map<std::string, int, std::less<>>* table = &p_.globals_;
+        if (!s.ns.empty()) {
+            auto ns = p_.nsGlobals_.find(s.ns);
+            if (ns == p_.nsGlobals_.end()) {
+                continue;
+            }
+            table = &ns->second;
+        }
+        auto it = table->find(s.name);
+        if (it == table->end() || s.file < 0) {
+            continue;
+        }
+        const int rootId = it->second;
+        const Symbol& root = p_.symbols_[rootId];
+        if (root.kind != s.kind || root.file < 0 || (s.kind == SymbolKind::Script && !s.valueText.empty())) {
+            continue;
+        }
+        auto last = lastLayer.try_emplace(rootId, p_.files_[root.file]->layer).first;
+        const int layer = p_.files_[s.file]->layer;
+        if (layer <= last->second || !SameDeclType(root, s)) {
+            continue;
+        }
+        last->second = layer;
+        p_.overrideTarget_[id] = rootId;
+        p_.overrides_[rootId].push_back(id);
+        if (s.kind == SymbolKind::Script) {
+            p_.scriptBase_[id] = rootId;
+        }
+    }
+}
+
+// 컴파일러(CompilerScript.cpp 의 MergeScript)처럼 뿌리 조상부터 스크립트마다 그 override script 패치를 레이어 순서로 겹쳐 쌓으며,
+// 같은 자리(SameSlot: 필드·함수·상태는 종류와 이름, 상수·상수 배열은 패치 층에서만 이름)인 앞 층 멤버를 덮어쓰는 멤버를 잇는다.
+// 타입이 다르면 컴파일러가 그 멤버를 버리므로 잇지도 자리를 차지하지도 않는다. 같은 층 안의 겹침은 잇지 않는다(중복 오류).
+// 조상을 못 찾거나 상속이 돌면 컴파일러처럼 펼치지 않는다. 조상의 층은 자손마다 다시 펼치지만 앞 층이 같아 같은 링크가 나온다
+void Binder::LinkScriptMembers(int script, const std::map<int, std::vector<int>>& body) {
+    std::vector<int> chain{script};
+    for (;;) {
+        auto base = p_.scriptBase_.find(chain.back());
+        if (base == p_.scriptBase_.end()) {
+            if (!p_.symbols_[chain.back()].valueText.empty()) {
+                return;  // 적은 조상이 없다
+            }
+            break;
+        }
+        if (std::find(chain.begin(), chain.end(), base->second) != chain.end()) {
+            return;  // 상속이 돈다
+        }
+        chain.push_back(base->second);
+    }
+    std::reverse(chain.begin(), chain.end());
+
+    struct Layer {
+        int decl;
+        bool patch;
+        size_t owner;  // 이 층이 속한 스크립트의 첫(원래 선언) 층 번호
+    };
+    std::vector<Layer> layers;
+    for (int node : chain) {
+        const size_t owner = layers.size();
+        layers.push_back({node, false, owner});
+        if (auto patches = p_.overrides_.find(node); patches != p_.overrides_.end()) {
+            for (int patch : patches->second) {
+                layers.push_back({patch, true, owner});
+            }
+        }
+    }
+
+    struct Slot {
+        int member;
+        size_t layer;
+    };
+    std::vector<Slot> merged;
+    for (size_t layer = 0; layer < layers.size(); layer++) {
+        auto members = body.find(layers[layer].decl);
+        if (members == body.end()) {
+            continue;
+        }
+        for (int id : members->second) {
+            const Symbol& m = p_.symbols_[id];
+            const bool byName = m.kind == SymbolKind::Field || m.kind == SymbolKind::Method || m.kind == SymbolKind::State ||
+                                layers[layer].patch;
+            size_t slot = merged.size();
+            for (size_t i = 0; byName && i < merged.size(); i++) {
+                const Symbol& occupant = p_.symbols_[merged[i].member];
+                if (merged[i].layer < layer && occupant.kind == m.kind && occupant.name == m.name) {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot == merged.size()) {
+                merged.push_back({id, layer});
+                continue;
+            }
+            if (!SameDeclType(p_.symbols_[merged[slot].member], m)) {
+                continue;
+            }
+            p_.slotBase_[id] = merged[slot].member;
+            if (layers[layer].patch && merged[slot].layer >= layers[layer].owner) {
+                p_.patchedBy_[merged[slot].member] = id;
+            }
+            merged[slot] = {id, layer};
+        }
+    }
 }
 
 TypeRef Binder::TypeFromToken(const Token& token, bool array, const Token& qualifier) const {
@@ -1617,6 +1796,9 @@ void Project::Build(std::vector<FileInput> files, const Host& host, int tickRate
     namespaces_.clear();
     overrideTarget_.clear();
     overrides_.clear();
+    slotBase_.clear();
+    slotGroups_.clear();
+    patchedBy_.clear();
     hostGlobal_.clear();
     hostObject_.clear();
     builtins_.clear();
@@ -1679,6 +1861,7 @@ void Project::Build(std::vector<FileInput> files, const Host& host, int tickRate
         binder.DeclareFile(i);
     }
     binder.ResolveTypes();
+    binder.LinkOverrides();
     for (int i = 0; i < FileCount(); i++) {
         binder.BindFile(i);
     }
@@ -1719,11 +1902,8 @@ std::vector<SymbolLocation> Project::References(int symbol, bool includeDeclarat
     if (symbol < 0) {
         return out;
     }
-    // override 선언과 뿌리는 한 이름이다. 쓰인 자리는 뿌리에 묶이고 override 선언은 자기 선언 자리만 가진다
-    std::vector<int> group{DefinitionOf(symbol)};
-    if (auto patches = overrides_.find(group.front()); patches != overrides_.end()) {
-        group.insert(group.end(), patches->second.begin(), patches->second.end());
-    }
+    // 쓰인 자리는 묶음의 어느 선언(맨 바깥은 뿌리, 스크립트 멤버는 가장 가까운 선언)에든 묶여 있으므로 묶음 전체로 찾는다
+    const std::vector<int> group = NameGroup(symbol);
     for (int f = 0; f < FileCount(); f++) {
         for (const Occurrence& o : files_[f]->occurrences) {
             if (std::find(group.begin(), group.end(), o.symbol) != group.end() &&
@@ -1735,9 +1915,64 @@ std::vector<SymbolLocation> Project::References(int symbol, bool includeDeclarat
     return out;
 }
 
+std::vector<int> Project::NameGroup(int symbol) const {
+    if (symbol < 0) {
+        return {};
+    }
+    int root = symbol;
+    if (auto it = overrideTarget_.find(root); it != overrideTarget_.end()) {
+        root = it->second;
+    }
+    for (auto it = slotBase_.find(root); it != slotBase_.end(); it = slotBase_.find(root)) {
+        root = it->second;
+    }
+    std::vector<int> group{root};
+    if (auto it = overrides_.find(root); it != overrides_.end()) {
+        group.insert(group.end(), it->second.begin(), it->second.end());
+    }
+    if (auto it = slotGroups_.find(root); it != slotGroups_.end()) {
+        group.insert(group.end(), it->second.begin(), it->second.end());
+    }
+    return group;
+}
+
+// 맨 바깥 override 와 override script 패치의 멤버는 덮어쓰는 선언으로 간다. 쓰인 자리는 모두 그쪽에 묶이므로 그곳이 그 이름의
+// 선언이다. 자손 스크립트의 멤버는 그 자손에서 쓰인 자리가 실제로 부르는 선언이라 조상으로 올라가지 않는다
 int Project::DefinitionOf(int symbol) const {
-    auto it = overrideTarget_.find(symbol);
-    return it == overrideTarget_.end() ? symbol : it->second;
+    if (auto it = overrideTarget_.find(symbol); it != overrideTarget_.end()) {
+        return it->second;
+    }
+    auto inPatch = [&](int member) {
+        const int owner = symbols_[member].parent;
+        return owner >= 0 && symbols_[owner].kind == SymbolKind::Script && symbols_[owner].isOverride;
+    };
+    while (symbol >= 0 && inPatch(symbol)) {
+        auto it = slotBase_.find(symbol);
+        if (it == slotBase_.end()) {
+            break;
+        }
+        symbol = it->second;
+    }
+    return symbol;
+}
+
+int Project::EffectiveOf(int symbol) const {
+    if (symbol < 0) {
+        return symbol;
+    }
+    int root = symbol;
+    if (auto it = overrideTarget_.find(root); it != overrideTarget_.end()) {
+        root = it->second;
+    }
+    if (symbols_[root].kind != SymbolKind::Script) {
+        if (auto it = overrides_.find(root); it != overrides_.end() && !it->second.empty()) {
+            return it->second.back();
+        }
+    }
+    for (auto it = patchedBy_.find(symbol); it != patchedBy_.end(); it = patchedBy_.find(symbol)) {
+        symbol = it->second;
+    }
+    return symbol;
 }
 
 bool Project::CanRename(int symbol) const {

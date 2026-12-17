@@ -209,10 +209,17 @@ public:
     // 그 자리의 이름이 가리키는 선언. 없으면 -1. range 에 이름 토큰 범위를 넣는다
     int SymbolAt(int file, Position pos, Range* range = nullptr) const;
     // 선언과 쓰인 자리 모두(includeDeclaration 이 거짓이면 선언 자리를 뺀다). 파일 → 자리 순서.
-    // override 선언과 그것이 덮어쓰는 아래 레이어 선언(체인 전체)은 한 이름으로 묶어 함께 돌려준다
+    // 한 이름으로 묶인 선언(NameGroup)의 자리를 함께 돌려준다
     std::vector<SymbolLocation> References(int symbol, bool includeDeclaration) const;
-    // 정의로 이동할 선언. override 선언이면 덮어쓰는 가장 아래 레이어 선언, 아니면 symbol 그대로다
+    // symbol 과 한 이름인 선언 전체(뿌리가 먼저). 맨 바깥 override 체인(가장 아래 레이어 선언과 그것을 덮어쓰는 override 선언),
+    // 컴파일러가 같은 자리로 겹치는 스크립트 멤버(조상·자손·override script 패치의 필드·함수·상태, 패치의 상수·상수 배열)다
+    std::vector<int> NameGroup(int symbol) const;
+    // 정의로 이동할 선언. 맨 바깥 override 선언이면 덮어쓰는 가장 아래 레이어 선언, override script 패치의 멤버면 그 패치가
+    // 덮어쓰는 패치 밖의 멤버, 아니면 symbol 그대로다(자손 스크립트의 멤버는 그 스크립트에서 실제로 부르는 선언이라 그대로 둔다)
     int DefinitionOf(int symbol) const;
+    // 그 이름으로 실제로 컴파일되는 선언. 맨 바깥 함수·상수·상수 배열은 가장 높은 레이어의 override 선언, 스크립트 멤버는 그
+    // 스크립트의 override script 패치가 같은 자리에 다시 선언한 가장 높은 레이어 멤버다. 덮어쓴 것이 없거나 script 면 symbol 그대로다
+    int EffectiveOf(int symbol) const;
     // 이름을 바꿀 수 있는 선언인가(프로젝트 안에 선언이 있는 것)
     bool CanRename(int symbol) const;
 
@@ -252,8 +259,11 @@ private:
     std::map<std::string, std::map<std::string, int, std::less<>>, std::less<>> nsGlobals_;  // 네임스페이스별 공용 선언
     std::map<int, std::map<std::string, int, std::less<>>> filePrivates_;                     // 파일별 private 선언
     std::map<std::string, int, std::less<>> namespaces_;                                      // 네임스페이스 이름 → 심볼
-    std::map<int, int> overrideTarget_;                // override 선언 → 덮어쓰는 가장 아래 레이어 선언(뿌리). 종류가 같을 때만 잇는다
+    std::map<int, int> overrideTarget_;                // override 선언 → 덮어쓰는 가장 아래 레이어 선언(뿌리). 컴파일러가 덮어쓰는 것만 잇는다
     std::map<int, std::vector<int>> overrides_;        // 뿌리 → 그것을 덮어쓰는 override 선언(레이어 오름차순)
+    std::map<int, int> slotBase_;                      // 스크립트 멤버 → 같은 자리에서 그것이 덮어쓰는 앞 층의 멤버(조상 또는 앞 패치)
+    std::map<int, std::vector<int>> slotGroups_;       // 같은 자리 묶음의 맨 위 멤버 → 그 아래 멤버 전체
+    std::map<int, int> patchedBy_;                     // 스크립트 멤버 → 같은 스크립트의 override script 패치가 그 자리에 다시 선언한 멤버
     std::map<std::string, int, std::less<>> hostGlobal_;   // object 멤버가 아닌 호스트 함수·속성·enum
     std::map<std::string, int, std::less<>> hostObject_;   // object 멤버
     std::map<std::string, int, std::less<>> builtins_;     // TickRate, Seconds
