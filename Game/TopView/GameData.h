@@ -274,7 +274,8 @@ struct GameData {
 
     static GameData BuiltinDefaults();
 
-    // dir 의 *.json 위에 mods(모드 데이터 폴더)를 차례로 얹어 같은 이름 파일은 뒤 폴더 것으로 바꾼 뒤 LoadUnits 에 넘긴다(loom::OverlayByName)
+    // dir 의 *.json 위에 mods(모드 데이터 폴더 Mods/<모드>/Data)를 차례로 얹어 LoadUnits 에 넘긴다. 같은 이름 파일은 뒤 폴더 것으로
+    // 바꾸고, 앞선 층과 대소문자만 다른 이름(loom::CheckModOverlay)이 있으면 모드 폴더를 붙인 사유로 실패한다
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
     bool LoadUnits(std::span<const GameDataUnit> units, std::string& error);

@@ -644,7 +644,8 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
 }
 
 // 모드 데이터: 모드 폴더의 같은 이름 JSON 은 기본 데이터 파일을 바꾸고, 처음 읽기에서 모드의 데이터나 스크립트 한쪽이라도 실패하면
-// 데이터·스크립트 모두 모드를 빼고 읽는다. 돌던 상태가 있으면 깨진 모드 데이터로 다시 읽기는 실패하고 상태를 둔다
+// 데이터·스크립트 모두 모드를 빼고 읽는다. 돌던 상태가 있으면 깨진 모드 데이터로 다시 읽기는 실패하고 상태를 둔다.
+// 기본 데이터와 대소문자만 다른 이름도 데이터 오류처럼 모드 폴더를 붙인 사유로 실패한다
 static bool TestGameDataMods(std::string& reason) {
     namespace fs = std::filesystem;
     const fs::path topview(LOOM_TOPVIEW_DIR);
@@ -655,7 +656,8 @@ static bool TestGameDataMods(std::string& reason) {
     const fs::path goodScripts = root / "Good" / "Scripts";
     const fs::path badScripts = root / "BadScript" / "Scripts";
     const fs::path badData = root / "BadData" / "Data";
-    for (const fs::path& d : {goodData, goodScripts, badScripts, badData}) {
+    const fs::path casedData = root / "Cased" / "Data";
+    for (const fs::path& d : {goodData, goodScripts, badScripts, badData, casedData}) {
         fs::create_directories(d, ec);
     }
     auto writeFile = [](const fs::path& path, std::string_view text) {
@@ -684,6 +686,7 @@ static bool TestGameDataMods(std::string& reason) {
     writeFile(goodScripts / "ModProbe.loom", "script ModProbe {\n    initial state Idle {\n    }\n}\n");
     writeFile(badScripts / "Bad.loom", "script Bad {\n");
     writeFile(badData / "relics.json", "{");
+    writeFile(casedData / "Enemies.json", enemies);  // 기본 enemies.json 과 대소문자만 다르다
 
     auto load = [&](game::World& world, std::vector<fs::path> dataMods, std::vector<fs::path> scriptMods, std::string& err) {
         world.SetDataMods(std::move(dataMods));
@@ -701,6 +704,19 @@ static bool TestGameDataMods(std::string& reason) {
     if (modded.ReloadDataAndScripts(topview / "Data", topview / "Scripts", err) ||
         err.find("BadData/Data") == std::string::npos || !modded.FindEnemyDef("ModGolem")) {
         return fail("깨진 모드 데이터로 다시 읽기는 실패하고 오류에 모드 폴더가 보이며 돌던 데이터를 둬야 한다: " + err);
+    }
+    const std::string caseMessage = "Cased/Data: 앞선 층의 파일과 대소문자만 다르다: Enemies.json (앞선 층: enemies.json)";
+    modded.SetDataMods({goodData, casedData});
+    if (modded.ReloadDataAndScripts(topview / "Data", topview / "Scripts", err) || err.find(caseMessage) == std::string::npos ||
+        !modded.FindEnemyDef("ModGolem")) {
+        return fail("대소문자만 다른 모드 데이터로 다시 읽기는 모드 폴더와 함께 실패하고 돌던 데이터를 둬야 한다: " + err);
+    }
+
+    err.clear();
+    game::World cased;
+    if (!load(cased, {casedData}, {}, err) || err.find("모드를 빼고") == std::string::npos ||
+        err.find(caseMessage) == std::string::npos || cased.FindEnemyDef("ModGolem")) {
+        return fail("대소문자만 다른 모드 데이터는 오류로 모드를 빼고 읽어야 한다: " + err);
     }
 
     err.clear();

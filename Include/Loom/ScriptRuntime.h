@@ -26,10 +26,11 @@ namespace loom {
 // 모드 폴더 하나에 대한 스크립트 로드 결과
 struct ModScriptLoadEntry {
     std::filesystem::path modDir;
-    bool loaded = false;                             // 최종 모듈에 포함됐는가
-    std::string error;                               // 격리(실패)된 사유. 이 모드를 얹은 후보의 오류만 담는다
-    std::vector<std::string> overriddenFiles;        // 이 모드가 덮어쓴 앞선 레이어의 상대 경로들(OverlayByName 이 실제로 덮어쓴 것)
-    std::vector<CaseCollisionWarning> caseWarnings;  // 대소문자만 달라 자동 매칭된 경로 경고들
+    bool loaded = false;  // 최종 모듈에 포함됐는가
+    // 빠진 사유: 폴더 읽기 실패, 대소문자 오류(CheckModOverlay, 줄마다 하나) 또는 이 모드를 얹은 후보의 오류. 격리하지 않아
+    // 읽기 실패·대소문자 오류로 실패한 로드에서도 원인 모드에 채운다
+    std::string error;
+    std::vector<std::string> replacedFiles;  // 이 모드가 같은 상대 경로로 바꾼 앞선 층 파일들(OverlayByName 이 실제로 바꾼 것)
 };
 
 // ScriptRuntime::LoadDirectoryWithReport 의 결과 리포트
@@ -37,8 +38,9 @@ struct ScriptLoadReport {
     bool ok = false;  // 모듈을 바꿨는가(베이스만 살아도 true)
     // 모드를 하나 이상 빼고 모듈을 바꿨는가. ok 일 때만 참일 수 있고, 실패한 로드는 원인이 모드여도 거짓이다(원인은 error 로 본다)
     bool anyModFailed = false;
-    // 실패하면 오류 전문이다. 성공해도 비어 있지 않을 수 있다: 뺀 모드마다 "모드 <번호>(<폴더>): <오류>" 덩어리(첫 줄 머리말
-    // "모드를 빼고 읽었다: " 또는 "일부 모드를 빼고 읽었다: ")와 대소문자 자동 매칭 경고 줄("경고: ...")을 잇는다
+    // 실패하면 오류 전문이다(모드 읽기 실패·대소문자 오류로 실패했으면 원인 모드마다 "모드 <번호>(<폴더>): <오류>"). 성공해도 뺀 모드가 있으면
+    // 비어 있지 않다: 뺀 모드마다 "모드 <번호>(<폴더>): <오류>" 덩어리를 잇고 첫 줄 머리말은 "모드를 빼고 읽었다: " 또는
+    // "일부 모드를 빼고 읽었다: " 다. 뺀 모드가 없는 성공이면 비어 있다
     std::string error;
     std::vector<ModScriptLoadEntry> mods;  // 입력 mods 와 1:1 순서
 };
@@ -55,15 +57,17 @@ public:
     bool LoadSource(std::string_view source, std::string& error, int tickRate = kDefaultTickRate);
     bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = kDefaultTickRate);
     // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약).
-    // mods 는 dir 위에 차례로 얹는 모드 스크립트 폴더다. 폴더마다 read 로 읽고 같은 상대 경로 파일은 뒤 폴더 것으로 바꾼다(OverlayByName).
+    // mods 는 dir 위에 차례로 얹는 모드 스크립트 폴더(Mods/<모드>/Scripts)다. 폴더마다 read 로 읽고 같은 상대 경로 파일은 뒤 폴더 것으로
+    // 바꾼다(OverlayByName). 앞선 층과 대소문자만 다른 경로는 그 모드의 오류다(CheckModOverlay).
     // 모드 파일의 유닛 이름은 모드 폴더 경로를 붙인 경로라 오류 위치에 어느 모드 파일인지 보인다.
-    // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) 정상 모드만 살리고 문제 모드만 격리해 읽는다.
-    // error 는 ScriptLoadReport::error 그대로라 성공해도 비어 있지 않을 수 있다(뺀 모드, 대소문자 자동 매칭 경고)
+    // 대소문자 오류는 컴파일 오류와 같이 다룬다: 아직 모듈이 없으면(첫 로드) 문제 모드만 빼고 읽고, 돌던 모듈이 있으면 실패한다.
+    // error 는 ScriptLoadReport::error 그대로라 성공해도 뺀 모드가 있으면 비어 있지 않다
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = kDefaultTickRate,
                        FolderReader read = ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
-    // 개별 모드 격리 로드와 모드별 상세 리포트를 돌려준다. isolateOnReload 가 참이면 이미 모듈이 있을 때도
-    // 실패한 모드만 격리하고 정상 모드를 살린 새 모듈로 교체한다. 돌던 모듈을 그대로 두는 실패는 report 로만 알리고
-    // LastLoadReport 를 바꾸지 않는다
+    // 개별 모드 격리 로드와 모드별 상세 리포트를 돌려준다. 격리는 첫 로드이거나 isolateOnReload 가 참일 때 한다: 읽기 실패·대소문자
+    // 오류가 난 모드를 먼저 빼고, 나머지를 얹은 읽기가 실패하면 모드를 순서대로 하나씩 얹어(얹을 때마다 받아들인 층만으로 대소문자 검사를
+    // 다시 본다) 정상 모드만 살린 새 모듈로 교체한다. 격리하지 않으면 읽기 실패·대소문자 오류가 곧 실패다. 돌던 모듈을 그대로 두는 실패는
+    // report 로만 알리고 LastLoadReport 를 바꾸지 않는다
     bool LoadDirectoryWithReport(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
                                  ScriptLoadReport& report, int tickRate = kDefaultTickRate,
                                  FolderReader read = ReadFolderFiles, bool isolateOnReload = false);

@@ -731,10 +731,13 @@ GameData GameData::BuiltinDefaults() {
     return d;
 }
 
-// 층(기본 폴더, 모드 폴더들)마다 *.json 을 read 로 읽고 같은 이름은 위 층 것으로 바꿔 이름 순서대로 LoadUnits 에 넘긴다
+// 층(기본 폴더, 모드 폴더들)마다 *.json 을 read 로 읽고 대소문자 검사를 한 뒤, 같은 이름은 위 층 것으로 바꿔 이름 순서대로
+// LoadUnits 에 넘긴다. 데이터에는 모드 격리가 없어 대소문자 오류가 하나라도 있으면 실패한다
 bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read,
                              std::span<const std::filesystem::path> mods) {
     std::vector<std::vector<GameDataUnit>> layers;
+    std::vector<std::vector<std::string>> layerNames;
+    std::vector<std::string> modDirs;
     layers.reserve(mods.size() + 1);
     for (size_t layer = 0; layer <= mods.size(); layer++) {
         std::vector<loom::FolderFile> files;
@@ -746,11 +749,29 @@ bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& erro
             const std::u8string u8 = mods[layer - 1].generic_u8string();
             modDir.assign(u8.begin(), u8.end());
         }
+        std::vector<std::string> names;
+        names.reserve(files.size());
         std::vector<GameDataUnit>& units = layers.emplace_back();
         units.reserve(files.size());
         for (loom::FolderFile& file : files) {
+            names.push_back(file.name);
             units.push_back({std::move(file.name), std::move(file.text), modDir});
         }
+        layerNames.push_back(std::move(names));
+        modDirs.push_back(std::move(modDir));
+    }
+    // 오류 줄은 LoadUnits 의 모드 파일 오류처럼 모드 데이터 폴더를 앞에 붙인다
+    const std::vector<std::vector<loom::ModOverlayIssue>> issues = loom::CheckModOverlay(layerNames);
+    std::string overlayError;
+    for (size_t layer = 1; layer < issues.size(); layer++) {
+        for (const loom::ModOverlayIssue& issue : issues[layer]) {
+            overlayError += overlayError.empty() ? "" : "\n";
+            overlayError += modDirs[layer] + ": " + issue.message;
+        }
+    }
+    if (!overlayError.empty()) {
+        error = std::move(overlayError);
+        return false;
     }
     const std::vector<GameDataUnit> units = loom::OverlayByName(std::move(layers));
     return LoadUnits(units, error);

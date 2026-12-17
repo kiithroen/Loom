@@ -758,6 +758,99 @@ bool RunLspModRenameTest(std::string& reason) {
            Expect(pingProblems.empty(), reason, "모드의 자손 멤버 Ping 을 바꾼 뒤: " + pingProblems);
 }
 
+// 모드 프로젝트의 대소문자 진단: 앞선 층과 대소문자만 다른 모드 파일은 그 .loom 의 첫 줄 맨 앞에 오류가 간다. 검사는 게임처럼 앞 모드를
+// 모두 얹어 보고(오류 모드는 없는 것으로), 같은 경로 바꾸기는 진단이 없으며 분석은 오류가 있어도 계속한다. 앞 모드에 파일이 생기면
+// 뒤 모드를 다시 검사한다
+bool RunLspModCaseTest(std::string& reason) {
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_mod_case_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::map<std::string, std::string> files = {
+        {"Scripts/Boss.loom", "script Boss { initial state Idle {} }\n"},
+        {"Scripts/Core.loom", "const int CORE = 1;\n"},
+        {"Mods/A/Scripts/Extra.loom", "const int EXTRA_A = 1;\n"},
+        {"Mods/A/Scripts/core.loom", "const int CORE_A = 2;\n"},  // 기본 Core.loom 과 대소문자만 다르다
+        {"Mods/B/Scripts/extra.loom", "const int EXTRA_B = 3;\n"},  // 빠진 A 의 Extra.loom 과는 견주지 않는다
+        {"Mods/C/Scripts/Boss.loom", "script Boss { initial state Run {} }\n"},  // 같은 경로 바꾸기
+        {"Mods/D/Scripts/d.loom", "const int D = 4;\n"},
+        {"Mods/E/Scripts/Fresh.loom", "const int FRESH_E = 5;\n"},  // D 에 fresh.loom 이 생기면 오류다
+    };
+    loom::FakeWorld world;
+    fs::create_directories(dir, ec);
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << MakeLspHost(world).ExportManifestJson();
+    for (const auto& [rel, text] : files) {
+        fs::create_directories((dir / rel).parent_path(), ec);
+        std::ofstream(dir / rel, std::ios::binary) << text;
+    }
+    auto open = [&](const std::string& rel, const std::string& text) {
+        return Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + Uri(dir / rel) +
+                                                        "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" + Escape(text) +
+                                                        "\"}}");
+    };
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    for (const char* rel : {"Mods/A/Scripts/Extra.loom", "Mods/B/Scripts/extra.loom", "Mods/C/Scripts/Boss.loom",
+                            "Mods/D/Scripts/d.loom", "Mods/E/Scripts/Fresh.loom"}) {
+        in += open(rel, files.at(rel));
+    }
+    // 디스크에 없는 새 파일을 앞 모드 D 에 연다
+    in += open("Mods/D/Scripts/fresh.loom", "const int FRESH_D = 7;\n");
+    in += Request(2, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+
+    // URI 꼬리("/Mods/...") → 그 URI 로 보낸 진단 목록들(보낸 순서). 진단 하나는 "줄:칸 메시지"
+    std::map<std::string, std::vector<std::vector<std::string>>> published;
+    for (const loom::JsonValue& m : messages) {
+        const loom::JsonValue* method = m.Find("method");
+        const loom::JsonValue* params = m.Find("params");
+        if (!method || method->AsString() != "textDocument/publishDiagnostics" || !params) {
+            continue;
+        }
+        const std::string& uri = params->Find("uri")->AsString();
+        const size_t mods = uri.find("/Mods/");
+        std::vector<std::string>& list = published[mods == std::string::npos ? uri : uri.substr(mods)].emplace_back();
+        for (const loom::JsonValue& d : params->Find("diagnostics")->Items()) {
+            int64_t line = -1, character = -1;
+            const loom::JsonValue* start = d.Find("range")->Find("start");
+            start->Find("line")->GetInt64(line);
+            start->Find("character")->GetInt64(character);
+            list.push_back(std::to_string(line) + ":" + std::to_string(character) + " " + d.Find("message")->AsString());
+        }
+    }
+    auto last = [&](const std::string& tail) {
+        auto it = published.find(tail);
+        return it == published.end() || it->second.empty() ? std::vector<std::string>{"(보낸 적 없음)"} : it->second.back();
+    };
+    auto show = [](const std::vector<std::string>& list) {
+        std::string out;
+        for (const std::string& s : list) {
+            out += "[" + s + "] ";
+        }
+        return out;
+    };
+    const auto& eHistory = published["/Mods/E/Scripts/Fresh.loom"];
+    const bool eCleanFirst = !eHistory.empty() && eHistory.front().empty();
+    return Expect(last("/Mods/A/Scripts/core.loom") ==
+                      std::vector<std::string>{"0:0 앞선 층의 파일과 대소문자만 다르다: core.loom (앞선 층: Core.loom)"},
+                  reason, "대소문자만 다른 모드 파일은 그 파일 첫 줄 맨 앞에 오류 하나: " + show(last("/Mods/A/Scripts/core.loom"))) &&
+           Expect(last("/Mods/A/Scripts/Extra.loom").empty(), reason,
+                  "같은 모드의 다른 파일은 진단이 없다(분석은 계속한다): " + show(last("/Mods/A/Scripts/Extra.loom"))) &&
+           Expect(last("/Mods/B/Scripts/extra.loom").empty(), reason,
+                  "오류로 빠진 앞 모드의 파일과는 견주지 않는다: " + show(last("/Mods/B/Scripts/extra.loom"))) &&
+           Expect(last("/Mods/C/Scripts/Boss.loom").empty(), reason,
+                  "같은 경로 바꾸기는 진단이 없다(기본 Boss 와 겹친다는 오류도 없다): " + show(last("/Mods/C/Scripts/Boss.loom"))) &&
+           Expect(eCleanFirst &&
+                      last("/Mods/E/Scripts/Fresh.loom") ==
+                          std::vector<std::string>{"0:0 앞선 층의 파일과 대소문자만 다르다: Fresh.loom (앞선 층: fresh.loom)"},
+                  reason, "앞 모드에 대소문자만 다른 파일이 생기면 뒤 모드를 다시 검사한다: " + show(last("/Mods/E/Scripts/Fresh.loom")));
+}
+
 bool RunLspEdgeCasesTest(std::string& reason) {
     // 1. 초기값에 TokenKind::Error 가 있어도 InitializerText 가 크래시하지 않는다
     {
@@ -1486,6 +1579,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
     RunTest("Lsp/mod_project", RunLspModProjectTest, passed, failed);
     RunTest("Lsp/mod_rename", RunLspModRenameTest, passed, failed);
+    RunTest("Lsp/mod_case", RunLspModCaseTest, passed, failed);
     RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
     RunTest("Lsp/manifest_host_source", RunLspManifestHostSourceTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);

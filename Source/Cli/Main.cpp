@@ -58,7 +58,7 @@ int Usage() {
     std::fputs(
         "사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n"
         "        loom check [--host <manifest.json>] [--test-host] [--tick-rate N] [--no-fold] <파일|디렉터리>...\n"
-        "        loom check [옵션] --mod <모드 폴더> [--mod <모드 폴더>]... <기본 스크립트 폴더>\n"
+        "        loom check [옵션] --mod <모드 Scripts 폴더> [--mod <모드 Scripts 폴더>]... <기본 스크립트 폴더>\n"
         "        loom build [--no-fold] [--tick-rate N] [--host <manifest.json>] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]\n"
         "        loom lsp [--stdio]\n",
         stderr);
@@ -92,15 +92,16 @@ struct LayeredPath {
     int layer = 0;
 };
 
-// 기본 스크립트 폴더 위에 모드 폴더를 차례로 얹은 파일 목록. 게임 런타임(ScriptRuntime::LoadDirectory 의 mods)과 같은 규칙이다
-bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods, std::vector<LayeredPath>& outPaths,
-                         std::vector<loom::CaseCollisionWarning>& outWarnings) {
+// 기본 스크립트 폴더 위에 모드 스크립트 폴더를 차례로 얹은 파일 목록. 게임 런타임(ScriptRuntime::LoadDirectory 의 mods)과 같은
+// 규칙이고(같은 상대 경로는 뒤 폴더 것으로 바꾼다), 대소문자 오류(loom::CheckModOverlay)가 있으면 모드 폴더와 함께 찍고 실패한다
+bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods, std::vector<LayeredPath>& outPaths) {
     struct CliLayerEntry {
         std::filesystem::path path;
         std::string name;
         int layer = 0;
     };
     std::vector<std::vector<CliLayerEntry>> layers;
+    std::vector<std::vector<std::string>> layerNames;
     for (size_t i = 0; i <= mods.size(); i++) {
         const std::filesystem::path dir(i == 0 ? base : mods[i - 1]);
         std::error_code ec;
@@ -114,13 +115,28 @@ bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods,
             std::fprintf(stderr, "%s\n", error.c_str());
             return false;
         }
+        std::vector<std::string> names;
+        names.reserve(entries.size());
         std::vector<CliLayerEntry>& dst = layers.emplace_back();
         dst.reserve(entries.size());
         for (loom::FolderEntry& e : entries) {
+            names.push_back(e.name);
             dst.push_back({std::move(e.path), std::move(e.name), static_cast<int>(i)});
         }
+        layerNames.push_back(std::move(names));
     }
-    for (const CliLayerEntry& f : loom::OverlayByName(std::move(layers), &outWarnings)) {
+    bool overlayOk = true;
+    const std::vector<std::vector<loom::ModOverlayIssue>> issues = loom::CheckModOverlay(layerNames);
+    for (size_t i = 1; i < issues.size(); i++) {
+        for (const loom::ModOverlayIssue& issue : issues[i]) {
+            std::fprintf(stderr, "%s: %s\n", mods[i - 1], issue.message.c_str());
+            overlayOk = false;
+        }
+    }
+    if (!overlayOk) {
+        return false;
+    }
+    for (const CliLayerEntry& f : loom::OverlayByName(std::move(layers))) {
         outPaths.push_back({f.path.string(), f.layer});
     }
     return true;
@@ -198,18 +214,13 @@ int RunCheck(int argc, char** argv) {
     }
 
     std::vector<LayeredPath> paths;
-    std::vector<loom::CaseCollisionWarning> caseWarnings;
     if (!mods.empty()) {
         if (inputs.size() != 1) {
             std::fputs("--mod 는 기본 스크립트 폴더 하나와 함께 쓴다\n", stderr);
             return 2;
         }
-        if (!CollectLayeredFiles(inputs[0], mods, paths, caseWarnings)) {
+        if (!CollectLayeredFiles(inputs[0], mods, paths)) {
             return 1;
-        }
-        for (const loom::CaseCollisionWarning& w : caseWarnings) {
-            std::fprintf(stderr, "경고: 대소문자만 다른 모드 경로를 자동 매칭했다: %s -> %s\n",
-                         w.incomingName.c_str(), w.canonicalName.c_str());
         }
     } else {
         std::vector<std::string> plainPaths;

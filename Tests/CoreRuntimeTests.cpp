@@ -555,7 +555,7 @@ static bool TestReadFolderFiles(std::string& reason) {
 }
 
 // ScriptRuntime::LoadDirectory 의 mods: 같은 상대 경로는 뒤 폴더 것이 이기고 새 파일은 더해지며, 모드 파일 오류에는 모드 폴더 경로가 보인다.
-// 돌던 모듈이 있으면 깨진 모드는 실패로 끝나 모듈을 그대로 두고, 첫 로드에서는 모드를 빼고 읽은 뒤 모드 오류를 남긴다
+// 돌던 모듈이 있으면 깨진 모드는 실패로 끝나 모듈을 그대로 두고, 첫 로드에서는 모드를 빼고 읽은 뒤 모드 오류와 바꾼 파일을 남긴다
 static bool TestLoadDirectoryMods(std::string& reason) {
     const fs::path root = fs::temp_directory_path() / "loom_load_directory_mods_test";
     std::error_code ec;
@@ -611,8 +611,9 @@ static bool TestLoadDirectoryMods(std::string& reason) {
         return fail("첫 로드에서 정상 모드(A)는 살리고 깨진 모드(C)만 격리해야 한다: " + err);
     }
     const loom::ScriptLoadReport& rep = fresh.LastLoadReport();
-    if (!rep.ok || !rep.anyModFailed || rep.mods.size() != 2 || !rep.mods[0].loaded || rep.mods[1].loaded) {
-        return fail("LastLoadReport 가 모드별 격리 상태를 정확히 담아야 한다");
+    if (!rep.ok || !rep.anyModFailed || rep.mods.size() != 2 || !rep.mods[0].loaded || rep.mods[1].loaded ||
+        rep.mods[0].replacedFiles != std::vector<std::string>{"Enemies/Walker.loom"}) {
+        return fail("LastLoadReport 가 모드별 격리 상태와 바꾼 파일을 정확히 담아야 한다");
     }
     fs::remove_all(root, ec);
     return true;
@@ -1685,54 +1686,161 @@ static bool TestDuplicateOriginDiag(std::string& reason) {
     return true;
 }
 
-// OverlayByName 의 대소문자 자동 매칭과 CaseCollisionWarning 기록을 검증한다
-static bool TestOverlayCaseWarning(std::string& reason) {
+// OverlayByName: 정확히 같은 경로만 위 층 것으로 바꾸고 바꾼 기록을 남긴다. 대소문자만 다른 경로는 층이 같든 다르든 다른 항목이다
+static bool TestOverlayByName(std::string& reason) {
     struct Item {
         std::string name;
         int val = 0;
     };
     std::vector<std::vector<Item>> layers{
-        {{"Chips/ChipFrost.loom", 1}},
-        {{"Chips/chipfrost.loom", 2}},
+        {{"A.loom", 1}, {"a.loom", 2}, {"Chips/ChipFrost.loom", 3}},
+        {{"a.loom", 4}, {"Chips/chipfrost.loom", 5}, {"New.loom", 6}},
     };
-    std::vector<loom::CaseCollisionWarning> warnings;
-    const std::vector<Item> merged = loom::OverlayByName(std::move(layers), &warnings);
-    if (merged.size() != 1 || merged[0].name != "Chips/ChipFrost.loom" || merged[0].val != 2) {
-        reason = "대소문자만 다른 파일이 정규 경로로 덮어써져야 한다";
+    std::vector<loom::OverlayOverwrite> overwrites;
+    const std::vector<Item> merged = loom::OverlayByName(std::move(layers), &overwrites);
+    std::string got;
+    for (const Item& item : merged) {
+        got += item.name + "=" + std::to_string(item.val) + " ";
+    }
+    if (got != "A.loom=1 Chips/ChipFrost.loom=3 Chips/chipfrost.loom=5 New.loom=6 a.loom=4 ") {
+        reason = "정확히 같은 경로만 바꾸고 대소문자만 다른 경로는 따로 둔 채 바이트 순서여야 한다: " + got;
         return false;
     }
-    if (warnings.size() != 1 || warnings[0].canonicalName != "Chips/ChipFrost.loom" ||
-        warnings[0].incomingName != "Chips/chipfrost.loom" || warnings[0].incomingLayer != 1) {
-        reason = "CaseCollisionWarning 이 정확히 기록되어야 한다";
-        return false;
-    }
-
-    // 같은 층에 대소문자만 다른 쌍이 있으면 뒤 층의 정확히 같은 이름이 자동 매칭보다 먼저 그 파일을 경고 없이 덮어쓴다
-    std::vector<std::vector<Item>> pairLayers{
-        {{"A.loom", 1}, {"a.loom", 2}},
-        {{"a.loom", 3}},
-    };
-    std::vector<loom::CaseCollisionWarning> pairWarnings;
-    const std::vector<Item> pair = loom::OverlayByName(std::move(pairLayers), &pairWarnings);
-    if (pair.size() != 2 || pair[0].name != "A.loom" || pair[0].val != 1 || pair[1].name != "a.loom" ||
-        pair[1].val != 3 || !pairWarnings.empty()) {
-        reason = "뒤 층 a.loom 은 같은 층 쌍 가운데 정확히 같은 a.loom 을 경고 없이 덮어써야 한다";
-        return false;
-    }
-
-    // 뒤 층에 정확히 같은 이름과 대소문자 변형이 함께 있으면 변형이 항목 순서상 앞서도 자동 매칭하지 않고 따로 둔다
-    std::vector<std::vector<Item>> mixedLayers{
-        {{"a.loom", 1}},
-        {{"A.loom", 2}, {"a.loom", 3}},
-    };
-    std::vector<loom::CaseCollisionWarning> mixedWarnings;
-    const std::vector<Item> mixed = loom::OverlayByName(std::move(mixedLayers), &mixedWarnings);
-    if (mixed.size() != 2 || mixed[0].name != "A.loom" || mixed[0].val != 2 || mixed[1].name != "a.loom" ||
-        mixed[1].val != 3 || !mixedWarnings.empty()) {
-        reason = "뒤 층의 정확히 같은 이름이 덮어쓰고 같은 층의 대소문자 변형은 따로 남아야 한다";
+    if (overwrites.size() != 1 || overwrites[0].name != "a.loom" || overwrites[0].layer != 1) {
+        reason = "바꾼 기록은 a.loom 하나(1 번 층)여야 한다";
         return false;
     }
     return true;
+}
+
+// CheckModOverlay: 정확히 같은 경로 바꾸기(기본·앞 모드 위)는 정상이고 대소문자만 다른 경로는 그 파일의 오류이며 앞선 층의 경로를 보인다.
+// 오류 층은 뒤 층을 검사할 때 없는 것으로 보고, 같은 층 대소문자 쌍은 오류가 아니며, 앞선 층에 쌍이 있어도 정확히 같은 경로는 바꾼다
+static bool TestCheckModOverlay(std::string& reason) {
+    auto expect = [&reason](bool ok, std::string_view why) {
+        if (!ok) {
+            reason += reason.empty() ? "" : " / ";
+            reason += why;
+        }
+    };
+    auto summary = [](const std::vector<loom::ModOverlayIssue>& issues) {
+        std::string out;
+        for (const loom::ModOverlayIssue& issue : issues) {
+            out += "[" + issue.file + "] " + issue.message + " ";
+        }
+        return out;
+    };
+    // 하나뿐인 오류가 파일 file 을 가리키고 메시지가 message 인가
+    auto single = [](const std::vector<loom::ModOverlayIssue>& issues, std::string_view file, std::string_view message) {
+        return issues.size() == 1 && issues[0].file == file && issues[0].message == message;
+    };
+    const std::vector<std::vector<std::string>> layers{
+        {"Boss.loom", "Core.loom", "Sub/Wave.loom"},
+        {"Boss.loom", "Fresh.loom"},      // 1: 기본 파일 바꾸기와 새 파일
+        {"Extra.loom", "sub/wave.loom"},  // 2: 대소문자만 다름
+        {"extra.loom"},                   // 3: 빠진 2 의 Extra.loom 과는 겹치지 않는다
+        {"Boss.loom", "Fresh.loom"},      // 4: 1 이 바꾼 기본 파일과 1 의 새 파일을 다시 바꾼다
+        {"EXTRA.loom"},                   // 5: 받아들인 3 의 extra.loom 과 대소문자만 다르다
+    };
+    const std::vector<std::vector<loom::ModOverlayIssue>> issues = loom::CheckModOverlay(layers);
+    if (issues.size() != layers.size()) {
+        reason = "층마다 오류 목록이 하나씩 있어야 한다";
+        return false;
+    }
+    expect(issues[0].empty() && issues[1].empty(), "기본 파일 바꾸기와 새 파일은 정상이다: " + summary(issues[1]));
+    expect(single(issues[2], "sub/wave.loom", "앞선 층의 파일과 대소문자만 다르다: sub/wave.loom (앞선 층: Sub/Wave.loom)"),
+           "대소문자만 다른 경로는 그 파일의 오류이고 앞선 층의 경로를 보여야 한다: " + summary(issues[2]));
+    expect(issues[3].empty(), "오류로 빠진 모드의 파일과는 대소문자를 견주지 않는다: " + summary(issues[3]));
+    expect(issues[4].empty(), "두 모드가 같은 파일을 바꾸는 것과 앞 모드의 새 파일을 바꾸는 것은 정상이다: " + summary(issues[4]));
+    expect(single(issues[5], "EXTRA.loom", "앞선 층의 파일과 대소문자만 다르다: EXTRA.loom (앞선 층: extra.loom)"),
+           "받아들인 앞 모드의 파일과도 대소문자를 견준다: " + summary(issues[5]));
+
+    // 같은 층의 대소문자 쌍은 오류가 아니고, 앞선 층에 대소문자 쌍이 있어도 정확히 같은 경로는 바꿀 수 있다.
+    // 앞선 층에 같은 소문자 키가 여럿이면 바이트 순서로 가장 앞선 경로를 보인다
+    const std::vector<std::vector<std::string>> pairs{
+        {"a.loom", "A.loom"},
+        {"a.loom"},
+        {"Extra.loom", "extra.loom"},
+        {"A.LOOM"},
+    };
+    const std::vector<std::vector<loom::ModOverlayIssue>> pairIssues = loom::CheckModOverlay(pairs);
+    expect(pairIssues.size() == 4 && pairIssues[1].empty() && pairIssues[2].empty(),
+           "같은 층 대소문자 쌍과 정확히 같은 경로 바꾸기는 정상이다");
+    expect(pairIssues.size() == 4 &&
+               single(pairIssues[3], "A.LOOM", "앞선 층의 파일과 대소문자만 다르다: A.LOOM (앞선 층: A.loom)"),
+           "앞선 층의 대소문자 쌍 가운데 바이트 순서로 앞선 경로를 보여야 한다: " + summary(pairIssues[3]));
+    return reason.empty();
+}
+
+// 가짜 리더 모드 테스트의 층 열쇠: 모드 하위 폴더(<뿌리>/<모드>/Scripts)는 모드 이름, 그 밖은 경로 그대로다
+static std::string FakeModLayerKey(const fs::path& dir) {
+    return dir.filename() == "Scripts" ? dir.parent_path().filename().generic_string() : dir.generic_string();
+}
+
+// 모드 대소문자 오류를 런타임이 컴파일 오류처럼 다루는지 본다: 첫 로드는 대소문자 오류 모드를 빼고 그 모드를 없는 것으로 다음 모드를
+// 검사하며, 앞 모드가 컴파일로 빠지면 그 모드와 대소문자만 달라 빠졌던 모드는 살린다. 두 모드가 같은 파일을 바꾸면 오류 없이 뒤 모드
+// 것이 남고 둘 다 바꾼 기록이 있다
+static bool TestModOverlayRuntime(std::string& reason) {
+    const fs::path root = fs::temp_directory_path() / "loom_mod_overlay_runtime_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    auto writeFile = [&](const fs::path& path, std::string_view text) {
+        fs::create_directories(path.parent_path(), ec);
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+    auto script = [](std::string_view name) { return "script " + std::string(name) + " { initial state Idle {} }\n"; };
+    const fs::path base = root / "Scripts";
+    auto modDir = [&](std::string_view name) { return root / "Mods" / std::string(name) / "Scripts"; };
+    writeFile(base / "Core.loom", script("Core"));
+    writeFile(modDir("M1") / "Foo.loom", script("Foo1"));
+    writeFile(modDir("M1") / "Bad.loom", "script Bad {\n");
+    writeFile(modDir("M2") / "foo.loom", script("Foo2"));        // 컴파일로 빠질 M1 의 Foo.loom 과 대소문자만 다르다
+    writeFile(modDir("M3") / "core.loom", script("CoreCase"));  // 기본 Core.loom 과 대소문자만 다르다
+    writeFile(modDir("M3") / "Extra.loom", script("Extra3"));
+    writeFile(modDir("M4") / "extra.loom", script("Extra4"));  // 빠진 M3 의 Extra.loom 과는 견주지 않는다
+    writeFile(modDir("R1") / "Core.loom", script("CoreR1"));
+    writeFile(modDir("R2") / "Core.loom", script("CoreR2"));
+    auto expect = [&reason](bool ok, std::string_view why) {
+        if (!ok) {
+            reason += reason.empty() ? "" : " / ";
+            reason += why;
+        }
+    };
+
+    loom::ScriptRuntime chain;
+    loom::AddStandardLibrary(chain.Host());
+    loom::ScriptLoadReport rep;
+    const std::vector<fs::path> chainMods{modDir("M1"), modDir("M2"), modDir("M3"), modDir("M4")};
+    if (!chain.LoadDirectoryWithReport(base, chainMods, rep, 60, loom::ReadFolderFiles, false)) {
+        fs::remove_all(root, ec);
+        reason = "첫 로드가 실패했다: " + rep.error;
+        return false;
+    }
+    expect(rep.anyModFailed && !rep.mods[0].loaded && rep.mods[1].loaded && !rep.mods[2].loaded && rep.mods[3].loaded,
+           "M1(컴파일)·M3(대소문자)만 빠지고 M2·M4 는 살아야 한다: " + rep.error);
+    expect(rep.mods[0].error.find("Bad.loom") != std::string::npos && rep.mods[1].error.empty() && rep.mods[3].error.empty(),
+           "M1 의 사유는 컴파일 오류이고 살아난 M2 와 M4 는 사유가 없다: " + rep.mods[0].error + " / " + rep.mods[1].error);
+    expect(rep.mods[2].error == "앞선 층의 파일과 대소문자만 다르다: core.loom (앞선 층: Core.loom)",
+           "M3 의 사유는 대소문자 오류다: " + rep.mods[2].error);
+    const loom::Module* m = chain.Module();
+    expect(m->FindScript("Foo2") >= 0 && m->FindScript("Extra4") >= 0 && m->FindScript("Core") >= 0 && m->FindScript("Foo1") < 0 &&
+               m->FindScript("CoreCase") < 0 && m->FindScript("Extra3") < 0,
+           "M2 의 foo.loom, M4 의 extra.loom, 기본 Core.loom 만 모듈에 들어가야 한다");
+
+    loom::ScriptRuntime twice;
+    loom::AddStandardLibrary(twice.Host());
+    const std::vector<fs::path> replaceMods{modDir("R1"), modDir("R2")};
+    std::string err;
+    expect(twice.LoadDirectory(base, err, 60, loom::ReadFolderFiles, replaceMods) && err.empty() &&
+               twice.Module()->FindScript("CoreR2") >= 0 && twice.Module()->FindScript("CoreR1") < 0 &&
+               twice.Module()->FindScript("Core") < 0,
+           "두 모드가 같은 파일을 바꾸면 오류 없이 뒤 모드 것이 남아야 한다: " + err);
+    const loom::ScriptLoadReport& last = twice.LastLoadReport();
+    expect(last.mods.size() == 2 && last.mods[0].replacedFiles == std::vector<std::string>{"Core.loom"} &&
+               last.mods[1].replacedFiles == std::vector<std::string>{"Core.loom"},
+           "두 모드 모두 바꾼 파일 기록에 Core.loom 이 남아야 한다");
+    fs::remove_all(root, ec);
+    return reason.empty();
 }
 
 // 모드 3개 중 중간 모드만 충돌/오류가 날 때 1·3번 모드는 살아남고 2번만 격리되는지 검증한다
@@ -1861,13 +1969,15 @@ script GoodSub : ModA.Base {
         }
     }
 
-    // 3) ScriptRuntime 격리 경로의 CaseCollisionWarning::incomingLayer 보존, 같은 레이어 대소문자 중복, 핫 리로드 베이스 오류 anyModFailed
+    // 3) 격리 경로의 모드 인덱스 보존(앞 모드가 빠져도 뒤 모드의 replacedFiles·error 가 제 자리에 남는다), 같은 층 대소문자 쌍,
+    //    핫 리로드 베이스 오류 anyModFailed
     {
         static bool gBreakBase = false;
         gBreakBase = false;
+        const fs::path root = "mods";
         auto fakeRead = [](const fs::path& dir, std::string_view, std::string_view, std::vector<loom::FolderFile>& out,
                            std::string&) -> bool {
-            const std::string key = dir.generic_string();
+            const std::string key = FakeModLayerKey(dir);
             if (key == "base") {
                 out.push_back(
                     {"Core.loom", gBreakBase ? "script Core { ??? }" : "script Core { initial state Idle {} }\n"});
@@ -1878,60 +1988,70 @@ script GoodSub : ModA.Base {
                 return true;
             }
             if (key == "mod2") {
-                // base 의 Core.loom 과 대소문자만 다르고, 같은 레이어 안에도 대소문자만 다른 두 파일이 있다
-                out.push_back({"core.loom", "script Core { initial state Idle {} }\n"});
+                // base 의 Core.loom 을 바꾸고, 같은 층 안에 대소문자만 다른 두 파일이 있다
+                out.push_back({"Core.loom", "script CoreMod { initial state Idle {} }\n"});
                 out.push_back({"Extra.loom", "script ExtraA { initial state Idle {} }\n"});
                 out.push_back({"extra.loom", "script ExtraB { initial state Idle {} }\n"});
                 return true;
             }
+            if (key == "mod3") {
+                // base 의 Core.loom 과 대소문자만 다르다
+                out.push_back({"core.loom", "script CoreLow { initial state Idle {} }\n"});
+                return true;
+            }
+            return false;
+        };
+        auto fail = [&](std::string why) {
+            reason = std::move(why);
             return false;
         };
 
         loom::ScriptRuntime rt;
         loom::AddStandardLibrary(rt.Host());
         loom::ScriptLoadReport rep;
-        const std::vector<fs::path> mods{"mod1", "mod2"};
+        const std::vector<fs::path> mods{root / "mod1" / "Scripts", root / "mod2" / "Scripts", root / "mod3" / "Scripts"};
         if (!rt.LoadDirectoryWithReport("base", mods, rep, 60, +fakeRead, true)) {
-            reason = "가짜 리더 격리 로드가 실패했다: " + rep.error;
-            return false;
+            return fail("가짜 리더 격리 로드가 실패했다: " + rep.error);
         }
-        if (rep.mods[0].loaded || !rep.mods[1].loaded) {
-            reason = "mod1 은 격리되고 mod2 는 로드되어야 한다";
-            return false;
+        if (rep.mods[0].loaded || !rep.mods[1].loaded || rep.mods[2].loaded) {
+            return fail("mod1(컴파일)·mod3(대소문자)은 빠지고 mod2 는 로드되어야 한다: " + rep.error);
         }
-        if (rep.mods[1].caseWarnings.size() != 1 || rep.mods[1].caseWarnings[0].incomingLayer != 2) {
-            reason = "mod1 탈락 후에도 mod2 의 CaseCollisionWarning::incomingLayer 는 원래 1-based 인덱스(2)여야 한다";
-            return false;
+        if (rep.mods[1].replacedFiles != std::vector<std::string>{"Core.loom"} || !rep.mods[1].error.empty()) {
+            return fail("mod1 이 빠져도 mod2 의 바꾼 파일은 Core.loom 하나여야 한다(같은 층 쌍 extra.loom 은 넣지 않는다)");
         }
-        if (rep.mods[1].overriddenFiles.size() != 1 || rep.mods[1].overriddenFiles[0] != "Core.loom") {
-            reason = "같은 레이어 내 대소문자 중복(extra.loom)은 overriddenFiles 에 포함되면 안 된다";
-            return false;
+        if (rep.mods[2].error != "앞선 층의 파일과 대소문자만 다르다: core.loom (앞선 층: Core.loom)" ||
+            rep.mods[0].error.find("Bad.loom") == std::string::npos) {
+            return fail("빠진 모드마다 제 사유가 제 자리에 남아야 한다: " + rep.mods[0].error + " / " + rep.mods[2].error);
+        }
+        if (rt.Module()->FindScript("CoreMod") < 0 || rt.Module()->FindScript("ExtraA") < 0 || rt.Module()->FindScript("ExtraB") < 0) {
+            return fail("mod2 의 바꾼 파일과 같은 층 대소문자 쌍이 모두 모듈에 들어가야 한다");
         }
 
         // 핫 리로드(isolateOnReload=false)에서 베이스 오류가 나면 anyModFailed 는 false 여야 한다
         gBreakBase = true;
         loom::ScriptLoadReport reloadRep;
-        if (rt.LoadDirectoryWithReport("base", mods, reloadRep, 60, +fakeRead, false)) {
-            reason = "베이스 문법 오류 핫 리로드는 실패해야 한다";
-            return false;
+        const std::vector<fs::path> cleanMods{root / "mod1" / "Scripts", root / "mod2" / "Scripts"};
+        if (rt.LoadDirectoryWithReport("base", cleanMods, reloadRep, 60, +fakeRead, false)) {
+            return fail("베이스 문법 오류 핫 리로드는 실패해야 한다");
         }
         if (reloadRep.anyModFailed) {
-            reason = "베이스 오류로 실패한 핫 리로드에서는 anyModFailed 가 false 여야 한다";
-            return false;
+            return fail("베이스 오류로 실패한 핫 리로드에서는 anyModFailed 가 false 여야 한다");
         }
     }
     return true;
 }
 
-// 모드 로드 리포트 계약: 같은 층 대소문자 쌍의 정확 일치 덮어쓰기 기록, 성공한 로드의 error 에 붙는 경고·격리 요약,
-// 실패한 로드 뒤에도 돌던 모듈의 LastLoadReport 유지, 실패한 핫 리로드의 anyModFailed 와 추가 컴파일 없음을 검증한다.
-// 어긋난 기대를 모두 모아 한 번에 보인다
+// 모드 로드 리포트 계약: 같은 층 대소문자 쌍의 정확 일치 바꾸기 기록, 성공한 로드의 error 에 붙는 격리 요약(경고 줄은 없다),
+// 대소문자 오류의 첫 로드 격리·핫 리로드 실패·격리 핫 리로드, 실패한 로드 뒤에도 돌던 모듈의 LastLoadReport 유지,
+// 실패한 핫 리로드의 anyModFailed 와 추가 컴파일 없음을 검증한다. 어긋난 기대를 모두 모아 한 번에 보인다
 static bool TestModLoadReport(std::string& reason) {
     static bool gBrokenBase = false;
     gBrokenBase = false;
+    const fs::path root = "mods";
+    auto modPath = [&](std::string_view name) { return root / std::string(name) / "Scripts"; };
     auto fakeRead = [](const fs::path& dir, std::string_view, std::string_view, std::vector<loom::FolderFile>& out,
                        std::string&) -> bool {
-        const std::string key = dir.generic_string();
+        const std::string key = FakeModLayerKey(dir);
         if (key == "base") {
             // 대소문자 구분 FS 처럼 같은 층에 A.loom 과 a.loom 이 함께 있다
             out.push_back({"A.loom", "script Upper { initial state Idle {} }\n"});
@@ -1945,6 +2065,10 @@ static bool TestModLoadReport(std::string& reason) {
         }
         if (key == "casey") {
             out.push_back({"core.loom", "script CoreMod { initial state Idle {} }\n"});
+            return true;
+        }
+        if (key == "good") {
+            out.push_back({"Good.loom", "script GoodMod { initial state Idle {} }\n"});
             return true;
         }
         if (key == "bad1") {
@@ -1964,23 +2088,24 @@ static bool TestModLoadReport(std::string& reason) {
             reason += why;
         }
     };
+    auto finish = [&] { return reason.empty(); };
+    const std::string caseMessage = "앞선 층의 파일과 대소문자만 다르다: core.loom (앞선 층: Core.loom)";
 
-    // 1) 뒤 층 a.loom 은 같은 층 쌍 가운데 정확히 같은 a.loom 을 덮어쓰고, 덮어쓴 파일 기록도 a.loom 이며 경고는 없다
+    // 1) 뒤 층 a.loom 은 같은 층 쌍 가운데 정확히 같은 a.loom 을 바꾸고, 바꾼 파일 기록도 a.loom 이며 error 는 없다
     loom::ScriptRuntime rt;
     loom::AddStandardLibrary(rt.Host());
     loom::ScriptLoadReport rep;
-    const std::vector<fs::path> pairMods{"pair"};
+    const std::vector<fs::path> pairMods{modPath("pair")};
     if (!rt.LoadDirectoryWithReport("base", pairMods, rep, 60, +fakeRead, false)) {
         reason = "같은 층 대소문자 쌍 위에 모드를 얹은 읽기가 실패했다: " + rep.error;
-        return false;
+        return finish();
     }
     const loom::Module* pairModule = rt.Module();
     expect(pairModule->FindScript("Upper") >= 0 && pairModule->FindScript("LowerMod") >= 0 &&
                pairModule->FindScript("Lower") < 0,
-           "모드 a.loom 은 A.loom 이 아니라 a.loom 을 덮어써야 한다");
-    expect(rep.mods[0].overriddenFiles == std::vector<std::string>{"a.loom"} && rep.mods[0].caseWarnings.empty() &&
-               rep.error.empty(),
-           "정확 일치 덮어쓰기는 overriddenFiles 에 a.loom 으로 남고 경고·error 가 없어야 한다: " + rep.error);
+           "모드 a.loom 은 A.loom 이 아니라 a.loom 을 바꿔야 한다");
+    expect(rep.mods[0].replacedFiles == std::vector<std::string>{"a.loom"} && rep.error.empty() && !rep.anyModFailed,
+           "정확 일치 바꾸기는 replacedFiles 에 a.loom 으로 남고 error 가 없어야 한다: " + rep.error);
 
     // 3·4) 기존 모듈을 유지하는 핫 리로드 실패: LastLoadReport 는 돌던 모듈의 리포트로 남고, anyModFailed 는 거짓이며 추가 컴파일이 없다
     int checkCalls = 0;
@@ -1988,26 +2113,43 @@ static bool TestModLoadReport(std::string& reason) {
         checkCalls++;
         return std::nullopt;
     });
-    const std::vector<fs::path> pairBadMods{"pair", "bad1"};
+    const std::vector<fs::path> pairBadMods{modPath("pair"), modPath("bad1")};
     loom::ScriptLoadReport failRep;
     if (rt.LoadDirectoryWithReport("base", pairBadMods, failRep, 60, +fakeRead, false) || rt.Module() != pairModule) {
         reason = "깨진 모드를 얹은 핫 리로드는 실패하고 돌던 모듈을 그대로 둬야 한다";
-        return false;
+        return finish();
     }
-    expect(!failRep.ok && !failRep.anyModFailed && has(failRep.error, "bad1/Bad1.loom"),
+    expect(!failRep.ok && !failRep.anyModFailed && has(failRep.error, "bad1/Scripts/Bad1.loom"),
            "실패한 핫 리로드 리포트는 ok·anyModFailed 가 거짓이고 error 에 모드 파일 오류가 있어야 한다: " + failRep.error);
     expect(checkCalls == 0, "실패한 핫 리로드가 베이스만으로 한 번 더 컴파일하면 안 된다(ModuleCheck 호출 " +
                                 std::to_string(checkCalls) + "회)");
+
+    // 대소문자 오류도 격리하지 않는 핫 리로드에서는 컴파일 없이 실패하고 원인 모드와 사유를 알린다
+    const std::vector<fs::path> pairCaseMods{modPath("pair"), modPath("casey")};
+    loom::ScriptLoadReport caseFailRep;
+    const bool caseReloaded = rt.LoadDirectoryWithReport("base", pairCaseMods, caseFailRep, 60, +fakeRead, false);
+    expect(!caseReloaded && rt.Module() == pairModule && !caseFailRep.ok && !caseFailRep.anyModFailed &&
+               has(caseFailRep.error, "모드 2(") && has(caseFailRep.error, "casey/Scripts): " + caseMessage) &&
+               caseFailRep.mods[1].error == caseMessage && caseFailRep.mods[0].error.empty() && checkCalls == 0,
+           "대소문자 오류의 핫 리로드는 컴파일 없이 실패하고 error·mods[i].error 에 원인을 담아야 한다: " + caseFailRep.error);
     rt.SetModuleCheck({});
     const loom::ScriptLoadReport& last = rt.LastLoadReport();
     expect(last.ok && last.mods.size() == 1 && last.mods[0].loaded &&
-               last.mods[0].overriddenFiles == std::vector<std::string>{"a.loom"},
+               last.mods[0].replacedFiles == std::vector<std::string>{"a.loom"},
            "실패한 핫 리로드 뒤 LastLoadReport 는 돌던 모듈을 만든 로드의 리포트로 남아야 한다");
+
+    // 격리 핫 리로드는 대소문자 오류가 난 모드만 빼고 모듈을 바꾼다
+    loom::ScriptLoadReport isoReloadRep;
+    expect(rt.LoadDirectoryWithReport("base", pairCaseMods, isoReloadRep, 60, +fakeRead, true) && rt.Module() != pairModule &&
+               isoReloadRep.anyModFailed && isoReloadRep.mods[0].loaded && !isoReloadRep.mods[1].loaded &&
+               has(isoReloadRep.error, "일부 모드를 빼고 읽었다: 모드 2("),
+           "격리 핫 리로드는 대소문자 오류 모드만 빼야 한다: " + isoReloadRep.error);
+    const loom::Module* isoModule = rt.Module();
     gBrokenBase = true;
     loom::ScriptLoadReport baseFailRep;
     const bool baseReloaded = rt.LoadDirectoryWithReport("base", pairMods, baseFailRep, 60, +fakeRead, true);
     gBrokenBase = false;
-    expect(!baseReloaded && rt.Module() == pairModule && rt.LastLoadReport().ok && rt.LastLoadReport().mods.size() == 1 &&
+    expect(!baseReloaded && rt.Module() == isoModule && rt.LastLoadReport().ok && rt.LastLoadReport().mods.size() == 2 &&
                !baseFailRep.ok && !baseFailRep.anyModFailed,
            "격리 핫 리로드의 베이스 실패도 돌던 모듈과 LastLoadReport 를 그대로 둬야 한다");
     std::string srcErr;
@@ -2026,35 +2168,38 @@ static bool TestModLoadReport(std::string& reason) {
                !brokenRep.anyModFailed,
            "모듈이 없는 첫 로드 실패는 LastLoadReport 를 그 실패 리포트로 바꿔야 한다");
 
-    // 2) 대소문자 자동 매칭 경고는 성공해도 report.error 와 LoadDirectory 의 error 에 모드 번호·폴더·경로로 나온다
-    loom::ScriptRuntime warned;
-    loom::AddStandardLibrary(warned.Host());
+    // 2) 첫 로드의 대소문자 오류 모드는 빠지고, 그 사유가 LoadDirectory 의 error 와 report.error 에 모드 번호·폴더·경로로 나온다
+    loom::ScriptRuntime cased;
+    loom::AddStandardLibrary(cased.Host());
     std::string err;
-    const std::vector<fs::path> caseMods{"casey"};
-    expect(warned.LoadDirectory("base", err, 60, +fakeRead, caseMods) && has(err, "모드 1(casey)") &&
-               has(err, "core.loom -> Core.loom") && warned.LastLoadReport().error == err &&
-               !warned.LastLoadReport().anyModFailed,
-           "대소문자 자동 매칭 경고가 LoadDirectory error 와 report.error 에 나와야 한다: " + err);
+    const std::vector<fs::path> caseMods{modPath("casey")};
+    expect(cased.LoadDirectory("base", err, 60, +fakeRead, caseMods) && has(err, "모드를 빼고 읽었다: 모드 1(") &&
+               has(err, "casey/Scripts): " + caseMessage) && !has(err, "경고") && cased.LastLoadReport().error == err &&
+               cased.LastLoadReport().anyModFailed && !cased.LastLoadReport().mods[0].loaded &&
+               cased.Module()->FindScript("CoreMod") < 0 && cased.Module()->FindScript("Core") >= 0,
+           "대소문자만 다른 모드 파일은 오류로 그 모드를 빼야 한다: " + err);
 
-    // 5) 격리 로드에서 여러 모드가 실패하면 error 에 모드마다 폴더와 오류가 들어가고, 경고도 함께 나온다
+    // 5) 격리 로드에서 여러 모드가 빠지면 error 에 모드마다 폴더와 오류가 들어간다
     loom::ScriptRuntime isolated;
     loom::AddStandardLibrary(isolated.Host());
-    const std::vector<fs::path> manyMods{"bad1", "casey", "bad2"};
+    const std::vector<fs::path> manyMods{modPath("bad1"), modPath("casey"), modPath("bad2"), modPath("good")};
     loom::ScriptLoadReport isoRep;
     if (!isolated.LoadDirectoryWithReport("base", manyMods, isoRep, 60, +fakeRead, true)) {
-        reason = "모드 둘이 깨진 격리 로드가 실패했다: " + isoRep.error;
-        return false;
+        reason = "모드 셋이 빠지는 격리 로드가 실패했다: " + isoRep.error;
+        return finish();
     }
-    expect(isoRep.anyModFailed && !isoRep.mods[0].loaded && isoRep.mods[1].loaded && !isoRep.mods[2].loaded,
-           "bad1·bad2 만 격리되고 casey 는 로드되어야 한다");
-    expect(has(isoRep.error, "일부 모드를 빼고") && has(isoRep.error, "모드 1(bad1)") && has(isoRep.error, "Bad1.loom") &&
-               has(isoRep.error, "모드 3(bad2)") && has(isoRep.error, "Bad2.loom") &&
-               has(isoRep.error, "모드 2(casey)") && has(isoRep.error, "core.loom -> Core.loom"),
-           "격리된 모드마다 폴더와 오류, 그리고 경고가 error 에 나와야 한다: " + isoRep.error);
+    expect(isoRep.anyModFailed && !isoRep.mods[0].loaded && !isoRep.mods[1].loaded && !isoRep.mods[2].loaded &&
+               isoRep.mods[3].loaded,
+           "bad1·casey·bad2 만 빠지고 good 은 로드되어야 한다");
+    expect(has(isoRep.error, "일부 모드를 빼고") && has(isoRep.error, "모드 1(") && has(isoRep.error, "Bad1.loom") &&
+               has(isoRep.error, "모드 3(") && has(isoRep.error, "Bad2.loom") && has(isoRep.error, "모드 2(") &&
+               has(isoRep.error, caseMessage) && !has(isoRep.error, "모드 4("),
+           "빠진 모드마다 폴더와 오류가 error 에 나와야 한다: " + isoRep.error);
     expect(has(isoRep.mods[0].error, "Bad1.loom") && !has(isoRep.mods[0].error, "Bad2.loom") &&
-               has(isoRep.mods[2].error, "Bad2.loom") && !has(isoRep.mods[2].error, "모드 3("),
+               has(isoRep.mods[2].error, "Bad2.loom") && !has(isoRep.mods[2].error, "모드 3(") &&
+               isoRep.mods[1].error == caseMessage,
            "report.mods[i].error 는 그 모드의 오류만 담아야 한다");
-    return reason.empty();
+    return finish();
 }
 
 }  // namespace
@@ -2078,7 +2223,9 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Api/load_directory_mods", TestLoadDirectoryMods, passed, failed);
     RunTest("Api/namespace_and_private", TestNamespaceAndPrivate, passed, failed);
     RunTest("Api/duplicate_origin_diag", TestDuplicateOriginDiag, passed, failed);
-    RunTest("Api/overlay_case_warning", TestOverlayCaseWarning, passed, failed);
+    RunTest("Api/overlay_by_name", TestOverlayByName, passed, failed);
+    RunTest("Api/check_mod_overlay", TestCheckModOverlay, passed, failed);
+    RunTest("Api/mod_overlay_runtime", TestModOverlayRuntime, passed, failed);
     RunTest("Api/load_directory_isolation", TestLoadDirectoryIsolation, passed, failed);
     RunTest("Api/mod_edge_cases", TestModEdgeCases, passed, failed);
     RunTest("Api/mod_load_report", TestModLoadReport, passed, failed);

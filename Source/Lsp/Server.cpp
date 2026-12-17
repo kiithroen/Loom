@@ -407,6 +407,8 @@ struct ProjectEntry {
     bool dirty = true;
     bool diagnosticsDirty = true;
     std::set<std::string> published;  // 진단을 보낸 URI(비울 때 쓴다)
+    // 모드 프로젝트일 때만: 게임과 같은 모드 순서로 앞 모드들을 얹어 본 이 모드의 대소문자 오류(CheckModOverlay)
+    std::vector<ModOverlayIssue> modIssues;
     bool sitesScanned = false;
     std::map<std::string, HostSite, std::less<>> sites;
 };
@@ -465,7 +467,12 @@ private:
     std::vector<ProjectLocation> ReferencesAcross(ProjectEntry& entry, int symbol, bool includeDeclaration);
     void EnsureBuilt(ProjectEntry& entry);
     void LoadHost(ProjectEntry& entry);
+    // 층 폴더 하나의 .loom 목록: 디스크 파일과 그 폴더 아래 열린 문서(디스크에 아직 없어도), 점 폴더 제외. name 은 폴더 기준 상대 경로다
+    std::vector<FolderEntry> ListLayer(const std::string& layerDir) const;
     void MarkDirty(const std::string& path);
+    // path 가 어떤 모드 프로젝트의 Mods 폴더 아래면 그 Mods 의 모드 프로젝트를 모두 다시 묶는다(앞 모드의 파일 목록이 뒤 모드의
+    // 대소문자 검사를 바꾼다). 파일 목록이 바뀔 수 있을 때만 부른다
+    void MarkModsDirty(const std::string& path);
     void PublishDiagnostics();
     bool DiagnosticsPending() const;
     void DiscoverProjects();
@@ -611,6 +618,9 @@ void Server::Handle(const JsonValue& message) {
         }
         docs_[PathKey(path)] = {uri, path, std::move(text)};
         MarkDirty(path);
+        if (method == "textDocument/didOpen") {
+            MarkModsDirty(path);  // 디스크에 없는 새 파일이면 층의 파일 목록이 바뀐다
+        }
         return;
     }
     if (method == "textDocument/didClose") {
@@ -631,6 +641,7 @@ void Server::Handle(const JsonValue& message) {
         }
         if (!erasedSingle) {
             MarkDirty(path);
+            MarkModsDirty(path);
         }
         return;
     }
@@ -659,6 +670,7 @@ void Server::Handle(const JsonValue& message) {
                         }
                     }
                 }
+                MarkModsDirty(path);
             }
         }
         return;
@@ -890,6 +902,36 @@ void Server::MarkDirty(const std::string& path) {
     }
 }
 
+void Server::MarkModsDirty(const std::string& path) {
+    for (auto& [key, other] : projects_) {
+        // 모드 프로젝트의 dir 은 <Mods>/<모드>/Scripts 다
+        if (!other->baseDir.empty() && UnderDir(path, ParentDir(ParentDir(other->dir)))) {
+            other->dirty = other->diagnosticsDirty = true;
+        }
+    }
+}
+
+std::vector<FolderEntry> Server::ListLayer(const std::string& layerDir) const {
+    std::vector<FolderEntry> listed;
+    std::string listError;
+    ListFolderFiles(ToFsPath(layerDir), ".loom", "스크립트", listed, listError);
+    const std::string dirKey = PathKey(layerDir) + "/";
+    for (const auto& [key, doc] : docs_) {
+        if (!key.starts_with(dirKey) || !doc.path.ends_with(".loom")) {
+            continue;
+        }
+        const std::string rel = NormalizePath(doc.path).substr(dirKey.size());
+        if (rel.starts_with('.') || rel.find("/.") != std::string::npos) {
+            continue;
+        }
+        if (std::none_of(listed.begin(), listed.end(),
+                         [&](const FolderEntry& f) { return PathKey(FromFsPath(f.path)) == key; })) {
+            listed.push_back({ToFsPath(doc.path), rel});
+        }
+    }
+    return listed;
+}
+
 void Server::LoadHost(ProjectEntry& entry) {
     if (entry.manifestPath.empty()) {
         if (!entry.host) {
@@ -951,32 +993,42 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
             std::string name;
             int layer = 0;
         };
-        std::vector<std::vector<LspLayerEntry>> layers;
-        for (size_t layerIdx = 0; layerIdx < layerDirs.size(); layerIdx++) {
-            const std::string& layerDir = layerDirs[layerIdx];
-            std::vector<FolderEntry> listed;
-            std::string listError;
-            ListFolderFiles(ToFsPath(layerDir), ".loom", "스크립트", listed, listError);
-            const std::string dirKey = PathKey(layerDir) + "/";
-            for (const auto& [key, doc] : docs_) {
-                if (!key.starts_with(dirKey) || !doc.path.ends_with(".loom")) {
-                    continue;
-                }
-                const std::string rel = NormalizePath(doc.path).substr(dirKey.size());
-                if (rel.starts_with('.') || rel.find("/.") != std::string::npos) {
-                    continue;
-                }
-                if (std::none_of(listed.begin(), listed.end(),
-                                 [&](const FolderEntry& f) { return PathKey(FromFsPath(f.path)) == key; })) {
-                    listed.push_back({ToFsPath(doc.path), rel});
-                }
+        auto namesOf = [](const std::vector<FolderEntry>& files) {
+            std::vector<std::string> names;
+            names.reserve(files.size());
+            for (const FolderEntry& f : files) {
+                names.push_back(f.name);
             }
+            return names;
+        };
+        std::vector<std::vector<LspLayerEntry>> layers;
+        std::vector<std::vector<std::string>> layerNames;
+        for (size_t layerIdx = 0; layerIdx < layerDirs.size(); layerIdx++) {
+            std::vector<FolderEntry> listed = ListLayer(layerDirs[layerIdx]);
+            layerNames.push_back(namesOf(listed));
             std::vector<LspLayerEntry>& dst = layers.emplace_back();
             dst.reserve(listed.size());
             const int layerNum = entry.baseDir.empty() ? 0 : static_cast<int>(layerIdx);
             for (FolderEntry& f : listed) {
                 dst.push_back({std::move(f.path), std::move(f.name), layerNum});
             }
+        }
+        entry.modIssues.clear();
+        if (!entry.baseDir.empty()) {
+            // 대소문자 검사는 게임과 같은 모드 순서(ListModDirs, 모드 폴더 이름 순)로 이 모드 앞의 모드를 모두 얹어 본다. 분석은 오류가
+            // 있어도 기본 위에 이 모드만 얹어 계속한다(편집이 되도록)
+            const std::string modDir = ParentDir(entry.dir);
+            const std::string modName = FileName(modDir);
+            std::vector<std::vector<std::string>> checkLayers{layerNames[0]};
+            for (const fs::path& other : ListModDirs(ToFsPath(ParentDir(entry.manifestPath)), "Scripts")) {
+                const std::string otherDir = FromFsPath(other);
+                if (PathKey(ParentDir(otherDir)) == PathKey(modDir) || !(FileName(ParentDir(otherDir)) < modName)) {
+                    continue;
+                }
+                checkLayers.push_back(namesOf(ListLayer(otherDir)));
+            }
+            checkLayers.push_back(layerNames[1]);
+            entry.modIssues = CheckModOverlay(checkLayers).back();
         }
         for (const LspLayerEntry& item : OverlayByName(std::move(layers))) {
             paths.push_back(FromFsPath(item.path));
@@ -1120,6 +1172,23 @@ void Server::PublishDiagnostics() {
                                          {"severity", JNum(1)},
                                          {"source", JStr("loom")},
                                          {"message", JStr(d.message)}}));
+        }
+        // 대소문자 오류는 그 모드 파일의 첫 줄 맨 앞에 둔다
+        for (const ModOverlayIssue& issue : entry.modIssues) {
+            const std::string path = entry.dir + "/" + issue.file;
+            int file = -1;
+            for (int i = 0; i < project.FileCount() && file < 0; i++) {
+                file = project.File(i).path == path ? i : -1;
+            }
+            for (int i = 0; i < project.FileCount() && file < 0; i++) {
+                file = PathKey(project.File(i).path) == PathKey(path) ? i : -1;
+            }
+            if (file >= 0) {
+                byFile[file].push_back(JObj({{"range", JRange(project.File(file), {{1, 1}, {1, 1}})},
+                                             {"severity", JNum(1)},
+                                             {"source", JStr("loom")},
+                                             {"message", JStr(issue.message)}}));
+            }
         }
         std::set<std::string> now;
         for (int i = 0; i < project.FileCount(); i++) {
