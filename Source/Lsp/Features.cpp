@@ -5,6 +5,7 @@
 #include <cmath>
 #include <set>
 
+#include "Loom/Lexer.h"
 #include "Lsp/Analysis.h"
 #include "Lsp/Binder.h"
 
@@ -300,7 +301,128 @@ public:
         return path.substr(start);
     }
 
-    // 덮어쓴 이름은 실제로 컴파일되는 선언(EffectiveOf)의 모양과 출처를 보이고, 그 선언의 파일·줄을 붙인다. 설명 주석은 커서가 가리키는 선언의 것이다
+    // 컴파일러 모듈 안의 이름(컴파일러의 MakeSymbolName 과 같다): private 은 "__private#<파일 번호>#이름", 네임스페이스 선언은 "Ns.이름".
+    // 프로젝트의 파일 번호가 CompiledResult 에 준 입력 순서와 같아 private 이름도 그대로 맞는다
+    std::string ModuleName(int id) const {
+        const Symbol& s = p_.Sym(id);
+        if (s.isPrivate) {
+            return std::string(kPrivateSymbolPrefix) + std::to_string(s.file) + "#" + s.name;
+        }
+        return s.ns.empty() ? s.name : s.ns + "." + s.name;
+    }
+
+    // 초기값 원문이 리터럴 하나(앞의 - 포함)인가. 그러면 컴파일된 값이 원문과 같아 따로 적지 않는다
+    static bool IsPlainLiteral(std::string_view text) {
+        const std::vector<Token> tokens = Lex(text);
+        size_t i = !tokens.empty() && tokens[0].kind == TokenKind::Minus ? 1 : 0;
+        if (i + 1 >= tokens.size() || tokens[i + 1].kind != TokenKind::Eof) {
+            return false;
+        }
+        switch (tokens[i].kind) {
+            case TokenKind::Int:
+            case TokenKind::Float:
+            case TokenKind::String:
+            case TokenKind::KwTrue:
+            case TokenKind::KwFalse:
+            case TokenKind::KwNil: return true;
+            default: return false;
+        }
+    }
+
+    // 모듈 값을 소스 모양으로 적는다. 문자열은 따옴표로 감싸고, enum 은 값이 같은 멤버 이름이다
+    std::string ValueText(const Value& value, TypeKind kind, int typeSymbol, const StringPool& strings) const {
+        if (value.type == ValueType::Int && kind == TypeKind::Enum && typeSymbol >= 0) {
+            for (int i = 0; i < p_.SymbolCount(); i++) {
+                const Symbol& m = p_.Sym(i);
+                if (m.parent == typeSymbol && m.hasValue && m.value == value.integer &&
+                    (m.kind == SymbolKind::EnumMember || m.kind == SymbolKind::HostEnumMember)) {
+                    return p_.Sym(typeSymbol).name + "." + m.name;
+                }
+            }
+        }
+        return Repr(value, strings);
+    }
+
+    // 상수·상수 배열의 컴파일된 값. 스칼라는 초기값이 리터럴 하나가 아닐 때만(식, 다른 상수, 초 리터럴), 배열은 늘 원소를 적는다.
+    // 모듈에 남지 않는 것(지역 상수, 레코드 상수)과 컴파일 오류가 있는 프로젝트는 빈 값이다
+    std::string ConstValueLine(int id) const {
+        const Symbol& s = p_.Sym(id);
+        const Project::Compiled& compiled = p_.CompiledResult();
+        if ((s.kind != SymbolKind::Const && s.kind != SymbolKind::ConstArray) || !compiled.result.module) {
+            return {};
+        }
+        const Module& m = *compiled.result.module;
+        const ConstantInfo* info = nullptr;
+        if (s.parent < 0) {
+            info = m.FindConstant(ModuleName(id));
+        } else if (p_.Sym(s.parent).kind == SymbolKind::Script) {
+            // override script 패치의 상수는 그 패치가 덮어쓰는 스크립트에 들어 있다
+            if (const int script = m.FindScript(ModuleName(p_.DefinitionOf(s.parent))); script >= 0) {
+                info = m.scripts[static_cast<size_t>(script)].FindConstant(s.name);
+            }
+        }
+        if (!info) {
+            return {};
+        }
+        if (const ConstArray* array = m.ArrayOf(*info)) {
+            constexpr size_t kShown = 8;
+            std::string text = "{ ";
+            for (size_t i = 0; i < array->elements.size() && i < kShown; i++) {
+                text += (i > 0 ? ", " : "") + ValueText(array->elements[i], s.type.element, s.type.symbol, compiled.strings);
+            }
+            return "값: `" + text + (array->elements.size() > kShown ? ", … }`" : " }`");
+        }
+        const std::string text = ValueText(info->value, s.type.kind, s.type.symbol, compiled.strings);
+        return IsPlainLiteral(s.valueText) || text == s.valueText ? std::string() : "값: `" + text + "`";
+    }
+
+    // 필드의 초기값을 그 필드를 가진 스크립트(담은 스크립트와 자손)마다 적는다. 자손이나 override script 패치가 값을 바꿔 스크립트마다
+    // 다르거나 초기값이 식일 때만 적는다. 컴파일 오류가 있는 프로젝트는 빈 값이다
+    std::string FieldValuesLine(int id, int effective) const {
+        const Symbol& s = p_.Sym(id);
+        const Project::Compiled& compiled = p_.CompiledResult();
+        if (s.kind != SymbolKind::Field || s.parent < 0 || !compiled.result.module) {
+            return {};
+        }
+        const Module& m = *compiled.result.module;
+        const int owner = p_.DefinitionOf(s.parent);
+        std::vector<int> scripts{owner};
+        for (int i = 0; i < p_.SymbolCount(); i++) {
+            const Symbol& sc = p_.Sym(i);
+            if (i == owner || sc.kind != SymbolKind::Script || sc.file < 0 || sc.isOverride) {
+                continue;
+            }
+            int cur = i;
+            for (int depth = 0; cur >= 0 && cur != owner && depth < 32; depth++) {
+                auto base = p_.scriptBase_.find(cur);
+                cur = base == p_.scriptBase_.end() ? -1 : base->second;
+            }
+            if (cur == owner) {
+                scripts.push_back(i);
+            }
+        }
+        std::string line;
+        std::string first;
+        bool show = !IsPlainLiteral(p_.Sym(effective).valueText);
+        for (int sc : scripts) {
+            const int script = m.FindScript(ModuleName(sc));
+            const int field = script >= 0 ? m.scripts[static_cast<size_t>(script)].FindField(s.name) : -1;
+            if (field < 0) {
+                continue;
+            }
+            const std::string value = ValueText(m.scripts[static_cast<size_t>(script)].fields[static_cast<size_t>(field)].initial,
+                                                s.type.kind, s.type.symbol, compiled.strings);
+            if (line.empty()) {
+                first = value;
+            }
+            show |= value != first;
+            line += (line.empty() ? "" : " · ") + p_.Sym(sc).name + " `" + value + "`";
+        }
+        return show && !line.empty() ? "초기값: " + line : std::string();
+    }
+
+    // 덮어쓴 이름은 실제로 컴파일되는 선언(EffectiveOf)의 모양과 출처를 보이고, 그 선언의 파일·줄을 붙인다. 설명 주석은 커서가 가리키는 선언의 것이다.
+    // 상수·필드는 컴파일된 값(ConstValueLine·FieldValuesLine)을 덧붙인다
     std::string HoverMarkdown(int id) const {
         const Symbol& s = p_.Sym(id);
         const int effective = p_.EffectiveOf(id);
@@ -321,6 +443,11 @@ public:
             origin += " · 이 프로젝트에서 " + std::to_string(handlers) + "곳이 받는다(on·ignore)";
         }
         md += "*" + origin + "*";
+        if (const std::string value = ConstValueLine(effective); !value.empty()) {
+            md += "\n\n" + value;
+        } else if (const std::string values = FieldValuesLine(id, effective); !values.empty()) {
+            md += "\n\n" + values;
+        }
         if (!s.doc.empty()) {
             md += "\n\n" + s.doc;
         }

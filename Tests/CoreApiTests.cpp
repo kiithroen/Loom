@@ -1847,6 +1847,39 @@ static bool TestHostEnumReservedInNamespace(std::string& reason) {
 }
 
 // private 선언의 내부 이름(__private#파일#이름)이 컴파일 진단·효과 경로·런타임 호출 스택에 보이지 않는다
+// private 상수는 기본으로 모듈 상수 표에 없고, exportPrivateConstants 면 내부 이름으로 남는다(상수 배열 포함)
+static bool TestExportPrivateConstants(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    const std::string source = "const int BASE = 2;\nprivate const int HIDDEN = BASE + 3;\nprivate const int[] ROWS = { BASE, HIDDEN };\n"
+                               "int Use() { return HIDDEN + ROWS[1]; }\n";
+    const std::vector<loom::SourceUnit> units = {{"A.loom", source, 0}};
+    const std::string hidden = std::string(loom::kPrivateSymbolPrefix) + "0#HIDDEN";
+    const std::string rows = std::string(loom::kPrivateSymbolPrefix) + "0#ROWS";
+    loom::StringPool strings;
+    loom::CompileResult plain = loom::CompileUnits(units, strings, host);
+    loom::CompileOptions options;
+    options.exportPrivateConstants = true;
+    loom::CompileResult exported = loom::CompileUnits(units, strings, host, options);
+    if (!plain.module || !exported.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    if (plain.module->FindConstant(hidden) || plain.module->FindConstant(rows) || !plain.module->FindConstant("BASE")) {
+        reason = "기본 컴파일은 private 상수를 모듈에 남기지 않는다";
+        return false;
+    }
+    const loom::ConstantInfo* h = exported.module->FindConstant(hidden);
+    const loom::ConstantInfo* r = exported.module->FindConstant(rows);
+    const loom::ConstArray* array = r ? exported.module->ArrayOf(*r) : nullptr;
+    if (!h || h->value.type != loom::ValueType::Int || !array || array->elements.size() != 2 ||
+        array->elements[1].integer != h->value.integer) {
+        reason = "exportPrivateConstants 면 private 상수·상수 배열이 계산된 값으로 남는다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestPrivateDisplayName(std::string& reason) {
     loom::Host host;
     loom::AddStandardLibrary(host);
@@ -1929,4 +1962,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/effect_scope_matches_compiler", TestEffectScopeMatchesCompiler, passed, failed);
     RunTest("Api/host_enum_reserved_in_namespace", TestHostEnumReservedInNamespace, passed, failed);
     RunTest("Api/private_display_name", TestPrivateDisplayName, passed, failed);
+    RunTest("Api/export_private_constants", TestExportPrivateConstants, passed, failed);
 }

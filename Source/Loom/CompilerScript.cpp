@@ -676,16 +676,17 @@ void CompileScripts(ModuleContext& context, Module& module) {
     }
 }
 
-std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays) {
+std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays,
+                                          bool keepPrivate) {
     std::vector<ConstantInfo> out;
     for (const ConstInfo& c : constants) {
-        if (c.isPrivate || c.type.Is(StaticType::Record) || c.name == kTickRateName) {
+        if ((c.isPrivate && !keepPrivate) || c.type.Is(StaticType::Record) || c.name == kTickRateName) {
             continue;
         }
         out.push_back({std::string(c.name), ToValueType(c.type), c.value, -1});
     }
     for (const ConstArrayInfo& a : arrays) {
-        if (a.isPrivate || a.recordIndex >= 0 || a.invalid) {
+        if ((a.isPrivate && !keepPrivate) || a.recordIndex >= 0 || a.invalid) {
             continue;
         }
         out.push_back({std::string(a.name), ToValueType(a.elementType), Value::Nil(), a.arrayIndex});

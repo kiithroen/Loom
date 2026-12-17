@@ -90,7 +90,8 @@ struct EventInfo {
 
 // 모듈에 남긴 const 하나(맨 바깥·스크립트). 컴파일러는 쓰인 자리에 값을 인라인하고, 이것은 호스트·테스트가 이름으로 읽는 사본이다.
 // 스칼라 상수는 value 에 값이 있고 array 가 -1 이다(enum 은 int, 초 리터럴은 틱 수 int). 스칼라 요소의 상수 배열은 array 가
-// Module::arrays 의 번호이고 type 이 요소 타입, value 는 nil 이다. 레코드 상수·레코드 배열은 남기지 않는다(행 번호는 모듈 밖에서 뜻이 없다)
+// Module::arrays 의 번호이고 type 이 요소 타입, value 는 nil 이다. 레코드 상수·레코드 배열은 남기지 않는다(행 번호는 모듈 밖에서 뜻이 없다).
+// private 상수는 CompileOptions::exportPrivateConstants 일 때만 내부 이름으로 남긴다
 struct ConstantInfo {
     std::string name;
     ValueType type = ValueType::Nil;

@@ -1137,7 +1137,8 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
 void CompileScripts(ModuleContext& context, Module& module);
 
 // 컴파일 타임 const 를 모듈에 남길 꼴(ConstantInfo)로 바꾼다. 스칼라 상수 다음에 상수 배열이고 각각 선언 순서다.
-// 레코드 상수·레코드 배열과 언어 내장 TickRate 는 뺀다
-std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays);
+// 레코드 상수·레코드 배열과 언어 내장 TickRate 는 뺀다. private 상수는 keepPrivate 일 때만 남긴다
+std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays,
+                                          bool keepPrivate = false);
 
 }  // namespace loom::detail

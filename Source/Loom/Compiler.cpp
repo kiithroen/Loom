@@ -942,7 +942,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         module->hostNames.push_back(host.DisplayName(static_cast<int>(i)));
         module->hostSignatures.push_back(host.Signature(static_cast<int>(i)));
     }
-    module->constants = ExportConstants(context.constants, context.arrays);
+    module->constants = ExportConstants(context.constants, context.arrays, options.exportPrivateConstants);
     module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
     for (const FunctionInfo& fn : context.functions) {
         module->functions.push_back(Compiler(context, &fn).CompileFunction());

@@ -233,6 +233,12 @@ public:
 
     // 실제 컴파일러로 모든 파일을 Build 에 준 틱 레이트로 컴파일해 진단을 돌려준다. Diagnostic::file 은 FileInput::path 다
     std::vector<Diagnostic> Compile() const;
+    // 그 컴파일 결과. 처음 부를 때 한 번 컴파일해 다음 Build 까지 둔다(진단과 hover 의 값이 함께 쓴다). 오류가 있으면 module 이 비었다
+    struct Compiled {
+        StringPool strings;
+        CompileResult result;
+    };
+    const Compiled& CompiledResult() const;
 
     // 한 줄 선언 모양(hover 의 첫 줄, 완성 항목의 detail)
     std::string Declaration(int symbol) const;
@@ -253,6 +259,7 @@ private:
     const Host* host_ = nullptr;
     int tickRate_ = kDefaultTickRate;
     std::vector<std::unique_ptr<SourceFile>> files_;
+    mutable std::unique_ptr<Compiled> compiled_;  // CompiledResult 가 채우고 Build 가 비운다
     std::vector<Symbol> symbols_;
 
     std::map<std::string, int, std::less<>> globals_;      // 전역 맨 바깥 함수·상수·상수 배열·enum·record·스크립트

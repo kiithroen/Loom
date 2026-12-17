@@ -1788,6 +1788,7 @@ std::string Binder::LeadingDoc(Position pos) const {
 void Project::Build(std::vector<FileInput> files, const Host& host, int tickRate) {
     host_ = &host;
     tickRate_ = tickRate;
+    compiled_.reset();
     files_.clear();
     symbols_.clear();
     globals_.clear();
@@ -1997,20 +1998,25 @@ std::vector<int> Project::FindSymbols(std::string_view query) const {
     return out;
 }
 
-std::vector<Diagnostic> Project::Compile() const {
+std::vector<Diagnostic> Project::Compile() const { return CompiledResult().result.diagnostics; }
+
+const Project::Compiled& Project::CompiledResult() const {
+    if (compiled_) {
+        return *compiled_;
+    }
+    compiled_ = std::make_unique<Compiled>();
     std::vector<SourceUnit> units;
     units.reserve(files_.size());
     for (const auto& f : files_) {
         units.push_back({f->path, f->text, f->layer});
     }
-    if (units.empty()) {
-        return {};
+    if (!units.empty() && host_) {
+        CompileOptions options;
+        options.tickRate = tickRate_;
+        options.exportPrivateConstants = true;  // hover 가 private 상수의 값도 보인다
+        compiled_->result = CompileUnits(units, compiled_->strings, *host_, options);
     }
-    StringPool strings;
-    CompileOptions options;
-    options.tickRate = tickRate_;
-    CompileResult result = CompileUnits(units, strings, *host_, options);
-    return result.diagnostics;
+    return *compiled_;
 }
 
 Position Project::PositionOf(int file, size_t offset) const {

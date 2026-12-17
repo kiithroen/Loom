@@ -84,6 +84,7 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 - 결합 순서를 바꾸지 않는다(`x * 2 * 3` 은 접지 않는다). 실수는 결합 법칙이 없고 정수도 넘침이 섞이면 달라진다
 - `CompileOptions::foldConstants` 를 끄면(`--no-fold`) 상수 식도 명령으로 낸다. 필드 초기값·`case` 값은 그래도 접는다(`forceFold_`). 골든 `Vm` 묶음이 접기를 끄고 켜고 두 번 돌려 같은 기대 파일과 견주므로 접은 값과 실행 값이 글자까지 같아야 한다
 - 상수 표는 같은 상수를 한 번만 넣는다(`SameConstant`). 종류가 다르면 다른 상수이고 실수 성분은 비트로 견준다(`0.0` 과 `-0.0`). 문자열 상수는 `StringPool::Intern` 으로 영구 등록한다
+- `CompileOptions::exportPrivateConstants` 면 private 맨 바깥 상수·상수 배열도 내부 이름으로 `Module::constants` 에 남긴다(언어 서버 hover 의 값). 기본은 공용 상수만 남긴다
 - 초 리터럴은 `round(초 × CompileOptions::tickRate)` 틱 정수이고 리터럴마다 따로 반올림한다. `Seconds(ticks)` 는 `IsSecondsCall` 로 호출 자리에서 직접 처리한다
 
 ## 점프와 제어문

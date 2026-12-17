@@ -1608,6 +1608,95 @@ override script Boss { int b = 1; }
 
 // 같은 레이어에서 같은 이름을 두 번 override 하면 컴파일러는 둘째를 오류로 내고 덮어쓰지 않는다. 언어 서버도 첫 것만 뿌리에 잇고
 // 둘째는 어디에도 잇지 않는다. 타입이 달라 오류인 override 는 잇지 않으므로 같은 레이어의 다음 override 가 이어진다(컴파일러와 같다)
+// hover 가 컴파일된 값을 보인다: 식·다른 상수로 정한 상수(override 가 바꾼 상수를 쓴 것, private 상수, enum 상수)의 값, 상수 배열의
+// 원소, 조상 코드에서 본 필드의 스크립트(자손·패치)마다 초기값. 리터럴 하나인 상수는 값 줄을 붙이지 않는다.
+// 기대 값은 같은 파일 묶음을 컴파일한 모듈에서 읽는다
+constexpr std::string_view kCompiledBase = R"(enum Mode { Calm, Angry }
+const int BASE = 3;
+const int SPEED = BASE * 2;
+const int PLAIN = 7;
+const float RATE = 1;
+const Mode FIRST = Mode.Angry;
+const Mode START = FIRST;
+const int[] TABLE = { BASE, BASE + 1 };
+private const int HIDDEN = BASE + 10;
+script Mob {
+    int stun = 2;
+    int hp = BASE * 4;
+    initial state Idle { enter { float r = RATE; stun = SPEED + HIDDEN + TABLE[0] + hp + PLAIN; if (START == Mode.Calm) { go Idle; } } }
+}
+script Boss : Mob {
+    int stun = 4;
+}
+script Elite : Boss {
+}
+)";
+constexpr std::string_view kCompiledMod = R"(override const int BASE = 5;
+override script Boss {
+    int stun = 6;
+}
+)";
+bool RunLspHoverCompiledValuesTest(std::string& reason) {
+    LayerFixture fx({{"base.loom", std::string(kCompiledBase), 0}, {"mod.loom", std::string(kCompiledMod), 1}});
+    std::vector<loom::SourceUnit> units;
+    for (const Project::FileInput& f : fx.inputs) {
+        units.push_back({f.path, f.text, f.layer});
+    }
+    loom::StringPool strings;
+    loom::CompileOptions options;
+    options.exportPrivateConstants = true;
+    loom::CompileResult compiled = loom::CompileUnits(units, strings, fx.host, options);
+    if (!compiled.module) {
+        reason = "값 픽스처가 컴파일되어야 한다: " + (compiled.diagnostics.empty() ? "" : compiled.diagnostics.front().message);
+        return false;
+    }
+    const loom::Module& m = *compiled.module;
+    auto constant = [&](const std::string& name) {
+        const loom::ConstantInfo* c = m.FindConstant(name);
+        return c ? loom::Repr(c->value, strings) : std::string("(모듈에 없음)");
+    };
+    auto field = [&](std::string_view script, std::string_view name) {
+        const int s = m.FindScript(script);
+        const int f = s >= 0 ? m.scripts[static_cast<size_t>(s)].FindField(name) : -1;
+        return f >= 0 ? loom::Repr(m.scripts[static_cast<size_t>(s)].fields[static_cast<size_t>(f)].initial, strings)
+                      : std::string("(모듈에 없음)");
+    };
+    std::string table = "{ ";
+    if (const loom::ConstantInfo* c = m.FindConstant("TABLE"); c && m.ArrayOf(*c)) {
+        for (size_t i = 0; i < m.ArrayOf(*c)->elements.size(); i++) {
+            table += (i > 0 ? ", " : "") + loom::Repr(m.ArrayOf(*c)->elements[i], strings);
+        }
+    }
+    table += " }";
+    const std::string& text = fx.project.File(0).text;
+    const size_t enter = text.find("enter {");
+    auto hover = [&](std::string_view needle) {
+        const size_t at = text.find(needle, enter);
+        std::optional<loom::lsp::HoverResult> h = fx.project.Hover(0, fx.project.PositionOf(0, at + 1));
+        return h ? h->markdown : std::string();
+    };
+    auto has = [](const std::string& md, const std::string& part) { return md.find(part) != std::string::npos; };
+    const std::string speed = hover("SPEED");
+    const std::string hidden = hover("HIDDEN");
+    const std::string start = hover("START");
+    const std::string tableMd = hover("TABLE");
+    const std::string stun = hover("stun");
+    const std::string hp = hover("hp");
+    const std::string plain = hover("PLAIN");
+    const std::string rate = hover("RATE");
+    const std::string hiddenName = std::string(loom::kPrivateSymbolPrefix) + "0#HIDDEN";
+    return Expect(has(speed, "값: `" + constant("SPEED") + "`"), reason, "override 한 BASE 로 계산한 SPEED: " + speed) &&
+           Expect(has(hidden, "값: `" + constant(hiddenName) + "`"), reason, "private 상수의 값: " + hidden) &&
+           Expect(has(start, "값: `Mode.Angry`"), reason, "다른 상수로 정한 enum 상수는 멤버 이름: " + start) &&
+           Expect(has(tableMd, "값: `" + table + "`"), reason, "상수 배열의 원소: " + tableMd) &&
+           Expect(has(stun, "초기값: Mob `" + field("Mob", "stun") + "` · Boss `" + field("Boss", "stun") + "` · Elite `" +
+                                field("Elite", "stun") + "`"),
+                  reason, "조상 코드의 필드는 자손·패치가 바꾼 초기값을 스크립트마다 보인다: " + stun) &&
+           Expect(has(hp, "초기값: Mob `" + field("Mob", "hp") + "`"), reason, "식으로 정한 필드의 초기값: " + hp) &&
+           Expect(!has(plain, "값: ") && !has(rate, "값: "), reason,
+                  "리터럴 하나인 상수는 값 표시가 원문과 달라도(float 1 → 1.0) 값 줄이 없다: " + plain + rate);
+}
+
 // 완성 항목의 설명과 인자 도움말도 hover 처럼 실제로 컴파일되는 override 선언을 보인다
 bool RunLspOverrideCompletionSignatureTest(std::string& reason) {
     LayerFixture fx({{"base.loom", "const int SPEED = 3;\nint Push(int force) { return force; }\nint Use() { return Push(SPEED); }\n", 0},
@@ -1696,5 +1785,6 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/member_slot_group", RunLspMemberSlotGroupTest, passed, failed);
     RunTest("Lsp/override_value_hover", RunLspOverrideValueHoverTest, passed, failed);
     RunTest("Lsp/override_completion_signature", RunLspOverrideCompletionSignatureTest, passed, failed);
+    RunTest("Lsp/hover_compiled_values", RunLspHoverCompiledValuesTest, passed, failed);
     RunTest("Lsp/same_layer_override", RunLspSameLayerOverrideTest, passed, failed);
 }

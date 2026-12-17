@@ -18,6 +18,8 @@ namespace loom {
 struct CompileOptions {
     int tickRate = kDefaultTickRate;  // 초 리터럴(0.5s)을 틱으로 바꿀 때 곱한다
     bool foldConstants = true;  // 상수 식을 컴파일 타임에 계산한다. 끄면 VM 이 계산한다(loom dis --no-fold, 테스트)
+    // private 맨 바깥 상수·상수 배열도 내부 이름(__private#<파일 번호>#이름)으로 Module::constants 에 남긴다(언어 서버가 값을 보인다)
+    bool exportPrivateConstants = false;
 };
 
 struct CompileResult {
