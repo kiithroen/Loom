@@ -208,8 +208,11 @@ public:
 
     // 그 자리의 이름이 가리키는 선언. 없으면 -1. range 에 이름 토큰 범위를 넣는다
     int SymbolAt(int file, Position pos, Range* range = nullptr) const;
-    // 선언과 쓰인 자리 모두(includeDeclaration 이 거짓이면 선언 자리를 뺀다). 파일 → 자리 순서
+    // 선언과 쓰인 자리 모두(includeDeclaration 이 거짓이면 선언 자리를 뺀다). 파일 → 자리 순서.
+    // override 선언과 그것이 덮어쓰는 아래 레이어 선언(체인 전체)은 한 이름으로 묶어 함께 돌려준다
     std::vector<SymbolLocation> References(int symbol, bool includeDeclaration) const;
+    // 정의로 이동할 선언. override 선언이면 덮어쓰는 가장 아래 레이어 선언, 아니면 symbol 그대로다
+    int DefinitionOf(int symbol) const;
     // 이름을 바꿀 수 있는 선언인가(프로젝트 안에 선언이 있는 것)
     bool CanRename(int symbol) const;
 
@@ -249,8 +252,8 @@ private:
     std::map<std::string, std::map<std::string, int, std::less<>>, std::less<>> nsGlobals_;  // 네임스페이스별 공용 선언
     std::map<int, std::map<std::string, int, std::less<>>> filePrivates_;                     // 파일별 private 선언
     std::map<std::string, int, std::less<>> namespaces_;                                      // 네임스페이스 이름 → 심볼
-    std::map<int, int> overrideTarget_;                                                       // override 심볼 → 대상 심볼
-    std::map<int, std::vector<int>> scriptOverrides_;                                         // 기본 script → override script 들
+    std::map<int, int> overrideTarget_;                // override 선언 → 덮어쓰는 가장 아래 레이어 선언(뿌리). 종류가 같을 때만 잇는다
+    std::map<int, std::vector<int>> overrides_;        // 뿌리 → 그것을 덮어쓰는 override 선언(레이어 오름차순)
     std::map<std::string, int, std::less<>> hostGlobal_;   // object 멤버가 아닌 호스트 함수·속성·enum
     std::map<std::string, int, std::less<>> hostObject_;   // object 멤버
     std::map<std::string, int, std::less<>> builtins_;     // TickRate, Seconds

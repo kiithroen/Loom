@@ -14,9 +14,11 @@
 #include <string>
 #include <vector>
 
+#include "Loom/Builtins.h"
 #include "Loom/Debug.h"
 #include "Loom/Json.h"
 #include "Loom/FolderList.h"
+#include "Loom/Lexer.h"
 #include "Loom/StdLib.h"
 #include "Lsp/Analysis.h"
 #include "Lsp/Binder.h"
@@ -267,6 +269,7 @@ int LspCompletionKind(CompletionKind kind) {
     return 1;
 }
 
+// 이름 바꾸기의 새 이름으로 쓸 수 있는가. 키워드는 렉서의 키워드 표로, 언어 내장 이름(TickRate·Seconds)은 Builtins.h 로 거른다
 bool IsIdentifier(std::string_view name) {
     if (name.empty() || std::isdigit(static_cast<unsigned char>(name[0]))) {
         return false;
@@ -276,13 +279,7 @@ bool IsIdentifier(std::string_view name) {
             return false;
         }
     }
-    static const std::set<std::string, std::less<>> keywords = {
-        "script", "enum",  "record", "state",  "initial", "enter",  "update", "exit",  "on",    "ignore", "track",
-        "signal", "emit",  "wait",   "until",  "watch",   "defer",  "go",     "const", "var",   "int",    "float",
-        "bool",   "string", "object", "vec2",  "vec3",    "vec4",   "quat",   "color", "void",  "if",     "else",
-        "while",  "for",   "switch", "case",   "default", "return", "break",  "continue", "true", "false", "nil",
-        "self",   "TickRate", "Seconds"};
-    return !keywords.contains(name);
+    return !IsKeyword(name) && !IsBuiltinName(name);
 }
 
 // ---- 호스트 등록 자리 찾기 ------------------------------------------------------------------------------------------
@@ -1145,7 +1142,8 @@ std::string Server::Definition(const JsonValue* params) {
     if (id < 0) {
         return JNull();
     }
-    const Symbol& s = project.Sym(id);
+    // override 선언 이름에서는 그것이 덮어쓰는 가장 아래 레이어 선언으로 간다
+    const Symbol& s = project.Sym(project.DefinitionOf(id));
     if (s.file >= 0) {
         return LocationJson(*t.entry, s.file, NameRange(s.pos, s.length));
     }

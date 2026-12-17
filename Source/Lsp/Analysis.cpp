@@ -256,12 +256,17 @@ void Binder::RegisterTopLevel(int id, const Stmt& stmt) {
     }
     auto& table = s.ns.empty() ? p_.globals_ : p_.nsGlobals_[s.ns];
     if (stmt.isOverride) {
+        // 컴파일러처럼 같은 네임스페이스의 공용 선언을 덮어쓴다. override 는 표에 넣지 않아 표에는 뿌리만 있으므로
+        // 체인(레이어 2 → 레이어 1 → 기본)도 모두 뿌리로 이어진다. 종류가 다르거나 레이어가 높지 않으면 컴파일 오류라 잇지 않는다
         auto it = table.find(s.name);
         if (it != table.end()) {
-            p_.overrideTarget_[id] = it->second;
-            if (s.kind == SymbolKind::Script && p_.symbols_[it->second].kind == SymbolKind::Script) {
-                p_.scriptBase_[id] = it->second;
-                p_.scriptOverrides_[it->second].push_back(id);
+            const Symbol& root = p_.symbols_[it->second];
+            if (root.kind == s.kind && root.file >= 0 && p_.files_[root.file]->layer < f_->layer) {
+                p_.overrideTarget_[id] = it->second;
+                p_.overrides_[it->second].push_back(id);
+                if (s.kind == SymbolKind::Script) {
+                    p_.scriptBase_[id] = it->second;
+                }
             }
         }
         return;
@@ -1042,7 +1047,7 @@ TypeRef Binder::BindExpr(const Expr& e, const TypeRef* expected) {
         }
         case ExprKind::Call: return BindCall(e);
         case ExprKind::Member: {
-            TypeRef receiver = e.left ? BindExpr(*e.left) : TypeRef{};
+            TypeRef receiver = e.left ? BindReceiver(*e.left) : TypeRef{};
             int id = LookupMember(receiver, e.token.text);
             Occ(e.token, id);
             if (id < 0) {
@@ -1086,7 +1091,7 @@ TypeRef Binder::BindCall(const Expr& e) {
         id = LookupCallee(e.left->token.text);
         Occ(e.left->token, id);
     } else if (e.left && e.left->kind == ExprKind::Member) {
-        TypeRef receiver = e.left->left ? BindExpr(*e.left->left) : TypeRef{};
+        TypeRef receiver = e.left->left ? BindReceiver(*e.left->left) : TypeRef{};
         id = LookupMember(receiver, e.left->token.text);
         Occ(e.left->token, id);
     } else if (e.left) {
@@ -1098,6 +1103,16 @@ TypeRef Binder::BindCall(const Expr& e) {
         }
     }
     return id >= 0 ? p_.symbols_[id].type : TypeRef{};
+}
+
+// 점 앞 식. 이름 하나면 네임스페이스 가리기 규칙(LookupReceiver)으로 찾는다
+TypeRef Binder::BindReceiver(const Expr& left) {
+    if (left.kind != ExprKind::Name) {
+        return BindExpr(left);
+    }
+    int id = LookupReceiver(left.token.text);
+    Occ(left.token, id);
+    return ValueType(id);
 }
 
 // 레코드 초기화의 이름 지정 필드는 기대 타입(상수 선언의 레코드)에서 찾는다. 위치 기반이면 필드 순서로 타입을 넘긴다
@@ -1133,6 +1148,15 @@ std::vector<int> Binder::ScriptChain() const {
     int s = script_;
     while (s >= 0 && chain.size() < 32 && std::find(chain.begin(), chain.end(), s) == chain.end()) {
         chain.push_back(s);
+        // override script 패치는 그 스크립트 바로 뒤(높은 레이어부터)에 본다. 원래 선언에 있는 이름은 원래 선언으로 묶고,
+        // 패치가 새로 더한 멤버만 패치에서 찾는다(컴파일러는 패치를 그 스크립트 위 층으로 겹쳐 자손도 물려받는다)
+        if (auto patches = p_.overrides_.find(s); patches != p_.overrides_.end()) {
+            for (auto it = patches->second.rbegin(); it != patches->second.rend(); ++it) {
+                if (std::find(chain.begin(), chain.end(), *it) == chain.end()) {
+                    chain.push_back(*it);
+                }
+            }
+        }
         auto base = p_.scriptBase_.find(s);
         s = base == p_.scriptBase_.end() ? -1 : base->second;
     }
@@ -1224,7 +1248,8 @@ int Binder::LookupNamespace(std::string_view name) const {
     return it == p_.namespaces_.end() ? -1 : it->second;
 }
 
-// 컴파일러와 같은 순서: 지역 → 스크립트 멤버(조상 포함) → 파일 private·네임스페이스·전역 → 호스트 → 언어 내장 → 네임스페이스 이름
+// 지역 → 스크립트 멤버(조상·override 패치 포함) → 같은 파일 private → 같은 네임스페이스 → 전역 → 호스트 → 언어 내장 → 네임스페이스 이름.
+// 컴파일러는 이름 종류마다 따로 찾지만 멤버는 전역·호스트·내장 이름과 겹칠 수 없어 맞는 코드에서는 결과가 같다
 int Binder::LookupName(std::string_view name) const {
     if (int id = LookupLocal(name); id >= 0) {
         return id;
@@ -1245,6 +1270,26 @@ int Binder::LookupName(std::string_view name) const {
         return id;
     }
     return -1;
+}
+
+// 컴파일러(IsVisibleNamespace)처럼 지역·인자·필드·상수·상수 배열·enum 만 같은 이름의 네임스페이스를 가린다.
+// 함수·스크립트·record·시그널처럼 값이 아닌 이름은 가리지 않아 Ns.이름 이 네임스페이스 접근이 된다
+int Binder::LookupReceiver(std::string_view name) const {
+    int id = LookupName(name);
+    int ns = LookupNamespace(name);
+    if (id < 0 || ns < 0 || id == ns) {
+        return id;
+    }
+    switch (p_.symbols_[id].kind) {
+        case SymbolKind::Local:
+        case SymbolKind::Param:
+        case SymbolKind::Field:
+        case SymbolKind::Const:
+        case SymbolKind::ConstArray:
+        case SymbolKind::Enum:
+        case SymbolKind::HostEnum: return id;
+        default: return ns;
+    }
 }
 
 int Binder::LookupCallee(std::string_view name) const {
@@ -1373,7 +1418,7 @@ TypeRef Binder::TypeOfSource(std::string_view source) {
     if (program.size() != 1 || program[0]->kind != StmtKind::Expr || !program[0]->value) {
         return {};
     }
-    return BindExpr(*program[0]->value);
+    return BindReceiver(*program[0]->value);
 }
 
 // ---- Binder: 토큰 자리 계산 ----------------------------------------------------------------------------------------
@@ -1571,7 +1616,7 @@ void Project::Build(std::vector<FileInput> files, const Host& host, int tickRate
     filePrivates_.clear();
     namespaces_.clear();
     overrideTarget_.clear();
-    scriptOverrides_.clear();
+    overrides_.clear();
     hostGlobal_.clear();
     hostObject_.clear();
     builtins_.clear();
@@ -1674,14 +1719,25 @@ std::vector<SymbolLocation> Project::References(int symbol, bool includeDeclarat
     if (symbol < 0) {
         return out;
     }
+    // override 선언과 뿌리는 한 이름이다. 쓰인 자리는 뿌리에 묶이고 override 선언은 자기 선언 자리만 가진다
+    std::vector<int> group{DefinitionOf(symbol)};
+    if (auto patches = overrides_.find(group.front()); patches != overrides_.end()) {
+        group.insert(group.end(), patches->second.begin(), patches->second.end());
+    }
     for (int f = 0; f < FileCount(); f++) {
         for (const Occurrence& o : files_[f]->occurrences) {
-            if (o.symbol == symbol && (includeDeclaration || !o.declaration)) {
+            if (std::find(group.begin(), group.end(), o.symbol) != group.end() &&
+                (includeDeclaration || !o.declaration)) {
                 out.push_back({f, o.pos, o.length, o.declaration});
             }
         }
     }
     return out;
+}
+
+int Project::DefinitionOf(int symbol) const {
+    auto it = overrideTarget_.find(symbol);
+    return it == overrideTarget_.end() ? symbol : it->second;
 }
 
 bool Project::CanRename(int symbol) const {

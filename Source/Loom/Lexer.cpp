@@ -253,6 +253,15 @@ private:
 
 std::vector<Token> Lex(std::string_view source, int file) { return Lexer(source, file).Run(); }
 
+bool IsKeyword(std::string_view text) {
+    for (const Keyword& keyword : kKeywords) {
+        if (keyword.text == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string DumpTokens(const std::vector<Token>& tokens) {
     std::string out;
     for (const Token& token : tokens) {

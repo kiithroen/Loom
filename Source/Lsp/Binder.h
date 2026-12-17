@@ -38,11 +38,14 @@ public:
     int LookupTopLevel(std::string_view name, std::string_view qualifier = {}) const;
     int LookupNamespace(std::string_view name) const;
     int LookupName(std::string_view name) const;
+    // 점 앞에 온 이름. 값 이름(지역·필드·상수·enum)이 아니면 같은 이름의 네임스페이스가 이긴다
+    int LookupReceiver(std::string_view name) const;
     int LookupCallee(std::string_view name) const;
     int LookupType(std::string_view name, std::string_view qualifier = {}) const;
     int LookupScript(std::string_view name, std::string_view qualifier = {}) const;
     int LookupMember(const TypeRef& receiver, std::string_view name) const;
-    // 스크립트와 조상(가까운 것부터). 순환을 막으려고 깊이를 자른다
+    // 스크립트와 조상(가까운 것부터). 스크립트마다 그 override script 패치가 바로 뒤(높은 레이어부터)에 온다.
+    // 순환을 막으려고 깊이를 자른다
     std::vector<int> ScriptChain() const;
 
 private:
@@ -83,6 +86,7 @@ private:
     void BindStmt(const Stmt& stmt);
     TypeRef BindExpr(const Expr& expr, const TypeRef* expected = nullptr);
     TypeRef BindCall(const Expr& expr);
+    TypeRef BindReceiver(const Expr& left);
     TypeRef BindRecordInit(const Expr& expr, const TypeRef* expected);
     TypeRef ValueType(int symbol) const;
 
