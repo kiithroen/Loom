@@ -76,18 +76,20 @@ bool World::LoadData(const std::filesystem::path& dir, std::string& error, loom:
 bool World::LoadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir,
                                std::string& error, loom::FolderReader read) {
     // 데이터를 먼저 읽어야 스크립트 모듈 검사(CheckEnemyFields)가 새 데이터로 돈다. 데이터가 실패해도 스크립트는 읽는다.
-    // prefixed: 오류가 ScriptRuntime 이 스크립트 모드만 빼고 읽으며 성공과 함께 남긴 것이라 앞에 "모드를 빼고 읽었다" 가 이미 붙어 있다
+    // prefixed: 오류가 ScriptRuntime 이 스크립트 모드만 빼고 읽으며 성공과 함께 남긴 것이라 앞에 "모드를 빼고 읽었다" 가 이미 붙어 있다.
+    // 모드를 뺐는지는 리포트로 본다. 성공한 스크립트 읽기의 오류에는 대소문자 자동 매칭 경고만 있을 수 있고, 그때는 모드를 두고 경고를 돌려준다
     bool prefixed = false;
     auto loadBoth = [&](std::string& why) {
         std::string dataError;
         std::string scriptError;
         const bool dataOk = LoadData(dataDir, dataError, read);
         const bool scriptOk = LoadScripts(scriptsDir, scriptError, read);
-        prefixed = dataError.empty() && scriptOk && !scriptError.empty();
+        const bool scriptModDropped = scriptOk && runtime_.LastLoadReport().anyModFailed;
+        prefixed = dataError.empty() && scriptModDropped;
         why = !dataError.empty() ? dataError : scriptError;
-        return dataOk && scriptOk;
+        return dataOk && scriptOk && dataError.empty() && !scriptModDropped;
     };
-    if (loadBoth(error) && error.empty()) {
+    if (loadBoth(error)) {
         return true;
     }
     if (dataMods_.empty() && scriptMods_.empty()) {

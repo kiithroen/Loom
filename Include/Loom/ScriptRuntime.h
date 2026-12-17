@@ -27,16 +27,19 @@ namespace loom {
 struct ModScriptLoadEntry {
     std::filesystem::path modDir;
     bool loaded = false;                             // 최종 모듈에 포함됐는가
-    std::string error;                               // 격리(실패)된 사유
-    std::vector<std::string> overriddenFiles;        // 앞선 레이어 파일을 덮어쓴 상대 경로들
+    std::string error;                               // 격리(실패)된 사유. 이 모드를 얹은 후보의 오류만 담는다
+    std::vector<std::string> overriddenFiles;        // 이 모드가 덮어쓴 앞선 레이어의 상대 경로들(OverlayByName 이 실제로 덮어쓴 것)
     std::vector<CaseCollisionWarning> caseWarnings;  // 대소문자만 달라 자동 매칭된 경로 경고들
 };
 
 // ScriptRuntime::LoadDirectoryWithReport 의 결과 리포트
 struct ScriptLoadReport {
-    bool ok = false;                     // 모듈 로드 성공 여부(베이스만 살아도 true)
-    bool anyModFailed = false;           // 격리된 모드가 하나라도 있는가
-    std::string error;                   // 요약 오류·경고 메시지
+    bool ok = false;  // 모듈을 바꿨는가(베이스만 살아도 true)
+    // 모드를 하나 이상 빼고 모듈을 바꿨는가. ok 일 때만 참일 수 있고, 실패한 로드는 원인이 모드여도 거짓이다(원인은 error 로 본다)
+    bool anyModFailed = false;
+    // 실패하면 오류 전문이다. 성공해도 비어 있지 않을 수 있다: 뺀 모드마다 "모드 <번호>(<폴더>): <오류>" 덩어리(첫 줄 머리말
+    // "모드를 빼고 읽었다: " 또는 "일부 모드를 빼고 읽었다: ")와 대소문자 자동 매칭 경고 줄("경고: ...")을 잇는다
+    std::string error;
     std::vector<ModScriptLoadEntry> mods;  // 입력 mods 와 1:1 순서
 };
 
@@ -54,14 +57,18 @@ public:
     // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약).
     // mods 는 dir 위에 차례로 얹는 모드 스크립트 폴더다. 폴더마다 read 로 읽고 같은 상대 경로 파일은 뒤 폴더 것으로 바꾼다(OverlayByName).
     // 모드 파일의 유닛 이름은 모드 폴더 경로를 붙인 경로라 오류 위치에 어느 모드 파일인지 보인다.
-    // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) 정상 모드만 살리고 문제 모드만 격리해 읽은 뒤 error 에 사유를 남긴다
+    // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) 정상 모드만 살리고 문제 모드만 격리해 읽는다.
+    // error 는 ScriptLoadReport::error 그대로라 성공해도 비어 있지 않을 수 있다(뺀 모드, 대소문자 자동 매칭 경고)
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = kDefaultTickRate,
                        FolderReader read = ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
     // 개별 모드 격리 로드와 모드별 상세 리포트를 돌려준다. isolateOnReload 가 참이면 이미 모듈이 있을 때도
-    // 실패한 모드만 격리하고 정상 모드를 살린 새 모듈로 교체한다
+    // 실패한 모드만 격리하고 정상 모드를 살린 새 모듈로 교체한다. 돌던 모듈을 그대로 두는 실패는 report 로만 알리고
+    // LastLoadReport 를 바꾸지 않는다
     bool LoadDirectoryWithReport(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
                                  ScriptLoadReport& report, int tickRate = kDefaultTickRate,
                                  FolderReader read = ReadFolderFiles, bool isolateOnReload = false);
+    // 지금 돌고 있는 모듈을 만든 로드의 리포트. 디렉터리가 아닌 Load* 로 바꿨으면 모드 없는 성공 리포트이고,
+    // 모듈이 없으면 마지막으로 실패한 LoadDirectory* 의 리포트다
     const ScriptLoadReport& LastLoadReport() const { return lastLoadReport_; }
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 

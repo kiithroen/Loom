@@ -51,6 +51,9 @@ bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule,
         return false;
     }
     CommitModule(std::move(nextModule), std::move(nextStrings), std::move(nextScheduler));
+    // 디렉터리가 아닌 로드로 모듈을 바꿨으므로 LastLoadReport 는 모드 없는 성공 리포트다
+    lastLoadReport_ = {};
+    lastLoadReport_.ok = true;
     return true;
 }
 
@@ -116,6 +119,38 @@ bool EnsureLayerRead(CachedScriptLayer& layer, FolderReader read, std::string& e
     return true;
 }
 
+// 리포트 요약에 쓰는 모드 표시 "모드 <1-based 번호>(<폴더>)"
+std::string ModReportLabel(size_t modIndex, const std::filesystem::path& modDir) {
+    const std::u8string u8 = modDir.generic_u8string();
+    return std::format("모드 {}({})", modIndex + 1, std::string(u8.begin(), u8.end()));
+}
+
+// 성공한 로드의 report.error 를 만든다. 뺀 모드가 있으면 첫 줄에 머리말과 첫 모드를 두고 모드마다 "<표시>: <오류>" 덩어리를
+// 잇고, 그 뒤에 대소문자 자동 매칭 경고를 한 줄씩 붙인다. 둘 다 없으면 빈 문자열이다
+std::string SummarizeModLoad(const ScriptLoadReport& report, bool anyModLoaded) {
+    std::string out;
+    for (size_t i = 0; i < report.mods.size(); i++) {
+        const ModScriptLoadEntry& mod = report.mods[i];
+        if (mod.loaded) {
+            continue;
+        }
+        out += out.empty() ? (anyModLoaded ? "일부 모드를 빼고 읽었다: " : "모드를 빼고 읽었다: ") : "\n";
+        out += ModReportLabel(i, mod.modDir);
+        out += ": ";
+        out += mod.error.empty() ? std::string("오류 내용이 없다") : mod.error;
+    }
+    for (size_t i = 0; i < report.mods.size(); i++) {
+        for (const CaseCollisionWarning& w : report.mods[i].caseWarnings) {
+            if (!out.empty()) {
+                out += '\n';
+            }
+            out += std::format("경고: 대소문자만 다른 모드 경로를 자동 매칭했다: {} {} -> {}",
+                               ModReportLabel(i, report.mods[i].modDir), w.incomingName, w.canonicalName);
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
@@ -153,10 +188,6 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
         };
         std::vector<std::vector<RuntimeLayerFile>> layers;
         layers.reserve(modIndices.size() + 1);
-        std::unordered_map<std::string, std::string> seenLower;
-        if (outOverriddenPerMod) {
-            outOverriddenPerMod->assign(modIndices.size(), {});
-        }
         for (size_t step = 0; step <= modIndices.size(); step++) {
             CachedScriptLayer& cached = step == 0 ? cache[0] : cache[modIndices[step - 1] + 1];
             if (!EnsureLayerRead(cached, read, error)) {
@@ -164,26 +195,23 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
             }
             std::vector<RuntimeLayerFile>& out = layers.emplace_back();
             out.reserve(cached.files.size());
-            std::vector<std::pair<std::string, std::string>> layerSeen;
-            layerSeen.reserve(cached.files.size());
             for (const FolderFile& file : cached.files) {
-                const std::string low = AsciiLowerPath(file.name);
-                if (step > 0 && outOverriddenPerMod) {
-                    auto it = seenLower.find(low);
-                    if (it != seenLower.end()) {
-                        (*outOverriddenPerMod)[step - 1].push_back(it->second);
-                    }
-                }
-                layerSeen.emplace_back(low, file.name);
                 out.push_back({file.name, cached.prefix + file.name, file.text, static_cast<int>(step)});
             }
-            // 같은 레이어 안의 대소문자 중복이 자기 덮어쓰기로 오집계되지 않게 레이어가 끝난 뒤 등록한다
-            for (auto& [low, origName] : layerSeen) {
-                seenLower.try_emplace(std::move(low), std::move(origName));
+        }
+        // 덮어쓴 파일 기록은 OverlayByName 이 실제로 덮어쓴 것만 받는다(정확 일치 우선, 같은 층 대소문자 변형 제외 규칙을 한곳에 둔다)
+        std::vector<CaseCollisionWarning> warnings;
+        std::vector<OverlayOverwrite> overwrites;
+        const std::vector<RuntimeLayerFile> files =
+            OverlayByName(std::move(layers), &warnings, outOverriddenPerMod ? &overwrites : nullptr);
+        if (outOverriddenPerMod) {
+            outOverriddenPerMod->assign(modIndices.size(), {});
+            for (OverlayOverwrite& o : overwrites) {
+                if (o.layer > 0 && o.layer <= modIndices.size()) {
+                    (*outOverriddenPerMod)[o.layer - 1].push_back(std::move(o.name));
+                }
             }
         }
-        std::vector<CaseCollisionWarning> warnings;
-        const std::vector<RuntimeLayerFile> files = OverlayByName(std::move(layers), &warnings);
         if (outCaseWarnings) {
             for (CaseCollisionWarning& w : warnings) {
                 if (w.incomingLayer > 0 && w.incomingLayer <= modIndices.size()) {
@@ -241,6 +269,18 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
         }
     };
 
+    // 실패는 out 인자 report 로만 돌려준다. LastLoadReport 는 지금 돌고 있는 모듈을 만든 로드의 리포트이므로
+    // 돌던 모듈을 그대로 두는 실패에서는 바꾸지 않고, 모듈이 없을 때(첫 로드 실패)만 그 실패로 바꾼다
+    auto fail = [&](std::string error) {
+        report.ok = false;
+        report.anyModFailed = false;
+        report.error = std::move(error);
+        if (!module_) {
+            lastLoadReport_ = report;
+        }
+        return false;
+    };
+
     std::vector<size_t> allIdx(mods.size());
     for (size_t i = 0; i < mods.size(); i++) {
         allIdx[i] = i;
@@ -257,26 +297,16 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
         CommitModule(std::move(modAll), std::move(strAll), std::move(schedAll));
         fillMeta(allIdx, overriddenAll, warningsAll);
         report.ok = true;
+        report.error = SummarizeModLoad(report, true);
         lastLoadReport_ = report;
         return true;
     }
 
-    // 모드가 없거나, 기존 모듈이 살아 있는 핫 리로드(isolateOnReload == false)에서는 기존 모듈을 유지한다
+    // 모드가 없거나, 기존 모듈이 살아 있는 핫 리로드(isolateOnReload == false)에서는 기존 모듈을 유지한다.
+    // 실패한 로드는 원인이 모드인지 가리지 않는다(anyModFailed 는 모드를 빼고 성공한 로드에서만 참이다). 원인은 error 의 진단 위치로 본다
     const bool firstLoad = module_ == nullptr;
     if (mods.empty() || (!firstLoad && !isolateOnReload)) {
-        bool baseOk = false;
-        if (!mods.empty()) {
-            std::unique_ptr<loom::Module> tmpMod;
-            std::unique_ptr<loom::StringPool> tmpStr;
-            std::unique_ptr<loom::Scheduler> tmpSched;
-            std::string tmpErr;
-            baseOk = buildCandidate({}, tmpMod, tmpStr, tmpSched, nullptr, nullptr, tmpErr);
-        }
-        report.ok = false;
-        report.anyModFailed = !mods.empty() && baseOk;
-        report.error = std::move(allErr);
-        lastLoadReport_ = report;
-        return false;
+        return fail(std::move(allErr));
     }
 
     // 2) 개별 모드 격리 경로: 베이스부터 확인한 뒤 모드를 하나씩 얹어 정상 모드만 유지한다
@@ -285,10 +315,7 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
     std::unique_ptr<loom::Scheduler> baseSched;
     std::string baseErr;
     if (!buildCandidate({}, baseMod, baseStr, baseSched, nullptr, nullptr, baseErr)) {
-        report.ok = false;
-        report.error = std::move(baseErr);
-        lastLoadReport_ = report;
-        return false;
+        return fail(std::move(baseErr));
     }
 
     std::vector<size_t> acceptedIndices;
@@ -297,7 +324,6 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
     std::unique_ptr<loom::Scheduler> bestSched = std::move(baseSched);
     std::vector<std::vector<std::string>> bestOverridden;
     std::vector<CaseCollisionWarning> bestWarnings;
-    std::string firstFailErr;
 
     for (size_t i = 0; i < mods.size(); i++) {
         acceptedIndices.push_back(i);
@@ -317,21 +343,14 @@ bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
             acceptedIndices.pop_back();
             report.anyModFailed = true;
             report.mods[i].loaded = false;
-            report.mods[i].error = stepErr;
-            if (firstFailErr.empty()) {
-                firstFailErr = std::move(stepErr);
-            }
+            report.mods[i].error = std::move(stepErr);
         }
     }
 
     CommitModule(std::move(bestMod), std::move(bestStr), std::move(bestSched));
     fillMeta(acceptedIndices, bestOverridden, bestWarnings);
     report.ok = true;
-    if (report.anyModFailed) {
-        const std::string& detail = firstFailErr.empty() ? allErr : firstFailErr;
-        report.error = acceptedIndices.empty() ? ("모드를 빼고 읽었다: " + detail)
-                                               : ("일부 모드를 빼고 읽었다: " + detail);
-    }
+    report.error = SummarizeModLoad(report, !acceptedIndices.empty());
     lastLoadReport_ = report;
     return true;
 }
