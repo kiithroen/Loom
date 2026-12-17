@@ -86,7 +86,7 @@ struct Symbol {
     std::string valueText;      // 상수·필드 초기값 원문, 상수 배열은 원소 수
     std::string doc;            // 선언 바로 위(또는 같은 줄 끝)의 // 주석
     std::string ns;             // 소속 네임스페이스(전역·비공개면 비어 있다)
-    bool isPrivate = false;     // 파일 비공개(private) 맨 바깥 선언
+    bool isPrivate = false;     // private. 맨 바깥 선언은 파일 비공개, 스크립트 멤버(parent 가 스크립트)는 그 스크립트 본문에서만 보인다
 };
 
 // 이름 토큰 하나가 가리키는 선언

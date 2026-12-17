@@ -1,4 +1,4 @@
-// private·namespace 를 잘못 쓴 자리마다 진단 하나를 남기고 뒤 선언은 살린다
+// private·namespace 를 잘못 쓴 자리마다 진단 하나를 남기고 뒤 선언은 살린다. 스크립트의 필드·함수·상수·시그널에는 private 를 붙인다
 namespace A.B;
 private namespace Ns;
 namespace script;
@@ -14,3 +14,15 @@ script Mob {
     private
 }
 ok;
+script Slime {
+    private const int MAX = 5;
+    private const int[] ROWS = { 1, MAX };
+    private signal Ready;
+    private Step NEXT;
+    private update { }
+    private on Hit { }
+    private initial state Idle { }
+    private private int twice;
+}
+void F() { private int x = 1; }
+last;

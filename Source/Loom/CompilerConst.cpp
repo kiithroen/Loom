@@ -16,6 +16,7 @@ namespace loom::detail {
 Value Compiler::FieldInitial(const ScriptContext& script, const FieldContext& field) {
     forceFold_ = true;  // 상수 접기를 끈 컴파일(테스트)에서도 필드 초기값은 계산해야 한다
     script_ = &script;
+    memberOwner_ = module_.MemberOwner(field.decl);
     currentFile_ = field.decl->name.file;
     const Expr* value = field.decl->value.get();
     if (!value) {

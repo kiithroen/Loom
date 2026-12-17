@@ -1315,16 +1315,17 @@ std::string Server::Definition(const JsonValue* params) {
 }
 
 // 프로젝트가 달라도 같은 선언을 가리키는 이름 경로(바깥 선언부터 "종류:네임스페이스.이름/"). 맨 바깥 공용 선언과 그 아래 이름으로
-// 가리는 선언(스크립트 멤버·상태·시그널, record 필드, enum 멤버)만 만든다. 지역·인자·private 아래는 이름으로 가를 수 없어 빈 값이다
+// 가리는 선언(스크립트 멤버·상태·시그널, record 필드, enum 멤버)만 만든다. 지역·인자·맨 바깥 private 아래는 이름으로 가를 수 없어
+// 빈 값이다. private 스크립트 멤버는 같은 이름의 공용 멤버와 갈리게 표시(!)를 붙인다
 static std::string NameKey(const Project& project, int id) {
     std::string key;
     for (int depth = 0; id >= 0; depth++) {
         const Symbol& s = project.Sym(id);
-        if (depth >= 16 || s.file < 0 || s.isPrivate || s.kind == SymbolKind::Local ||
+        if (depth >= 16 || s.file < 0 || (s.isPrivate && s.parent < 0) || s.kind == SymbolKind::Local ||
             s.kind == SymbolKind::Param || s.kind == SymbolKind::Handler) {
             return {};
         }
-        key.insert(0, std::to_string(static_cast<int>(s.kind)) + ":" + s.ns + "." + s.name + "/");
+        key.insert(0, std::to_string(static_cast<int>(s.kind)) + (s.isPrivate ? "!" : ":") + s.ns + "." + s.name + "/");
         id = s.parent;
     }
     return key;

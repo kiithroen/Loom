@@ -229,6 +229,143 @@ script Sleeper {
     return true;
 }
 
+// 스크립트 멤버 private 는 호스트가 소스의 이름으로 찾지 못한다(필드·상수, 생성할 때 필드 지정 포함). 인스펙터·트레이스는
+// 함수·시그널의 표시 이름을 보인다. 내부 이름은 파일 순서와 상관없고, 바이트코드 왕복 뒤에도 조상 코드는 자기 private 멤버를 가리킨다
+static bool TestPrivateScriptMembers(std::string& reason) {
+    const std::string mob = R"(
+script Mob {
+    private int _count = 0;
+    private const int LIMIT = 2;
+    private signal Ready;
+    int shown = -1;
+    private void Step() { _count += 1; }
+    private void Nap() { wait 1; }
+    initial state Run {
+        enter {
+            track { wait Ready; shown = _count; }
+            track {
+                for (int i = 0; i < LIMIT; i++) Step();
+                Nap();
+                emit Ready;
+            }
+        }
+    }
+}
+)";
+    const std::string slime = R"(
+script Slime : Mob {
+    int _count = 100;
+    const int LIMIT = 7;
+    void Step() { _count = 0; }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    const std::vector<loom::SourceUnit> forward = {{"Mob.loom", mob, 0}, {"Slime.loom", slime, 0}};
+    const std::vector<loom::SourceUnit> backward = {{"Slime.loom", slime, 0}, {"Mob.loom", mob, 0}};
+    loom::CompileOptions exportAll;
+    exportAll.exportPrivateConstants = true;
+    loom::CompileResult cr = loom::CompileUnits(forward, strings, host);
+    loom::CompileResult reversed = loom::CompileUnits(backward, strings, host);
+    loom::CompileResult exported = loom::CompileUnits(forward, strings, host, exportAll);
+    if (!cr.module || !reversed.module || !exported.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    auto scriptOf = [](const loom::Module& m, std::string_view name) -> const loom::ScriptInfo& {
+        return m.scripts[static_cast<size_t>(m.FindScript(name))];
+    };
+    for (std::string_view name : {"Mob", "Slime"}) {
+        const loom::ScriptInfo& a = scriptOf(*cr.module, name);
+        const loom::ScriptInfo& b = scriptOf(*reversed.module, name);
+        if (a.signals != b.signals || a.fields.size() != b.fields.size()) {
+            reason = "파일 순서를 바꾸니 private 멤버의 내부 이름이 달라졌다";
+            return false;
+        }
+        for (size_t i = 0; i < a.fields.size(); i++) {
+            if (a.fields[i].name != b.fields[i].name) {
+                reason = "파일 순서를 바꾸니 private 필드의 내부 이름이 달라졌다: " + a.fields[i].name;
+                return false;
+            }
+        }
+    }
+    const loom::ScriptInfo& mobInfo = scriptOf(*cr.module, "Mob");
+    const loom::ScriptInfo& slimeInfo = scriptOf(*cr.module, "Slime");
+    if (mobInfo.FindField("_count") >= 0 || mobInfo.FindConstant("LIMIT") || mobInfo.FindField("shown") < 0) {
+        reason = "호스트가 private 필드·상수를 소스의 이름으로 찾았다";
+        return false;
+    }
+    if (slimeInfo.FindField("_count") < 0 || !slimeInfo.FindConstant("LIMIT")) {
+        reason = "자손이 조상의 private 와 같은 이름으로 선언한 공용 멤버를 호스트가 찾지 못한다";
+        return false;
+    }
+    const loom::ConstantInfo* limit = scriptOf(*exported.module, "Mob").FindConstant(loom::PrivateMemberName("Mob", "LIMIT"));
+    if (!limit) {
+        reason = "exportPrivateConstants 면 private 스크립트 상수가 내부 이름으로 남는다";
+        return false;
+    }
+    const int64_t steps = limit->value.integer;  // 조상 코드가 자기 private Step 을 부른 횟수
+    const int64_t slimeCount = slimeInfo.fields[static_cast<size_t>(slimeInfo.FindField("_count"))].initial.integer;
+
+    const std::array<loom::FieldInit, 1> privateInit = {{{"_count", loom::Value::Int(5)}}};
+    // 모듈 하나를 돌려 두 인스턴스가 조상 코드의 private 멤버로 센 값(shown)과 Slime 의 공용 _count 를 본다
+    auto run = [&](const loom::Module& module, loom::StringPool& pool, std::string_view label) {
+        loom::Scheduler sched(module, host, pool);
+        std::vector<std::string> emitted;
+        loom::TraceHooks hooks;
+        hooks.onEmit = [&](int64_t, int, std::string_view sig) { emitted.emplace_back(sig); };
+        sched.SetTraceHooks(std::move(hooks));
+        if (sched.SpawnScript("Mob", privateInit).Ok()) {
+            reason = std::format("{}: private 필드를 생성 필드 지정으로 덮어썼다", label);
+            return false;
+        }
+        const int mobInst = sched.SpawnScript("Mob");
+        const int slimeInst = sched.SpawnScript("Slime");
+        if (sched.GetField(mobInst, "_count") || sched.SetField(mobInst, "_count", loom::Value::Int(9))) {
+            reason = std::format("{}: 호스트가 private 필드를 이름으로 읽거나 썼다", label);
+            return false;
+        }
+        sched.Tick();
+        bool sawReady = false;
+        bool sawNap = false;
+        for (const loom::TrackSnapshot& snap : sched.InspectTracks(slimeInst)) {
+            sawReady |= snap.state == loom::TrackState::SignalWaiting && snap.waitSignal == "Ready";
+            sawNap |= snap.function == "Slime.Nap";
+        }
+        if (!sawReady || !sawNap) {
+            reason = std::format("{}: 인스펙터가 private 시그널·함수를 표시 이름(Ready, Slime.Nap)으로 보이지 않는다", label);
+            return false;
+        }
+        for (int i = 0; i < 3; i++) {
+            sched.Tick();
+        }
+        const std::optional<loom::Value> mobShown = sched.GetField(mobInst, "shown");
+        const std::optional<loom::Value> slimeShown = sched.GetField(slimeInst, "shown");
+        const std::optional<loom::Value> slimeOwn = sched.GetField(slimeInst, "_count");
+        if (!mobShown || !slimeShown || !slimeOwn || mobShown->integer != steps || slimeShown->integer != steps ||
+            slimeOwn->integer != slimeCount) {
+            reason = std::format("{}: 조상 코드가 자기 private 멤버 대신 자손의 같은 이름 멤버를 썼다", label);
+            return false;
+        }
+        if (emitted.size() != 2 || emitted[0] != "Ready" || emitted[1] != "Ready") {
+            reason = std::format("{}: 트레이스가 private 시그널을 표시 이름으로 보이지 않는다", label);
+            return false;
+        }
+        return true;
+    };
+    if (!run(*cr.module, strings, "컴파일한 모듈")) {
+        return false;
+    }
+    loom::StringPool loadedStrings;
+    loom::DeserializeResult loaded = loom::DeserializeModule(loom::SerializeModule(*cr.module, strings), loadedStrings);
+    if (!loaded.Ok()) {
+        reason = "바이트코드 왕복 실패: " + loaded.error;
+        return false;
+    }
+    return run(*loaded.module, loadedStrings, "바이트코드 왕복");
+}
+
 static bool TestCoreTraceAndInspector(std::string& reason) {
     const char* src = R"(
 script Worker {
@@ -2226,6 +2363,7 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/host_manifest", TestCoreHostManifest, passed, failed);
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
     RunTest("Core/inspector_private_name", TestInspectorPrivateName, passed, failed);
+    RunTest("Core/private_script_members", TestPrivateScriptMembers, passed, failed);
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
     RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);

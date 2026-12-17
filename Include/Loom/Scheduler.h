@@ -45,7 +45,7 @@ struct TraceHooks {
                        std::string_view toState)>
         onTransition;
     std::function<void(int64_t tick, int instance, std::string_view event, bool handled)> onEvent;
-    std::function<void(int64_t tick, int instance, std::string_view signal)> onEmit;
+    std::function<void(int64_t tick, int instance, std::string_view signal)> onEmit;  // signal 은 표시 이름(MemberDisplayName)
 };
 
 struct TrackSnapshot {
@@ -53,7 +53,7 @@ struct TrackSnapshot {
     int instance = -1;
     TrackState state = TrackState::Ready;
     int64_t remainingWaitTicks = 0;
-    std::string_view waitSignal;
+    std::string_view waitSignal;  // 기다리는 시그널의 표시 이름(MemberDisplayName)
     std::string_view waitHost;
     int liveChildren = 0;
     std::string function;  // 맨 위 프레임 함수의 표시 이름(DisplaySymbolName)

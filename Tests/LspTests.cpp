@@ -1576,6 +1576,130 @@ bool RunLspHoverCompiledValuesTest(std::string& reason) {
                   "리터럴 하나인 상수는 값 표시가 원문과 달라도(float 1 → 1.0) 값 줄이 없다: " + plain + rate);
 }
 
+// private 스크립트 멤버는 선언한 스크립트 본문에서만 보인다. 자손이 같은 이름으로 선언한 멤버와 묶지 않고(참조·이름 바꾸기),
+// 자손 코드의 완성·이름 찾기에는 조상의 private 멤버가 없다. hover 는 private 선언과 컴파일된 값을 보인다
+constexpr std::string_view kPrivateMembers = R"(script Mob {
+    private const int LIMIT = 2 + 1;
+    private int _count = LIMIT - 1;
+    private signal Ready;
+    private void Step() { _count += 1; }
+    initial state Run { enter { Step(); emit Ready; print(_count + LIMIT); } }
+}
+script Slime : Mob {
+    int _count = 100;
+    signal Go;
+    void Step() { _count -= 1; }
+    on Poke { Step(); emit Go; print(_count); }
+}
+)";
+bool RunLspPrivateMemberTest(std::string& reason) {
+    ProjectFixture fx({{"mob.loom", std::string(kPrivateMembers)}});
+    if (std::vector<loom::Diagnostic> d = fx.project.Compile(); !d.empty()) {
+        reason = "private 멤버 픽스처가 컴파일되어야 한다: " + d.front().message;
+        return false;
+    }
+    const Project& p = fx.project;
+    std::vector<loom::SourceUnit> units = {{fx.inputs[0].path, fx.inputs[0].text, 0}};
+    loom::StringPool strings;
+    loom::CompileOptions options;
+    options.exportPrivateConstants = true;
+    loom::CompileResult compiled = loom::CompileUnits(units, strings, fx.host, options);
+    if (!compiled.module) {
+        reason = "private 멤버 픽스처를 모듈로 컴파일하지 못했다";
+        return false;
+    }
+    const loom::Module& m = *compiled.module;
+    const loom::ScriptInfo& mobInfo = m.scripts[static_cast<size_t>(m.FindScript("Mob"))];
+    const loom::ConstantInfo* limit = mobInfo.FindConstant(loom::PrivateMemberName("Mob", "LIMIT"));
+    const int countField = mobInfo.FindField(loom::PrivateMemberName("Mob", "_count"));
+    if (!limit || countField < 0) {
+        reason = "모듈에 Mob 의 private 멤버가 내부 이름으로 없다";
+        return false;
+    }
+    const std::string countInitial = loom::Repr(mobInfo.fields[static_cast<size_t>(countField)].initial, strings);
+
+    const std::string& text = p.File(0).text;
+    auto hover = [&](std::string_view needle, std::string_view after) {
+        const size_t at = text.find(needle, text.find(after));
+        std::optional<loom::lsp::HoverResult> h = p.Hover(0, p.PositionOf(0, at + 1));
+        return h ? h->markdown : std::string();
+    };
+    auto has = [](const std::string& md, std::string_view part) { return md.find(part) != std::string::npos; };
+    const std::string countMd = hover("_count + LIMIT", "enter");
+    const std::string limitMd = hover("LIMIT);", "enter");
+    const std::string stepMd = hover("Step();", "enter");
+    const std::string readyMd = hover("Ready;", "enter");
+    if (!Expect(has(countMd, "private int _count") && has(countMd, "비공개") &&
+                    has(countMd, "Mob `" + countInitial + "` · Slime `" + countInitial + "`"),
+                reason, "private 필드 hover(선언·비공개·스크립트마다 초기값): " + countMd) ||
+        !Expect(has(limitMd, "private const int LIMIT") && has(limitMd, "값: `" + loom::Repr(limit->value, strings) + "`"),
+                reason, "private 상수 hover(선언·컴파일된 값): " + limitMd) ||
+        !Expect(has(stepMd, "private void Step()") && has(readyMd, "private signal Ready"), reason,
+                "private 함수·시그널 hover: " + stepMd + readyMd)) {
+        return false;
+    }
+
+    // 조상 코드는 자기 private 멤버를, 자손 코드는 자손 멤버를 가리킨다
+    const int countMob = fx.SymbolAt(0, "_count = LIMIT");
+    const int countSlime = fx.SymbolAt(0, "_count = 100");
+    const int stepMob = fx.SymbolAt(0, "Step() { _count += 1");
+    const int stepSlime = fx.SymbolAt(0, "Step() { _count -= 1");
+    if (!Expect(countMob >= 0 && countSlime >= 0 && stepMob >= 0 && stepSlime >= 0, reason, "멤버 선언을 못 찾았다") ||
+        !Expect(fx.SymbolAt(0, "_count + LIMIT") == countMob && fx.SymbolAt(0, "Step(); emit Ready") == stepMob, reason,
+                "Mob 코드는 자기 private 멤버를 가리킨다") ||
+        !Expect(fx.SymbolAt(0, "_count); }") == countSlime && fx.SymbolAt(0, "Step(); emit Go") == stepSlime &&
+                    fx.SymbolAt(0, "_count -= 1") == countSlime,
+                reason, "Slime 코드는 Slime 의 멤버를 가리킨다")) {
+        return false;
+    }
+    auto apart = [&](int a, int b, std::string_view what) {
+        return Expect(!HasDeclarationOf(p, p.References(a, true), b) && !HasDeclarationOf(p, p.References(b, true), a),
+                      reason, what);
+    };
+    if (!apart(countMob, countSlime, "조상 private 필드와 자손의 같은 이름 필드는 묶지 않는다") ||
+        !apart(stepMob, stepSlime, "조상 private 함수와 자손의 같은 이름 함수는 묶지 않는다") ||
+        !Expect(fx.Renamed(countMob, "tally")[0].text.find("int _count = 100") != std::string::npos &&
+                    fx.Renamed(stepSlime, "Walk")[0].text.find("private void Step()") != std::string::npos,
+                reason, "이름 바꾸기가 조상 private·자손 멤버를 함께 바꾸지 않는다") ||
+        !fx.RenameCompiles(countMob, "tally", reason) || !fx.RenameCompiles(stepSlime, "Walk", reason)) {
+        return false;
+    }
+
+    // 완성: Mob 본문에는 private 멤버가, Slime 본문에는 없다(자기 멤버만)
+    auto labels = [&](const Project& project, std::string_view needle) {
+        const std::string& t = project.File(0).text;
+        std::vector<std::string> out;
+        for (const CompletionItem& item : project.Complete(0, project.PositionOf(0, t.find(needle)))) {
+            out.push_back(item.label);
+        }
+        return out;
+    };
+    const std::vector<std::string> inMob = labels(p, "print(_count + LIMIT)");
+    const std::vector<std::string> inSlime = labels(p, "print(_count); }");
+    std::string emitText(kPrivateMembers);
+    emitText.replace(emitText.find("emit Go;"), 8, "emit ");
+    ProjectFixture emitFx({{"mob.loom", emitText}});
+    const std::string& et = emitFx.project.File(0).text;
+    std::vector<std::string> emitItems;
+    for (const CompletionItem& item : emitFx.project.Complete(0, emitFx.project.PositionOf(0, et.find("emit ", et.find("on Poke")) + 5))) {
+        emitItems.push_back(item.label);
+    }
+    if (!Expect(Has(inMob, "LIMIT") && Has(inMob, "Step") && Has(inMob, "_count") && Has(inMob, "Ready"), reason,
+                "Mob 본문 완성에 private 멤버가 있다") ||
+        !Expect(!Has(inSlime, "LIMIT") && !Has(inSlime, "Ready") && Has(inSlime, "_count") && Has(inSlime, "Step"), reason,
+                "Slime 본문 완성에 Mob 의 private 멤버가 없다") ||
+        !Expect(Has(emitItems, "Go") && !Has(emitItems, "Ready"), reason, "Slime 의 emit 뒤에 Mob 의 private 시그널이 없다")) {
+        return false;
+    }
+
+    // 자손 코드에서 조상 private 이름은 모르는 이름이다
+    std::string peekText(kPrivateMembers);
+    peekText.replace(peekText.find("print(_count); }"), 16, "print(LIMIT); }");
+    ProjectFixture peek({{"mob.loom", peekText}});
+    return Expect(!peek.project.Compile().empty(), reason, "자손이 조상 private 상수를 쓰면 컴파일 오류다") &&
+           Expect(peek.SymbolAt(0, "print(LIMIT)", 7) < 0, reason, "자손 코드의 조상 private 이름은 선언을 가리키지 않는다");
+}
+
 }  // namespace
 
 void RunLspTests(int& passed, int& failed) {
@@ -1597,6 +1721,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
     RunTest("Lsp/namespace_private", RunLspNamespacePrivateTest, passed, failed);
+    RunTest("Lsp/private_member", RunLspPrivateMemberTest, passed, failed);
     RunTest("Lsp/rename_keyword", RunLspRenameKeywordTest, passed, failed);
     RunTest("Lsp/namespace_receiver", RunLspNamespaceReceiverTest, passed, failed);
     RunTest("Lsp/member_slot_group", RunLspMemberSlotGroupTest, passed, failed);

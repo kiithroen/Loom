@@ -67,11 +67,12 @@ private:
     StmtPtr ParseVar(bool topLevel = false);
     StmtPtr ParseVarRest(const Token& type, bool array, const Token& name, const Token& qualifier = {});
     bool MatchArraySuffix(const Token& type);
-    bool StartsUserTypeDeclaration() const;
+    bool StartsUserTypeDeclaration(size_t offset = 0) const;  // offset 번째 토큰부터 이름 타입 선언인가
     void ParseTypeRef(Token& outQualifier, Token& outType);
     StmtPtr ParseNamespace(bool topLevel);
     StmtPtr ParsePrivate(bool topLevel);
-    bool SkipMemberPrivate();  // 멤버 자리(스크립트·상태·enum·record)의 private 를 진단하고 건너뛴다
+    bool SkipMemberPrivate();  // private 를 붙일 수 없는 멤버 자리(상태·핸들러·enum·record)의 private 를 진단하고 건너뛴다
+    bool StartsPrivateMember() const;
     StmtPtr ParseConst();
     StmtPtr ParseEnum(bool topLevel);
     StmtPtr ParseRecord(bool topLevel);

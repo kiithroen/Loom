@@ -10,12 +10,29 @@
 
 namespace loom {
 
-// private 선언의 내부 이름 접두사. 내부 이름은 "__private#<파일 번호>#<이름>" 이라 파일이 달라도 겹치지 않는다
+// private 선언의 내부 이름 접두사. 맨 바깥 private 는 "__private#<파일 번호>#<이름>" 이라 파일이 달라도 겹치지 않는다.
+// private 스크립트 멤버는 "__private#<선언한 스크립트>#<이름>"(PrivateMemberName)이라 조상·자손의 같은 이름과 겹치지 않는다
 inline constexpr std::string_view kPrivateSymbolPrefix = "__private#";
 
-// 오류·호출 스택에 보일 이름. 내부 이름에서 private 접두사("__private#<파일 번호>#")를 지운다.
-// 트랙 블록 이름처럼 다른 이름을 감싼 경우도 있어 이름 안의 모든 접두사를 지운다
+// private 스크립트 멤버의 내부 이름. owner 는 멤버를 선언한 스크립트의 표시 이름(네임스페이스 스크립트는 "Ns.이름")이라
+// 파일 순서가 바뀌어도 같다. 호스트가 소스에 쓴 이름으로 찾는 FindField·FindConstant 에는 걸리지 않는다
+inline std::string PrivateMemberName(std::string_view owner, std::string_view name) {
+    std::string out;
+    out.reserve(kPrivateSymbolPrefix.size() + owner.size() + 1 + name.size());
+    out.append(kPrivateSymbolPrefix);
+    out.append(owner);
+    out.push_back('#');
+    out.append(name);
+    return out;
+}
+
+// 오류·호출 스택에 보일 이름. 내부 이름에서 private 접두사("__private#<파일 번호 또는 선언한 스크립트>#")를 지운다.
+// 함수·트랙 블록 이름처럼 다른 이름을 감싼 경우도 있어 이름 안의 모든 접두사를 지운다
 inline std::string DisplaySymbolName(std::string_view name) {
+    auto keyChar = [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '.' ||
+               c == '-';  // 파일 없이 컴파일한 원문(CompileSource)의 파일 번호는 -1 이다
+    };
     std::string out;
     out.reserve(name.size());
     size_t pos = 0;
@@ -27,10 +44,7 @@ inline std::string DisplaySymbolName(std::string_view name) {
         }
         out.append(name.substr(pos, at - pos));
         size_t cur = at + kPrivateSymbolPrefix.size();
-        if (cur < name.size() && name[cur] == '-') {
-            cur++;  // 파일 없이 컴파일한 원문(CompileSource)의 파일 번호는 -1 이다
-        }
-        while (cur < name.size() && name[cur] >= '0' && name[cur] <= '9') {
+        while (cur < name.size() && keyChar(name[cur])) {
             cur++;
         }
         if (cur < name.size() && name[cur] == '#') {
@@ -41,6 +55,17 @@ inline std::string DisplaySymbolName(std::string_view name) {
         }
     }
     return out;
+}
+
+// 스크립트 멤버 하나(시그널·필드)의 표시 이름. private 멤버면 내부 이름의 접두사를 뺀 꼬리를 가리킨다(복사하지 않는다)
+inline std::string_view MemberDisplayName(std::string_view name) {
+    if (name.starts_with(kPrivateSymbolPrefix)) {
+        const size_t sep = name.find('#', kPrivateSymbolPrefix.size());
+        if (sep != std::string_view::npos) {
+            return name.substr(sep + 1);
+        }
+    }
+    return name;
 }
 
 struct SourcePos {
@@ -71,7 +96,7 @@ struct Proto {
 
 // 스크립트의 필드 하나. 인스턴스를 만들 때 initial 로 채운다
 struct FieldInfo {
-    std::string name;
+    std::string name;  // private 필드는 내부 이름(PrivateMemberName)이라 FindField 가 소스의 이름으로 찾지 못한다
     ValueType type;
     Value initial;
 };
@@ -91,7 +116,7 @@ struct EventInfo {
 // 모듈에 남긴 const 하나(맨 바깥·스크립트). 컴파일러는 쓰인 자리에 값을 인라인하고, 이것은 호스트·테스트가 이름으로 읽는 사본이다.
 // 스칼라 상수는 value 에 값이 있고 array 가 -1 이다(enum 은 int, 초 리터럴은 틱 수 int). 스칼라 요소의 상수 배열은 array 가
 // Module::arrays 의 번호이고 type 이 요소 타입, value 는 nil 이다. 레코드 상수·레코드 배열은 남기지 않는다(행 번호는 모듈 밖에서 뜻이 없다).
-// private 상수는 CompileOptions::exportPrivateConstants 일 때만 내부 이름으로 남긴다
+// private 상수(맨 바깥·스크립트 멤버)는 CompileOptions::exportPrivateConstants 일 때만 내부 이름으로 남긴다
 struct ConstantInfo {
     std::string name;
     ValueType type = ValueType::Nil;
@@ -127,7 +152,7 @@ struct ScriptInfo {
     std::vector<StateInfo> states;
     StateInfo any;  // 스크립트 바로 아래의 update·on 핸들러. 모든 상태에 붙는다(enter·exit 는 늘 -1)
     std::vector<EventInfo> events;  // 어느 상태든 on 핸들러를 둔 이벤트(처음 나온 순서)
-    std::vector<std::string> signals;  // 선언한 순서. EMIT·WAITS 가 번호로 가리킨다
+    std::vector<std::string> signals;  // 선언한 순서. EMIT·WAITS 가 번호로 가리킨다. private 시그널은 내부 이름이다
     std::vector<ConstantInfo> constants;  // 스크립트 const(상속을 펼쳐 조상 것 포함). 스칼라 다음에 배열, 각각 조상 것이 앞이다
     int initial = -1;  // 처음 상태. 상태가 없으면 -1
 

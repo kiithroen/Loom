@@ -863,7 +863,7 @@ void Scheduler::HandleEmit(void* user, int instance, int signal) {
     }
     const ScriptInfo& script = self->module_.scripts[self->instances_[instance].instance->script];
     if (signal >= 0 && signal < static_cast<int>(script.signals.size())) {
-        self->traceHooks_.onEmit(self->now_, instance, script.signals[signal]);
+        self->traceHooks_.onEmit(self->now_, instance, MemberDisplayName(script.signals[signal]));
     }
 }
 
@@ -910,7 +910,7 @@ std::vector<TrackSnapshot> Scheduler::InspectTracks(int instanceFilter) const {
             const ScriptInfo& script = module_.scripts[instances_[entry.instance].instance->script];
             int sig = entry.track.WaitSignal();
             if (sig >= 0 && sig < static_cast<int>(script.signals.size())) {
-                snap.waitSignal = script.signals[sig];
+                snap.waitSignal = MemberDisplayName(script.signals[sig]);
             }
         } else if (state == TrackState::HostWaiting) {
             snap.waitHost = entry.track.WaitHostName();

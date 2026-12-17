@@ -297,10 +297,14 @@ bool SameDeclType(const Symbol& base, const Symbol& over) {
 }  // namespace
 
 void Binder::LinkMemberSlots() {
-    // 핸들러는 이름이 없고, 시그널·스크립트 상수는 덮어쓰지 않아(겹치면 중복 오류) 뺀다
+    // 핸들러는 이름이 없고, 시그널·스크립트 상수는 덮어쓰지 않아(겹치면 중복 오류) 뺀다. private 멤버는 자리를 나누지 않아(덮어쓰지도
+    // 덮어써지지도 않는다) 뺀다
     std::map<int, std::vector<int>> body;
     for (int id = 0; id < static_cast<int>(p_.symbols_.size()); id++) {
         const Symbol& m = p_.symbols_[id];
+        if (m.isPrivate) {
+            continue;
+        }
         switch (m.kind) {
             case SymbolKind::Field:
             case SymbolKind::Method:
@@ -604,6 +608,7 @@ void Binder::DeclareScript(const Stmt& stmt) {
             default: continue;
         }
         if (id >= 0) {
+            p_.symbols_[id].isPrivate = member->isPrivate;
             declOf_[member.get()] = id;
             members.emplace(p_.symbols_[id].name, id);
         }
@@ -1290,11 +1295,15 @@ int Binder::LookupScriptMember(std::string_view name) const {
             continue;
         }
         auto it = members->second.find(name);
-        if (it != members->second.end()) {
+        if (it != members->second.end() && SeesMember(s, it->second)) {
             return it->second;
         }
     }
     return -1;
+}
+
+bool Binder::SeesMember(int script, int member) const {
+    return script == script_ || !p_.symbols_[member].isPrivate;
 }
 
 int Binder::LookupState(std::string_view name) const {

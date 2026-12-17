@@ -1,0 +1,39 @@
+// private 멤버는 선언한 스크립트의 코드만 본다. 자손이 같은 이름을 선언해도 조상 코드는 자기 private 멤버를 가리키고
+// 자손의 것은 따로 있다. 공용 멤버(Name)는 지금처럼 자손의 것으로 덮어쓴다
+script Mob {
+    private int _count = 0;
+    private void Step() { _count += 1; }
+    private const int STEPS = 2;
+    private const int[] BONUS = { 10, STEPS * 10 };
+    private signal Ready;
+    initial state Run {
+        enter {
+            track { wait Ready; Log("{0}: {1}", Name(), _count); }
+            track { for (int i = 0; i < STEPS; i++) Step(); emit Ready; }
+            Extra();
+        }
+    }
+    string Name() { return "Mob"; }
+    void Extra() { print(BONUS[1]); }
+}
+script ModSlime : Mob {
+    int _count = 100;
+    void Step() { print("ModSlime 도우미"); }
+    const int STEPS = 5;
+    const int[] BONUS = { 7 };
+    signal Ready;
+    string Name() { return "ModSlime"; }
+    void Extra() { Step(); print(_count + STEPS + BONUS[0]); }
+}
+wait 1;
+---
+// 런타임 오류의 호출 스택은 private 함수를 소스에 쓴 이름으로 보인다. 상속한 것은 자손 스크립트 이름이 붙는다
+script Mob {
+    private int _hp = 0;
+    private int Ratio(int n) { return _hp / n; }
+    initial state Run {
+        enter { wait 1; Ratio(0); }
+    }
+}
+script Slime : Mob { }
+wait 2;

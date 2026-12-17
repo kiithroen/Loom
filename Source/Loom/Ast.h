@@ -112,7 +112,7 @@ struct Stmt {
     Token typeQualifier{};      // Var·Const·ConstArray·Function 반환 타입이 한정 이름(Ns.Type)일 때의 네임스페이스 이름
     std::vector<Token> names;   // Ignore 의 이벤트 이름들
     bool arrayType = false;     // Var 의 타입·Function 의 반환 타입 뒤에 [] 를 붙였다(token 은 요소 타입)
-    bool isPrivate = false;     // 파일 비공개(private) 맨 바깥 선언
+    bool isPrivate = false;     // private 선언. 맨 바깥 선언은 그 파일 안에서만, 스크립트 멤버(필드·함수·상수·시그널)는 그 스크립트 본문에서만 보인다
 };
 
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다

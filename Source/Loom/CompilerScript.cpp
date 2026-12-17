@@ -36,14 +36,10 @@ bool IsVisibleNamespaceInEffects(const ModuleContext& context, const FunctionInf
     }
     if (fn.script >= 0 && fn.script < static_cast<int>(context.scripts.size())) {
         const ScriptContext& sc = context.scripts[fn.script];
-        for (const FieldContext& f : sc.fields) {
-            if (f.name == name) return false;
-        }
-        for (const ConstInfo& c : sc.constants) {
-            if (c.name == name) return false;
-        }
-        for (const ConstArrayInfo& a : sc.arrays) {
-            if (a.name == name) return false;
+        if (VisibleMemberIndex(sc.fields, fn.owner, name, [](const FieldContext& f) { return f.name; }) >= 0 ||
+            VisibleMemberIndex(sc.constants, fn.owner, name, [](const ConstInfo& c) { return c.name; }) >= 0 ||
+            VisibleMemberIndex(sc.arrays, fn.owner, name, [](const ConstArrayInfo& a) { return a.name; }) >= 0) {
+            return false;
         }
     }
     if (context.FindGlobalConst(name, fn.declFile) || context.FindGlobalConstArray(name, fn.declFile) ||
@@ -65,7 +61,7 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
     }
     if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Name) {
         std::string_view name = e->left->token.text;
-        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script, fn.declFile)) {
+        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script, fn.declFile, {}, fn.owner)) {
             fn.callees.push_back(callee);
         } else if (const HostFunction* host = context.host.Find(name); host && host->waits && !fn.mayWait) {
             fn.mayWait = true;
@@ -172,9 +168,9 @@ struct MergedScript {
 };
 
 // 같은 자리를 차지하는 멤버인가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다.
-// 스크립트 상수·상수 배열은 자리를 나누지 않아 조상과 이름이 겹치면 중복 오류다
+// 스크립트 상수·상수 배열은 자리를 나누지 않아 조상과 이름이 겹치면 중복 오류다. private 멤버는 자리를 나누지 않는다(덮어쓰지도 덮어써지지도 않는다)
 static bool SameSlot(const Stmt& a, const Stmt& b) {
-    if (a.kind != b.kind) {
+    if (a.kind != b.kind || a.isPrivate || b.isPrivate) {
         return false;
     }
     switch (a.kind) {
@@ -228,6 +224,18 @@ static bool SameResolvedType(const ModuleContext& context, const Token& a, bool 
     return a.kind != TokenKind::Identifier || a.text == b.text;
 }
 
+// 이름 공간 하나를 함께 쓰는 스크립트 멤버(필드·함수·상수·상수 배열·시그널). private 를 붙일 수 있는 멤버다
+static bool IsNamedMember(const Stmt& member) {
+    switch (member.kind) {
+        case StmtKind::Var:
+        case StmtKind::Function:
+        case StmtKind::Const:
+        case StmtKind::ConstArray:
+        case StmtKind::Signal: return true;
+        default: return false;
+    }
+}
+
 static bool SameSignature(const ModuleContext& context, const Stmt& a, const Stmt& b) {
     if (!SameResolvedType(context, a.token, a.arrayType, a.typeQualifier, a.name.file, b.token, b.arrayType,
                           b.typeQualifier, b.name.file, true) ||
@@ -245,7 +253,8 @@ static bool SameSignature(const ModuleContext& context, const Stmt& a, const Stm
 
 // 상속 사슬을 뿌리부터 펼친다. 조상마다 한 층으로 겹쳐 쌓는다.
 // 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 어느 층이 initial 상태를 적으면 그 층의 것이 처음 상태다.
-// 같은 층 안에서 겹친 것은 덮어쓰지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다
+// 같은 층 안에서 겹친 것은 덮어쓰지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다.
+// private 멤버는 덮어쓰지 않고 따로 쌓는다. 조상의 공용 멤버와 같은 이름의 private 멤버는 조용히 가리지 않게 오류다
 static std::optional<MergedScript> MergeScript(ModuleContext& context, const ScriptEntry& entry,
                                                std::span<const ScriptEntry> scripts) {
     auto findBaseEntry = [&](const ScriptEntry& cur) -> const ScriptEntry* {
@@ -312,6 +321,21 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
         }
         for (const StmtPtr& member : layerDecl->body) {
             char initial = member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial ? 1 : 0;
+            if (member->isPrivate && IsNamedMember(*member)) {
+                const ScriptEntry* hidden = nullptr;
+                for (size_t i = 0; i < merged.members.size() && !hidden; i++) {
+                    const Stmt& inherited = *merged.members[i];
+                    if (layerOf[i] < layer && !inherited.isPrivate && IsNamedMember(inherited) &&
+                        inherited.name.text == member->name.text) {
+                        hidden = chain[layerOf[i]];
+                    }
+                }
+                if (hidden) {
+                    context.AddError(member->name, std::format("조상 {} 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: {}",
+                                                               hidden->owner, member->name.text));
+                    continue;
+                }
+            }
             size_t slot = merged.members.size();
             for (size_t i = 0; i < merged.members.size(); i++) {
                 if (layerOf[i] < layer && SameSlot(*merged.members[i], *member)) {
@@ -442,18 +466,30 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
     const std::string_view fullName = context.MakeSymbolName(entry.ns, entry.shortName, entry.isPrivate, entry.declFile);
     ScriptContext script{fullName, static_cast<int>(context.scripts.size()), &decl, {}, {}, {}, {}, {}, {}, {},
                          entry.shortName, entry.ns, entry.declFile, entry.declLine, entry.isPrivate};
-    // 필드와 함수는 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지)
-    std::vector<std::string_view> names;
-    auto duplicateName = [&](std::string_view name, int memberFile) {
-        bool duplicate = takenMember(name, memberFile) || std::find(names.begin(), names.end(), name) != names.end();
-        names.push_back(name);
+    // 필드·함수·상수·시그널은 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지).
+    // 모듈 안 이름(private 는 내부 이름)이 같거나, 같은 스크립트가 선언한 멤버끼리 이름이 같으면(private 여부와 상관없이) 겹친다
+    struct DeclaredMember {
+        std::string_view symbol;
+        std::string_view owner;
+        std::string_view name;
+    };
+    std::vector<DeclaredMember> names;
+    auto duplicateName = [&](const Stmt& member, std::string_view symbol) {
+        const std::string_view owner = context.MemberOwner(&member);
+        bool duplicate = takenMember(member.name.text, member.name.file);
+        for (const DeclaredMember& d : names) {
+            duplicate |= d.symbol == symbol || (d.owner == owner && d.name == member.name.text);
+        }
+        names.push_back({symbol, owner, member.name.text});
         return duplicate;
     };
     for (size_t m = 0; m < merged->members.size(); m++) {
         const Stmt* member = merged->members[m];
         const Token& name = member->name;
+        const std::string_view symbol = IsNamedMember(*member) ? context.MemberSymbolName(*member) : name.text;
+        const std::string_view owner = context.MemberOwner(member);
         if (member->kind == StmtKind::Function) {
-            if (duplicateName(name.text, name.file)) {
+            if (duplicateName(*member, symbol)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
                 continue;
             }
@@ -466,11 +502,13 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
             }
             tc.ClearFailed();
             Type retType = tc.ResolveType(member->token, true, member->arrayType, member->typeQualifier);
-            context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
-                                         retType, member->token.kind == TokenKind::KwVoid && !member->arrayType,
-                                         member, script.index, name.text, {}, name.file, name.line, false});
+            FunctionInfo info{symbol, static_cast<int>(context.functions.size()) + 1, std::move(params),
+                              retType, member->token.kind == TokenKind::KwVoid && !member->arrayType,
+                              member, script.index, name.text, {}, name.file, name.line, member->isPrivate};
+            info.owner = owner;
+            context.functions.push_back(std::move(info));
         } else if (member->kind == StmtKind::Var) {
-            if (duplicateName(name.text, name.file)) {
+            if (duplicateName(*member, symbol)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else if (member->token.kind == TokenKind::KwVar) {
                 error(member->token, "필드에는 var 를 쓸 수 없다. 타입을 적는다");
@@ -483,29 +521,38 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
                 if ((fieldType.Is(StaticType::Record) || fieldType.Is(StaticType::Array)) && !member->value) {
                     error(name, std::format("{} 변수는 초기값이 있어야 한다", tc.TypeName(fieldType)));
                 }
-                script.fields.push_back({name.text, static_cast<int>(script.fields.size()), fieldType, member});
+                script.fields.push_back({symbol, static_cast<int>(script.fields.size()), fieldType, member});
             }
         } else if (member->kind == StmtKind::Const) {
-            if (duplicateName(name.text, name.file)) {
+            if (duplicateName(*member, symbol)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else {
                 Type constType;
-                Value val = Compiler(context, nullptr).EvalConst(*member, &script, &constType);
-                script.constants.push_back({name.text, constType, val, 0});
+                Compiler evaluator(context, nullptr);
+                evaluator.SetMemberOwner(owner);
+                Value val = evaluator.EvalConst(*member, &script, &constType);
+                script.constants.push_back(
+                    {symbol, constType, val, 0, name.text, {}, name.file, name.line, member->isPrivate});
             }
         } else if (member->kind == StmtKind::ConstArray) {
-            if (duplicateName(name.text, name.file)) {
+            if (duplicateName(*member, symbol)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else {
-                script.arrays.push_back(Compiler(context, nullptr).EvalConstArray(*member, 0, &script));
+                Compiler evaluator(context, nullptr);
+                evaluator.SetMemberOwner(owner);
+                ConstArrayInfo array = evaluator.EvalConstArray(*member, 0, &script);
+                array.name = symbol;
+                array.shortName = name.text;
+                array.isPrivate = member->isPrivate;
+                script.arrays.push_back(std::move(array));
             }
         } else if (member->kind == StmtKind::Signal) {
-            if (duplicateName(name.text, name.file)) {
+            if (duplicateName(*member, symbol)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else if (script.signals.size() > 0xFFFF) {
                 error(name, "시그널이 너무 많다");
             } else {
-                script.signals.push_back(name.text);
+                script.signals.push_back(symbol);
             }
         } else if (member->kind == StmtKind::Handler) {
             script.handlers.push_back(member);
@@ -645,7 +692,7 @@ void CompileScripts(ModuleContext& context, Module& module) {
         if (!info.states.empty() && info.initial < 0) {
             error(script.decl->name, std::format("initial 상태가 없다: {}", DisplaySymbolName(script.name)));
         }
-        info.constants = ExportConstants(script.constants, script.arrays);
+        info.constants = ExportConstants(script.constants, script.arrays, context.options.exportPrivateConstants);
         module.scripts.push_back(std::move(info));
     }
 }

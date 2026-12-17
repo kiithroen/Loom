@@ -78,7 +78,7 @@ Tick:
 ### 인스턴스와 상태 전환
 
 - `SpawnScript` 는 필드를 초기값으로 채우고 initial 상태의 `enter` 를 붙인다. `FieldInit` 을 주면 없는 필드·중복 지정·타입 불일치·무효 문자열에서 인스턴스를 만들지 않고 `SpawnResult::error` 를 돌려준다.
-- 필드 값 승격(`FieldAcceptsType`): 같은 타입이거나 int → float, nil → 빈 핸들만 받고 바꿔 넣는다. `FieldInit` 의 문자열은 `Intern` 으로 영구로 올리고 `SetField` 는 올리지 않는다(필드가 루트다). `SetField` 는 실패하면 `false` 와 `error`, `GetField` 는 죽은 인스턴스·없는 필드면 `nullopt` 다
+- 필드 값 승격(`FieldAcceptsType`): 같은 타입이거나 int → float, nil → 빈 핸들만 받고 바꿔 넣는다. `FieldInit` 의 문자열은 `Intern` 으로 영구로 올리고 `SetField` 는 올리지 않는다(필드가 루트다). `SetField` 는 실패하면 `false` 와 `error`, `GetField` 는 죽은 인스턴스·없는 필드면 `nullopt` 다. private 필드는 내부 이름이라 소스의 이름으로는 `FieldInit`·`GetField`·`SetField`·`FindField` 모두 없는 필드다
 - `Transition`:
   1. `KillTracks` 로 그 인스턴스의 트랙을 **나중에 만든 것부터** 끊는다(자식의 defer 가 부모 것보다 먼저 돈다). `Kill` 은 멈춘 호스트 함수를 끊고 예산을 채운 뒤 `Unwind` 한다
   2. 지금 상태의 `exit` 를 그 자리에서 돌린다(`Instance::exiting` 이 겹쳐 도는 것을 막는다). 1·2 뒤마다 defer·`exit` 안의 `Despawn` 으로 인스턴스가 파괴됐으면 그친다
@@ -90,7 +90,7 @@ Tick:
 
 ### 상수 읽기
 
-`Module::FindConstant` 는 맨 바깥 상수, `ScriptInfo::FindConstant` 는 그 스크립트 상수의 `ConstantInfo` 를 이름으로 준다(없으면 `nullptr`). 스칼라는 `value`(enum 은 int, 초 리터럴은 틱 수 int)에 있고 `array` 가 -1 이다. 스칼라 요소 상수 배열은 `array` 가 `Module::arrays` 번호, `type` 이 요소 타입이고 요소는 `Module::ArrayOf` 로 읽는다. 레코드 상수·레코드 배열은 남기지 않는다.
+`Module::FindConstant` 는 맨 바깥 상수, `ScriptInfo::FindConstant` 는 그 스크립트 상수의 `ConstantInfo` 를 이름으로 준다(없으면 `nullptr`). 스칼라는 `value`(enum 은 int, 초 리터럴은 틱 수 int)에 있고 `array` 가 -1 이다. 스칼라 요소 상수 배열은 `array` 가 `Module::arrays` 번호, `type` 이 요소 타입이고 요소는 `Module::ArrayOf` 로 읽는다. 레코드 상수·레코드 배열은 남기지 않는다. private 상수는 남기지 않는다(`exportPrivateConstants` 면 내부 이름으로 남는다).
 
 ### 오브젝트 핸들
 

@@ -246,12 +246,13 @@ struct FunctionInfo {
     Type returns;                    // 반환 타입. void 면 Nil
     bool isVoid;
     const Stmt* decl;
-    int script = -1;                 // 스크립트 안의 함수면 그 스크립트(ModuleContext::scripts 의 번호). 그 스크립트 안에서만 보인다
+    int script = -1;                 // 스크립트 안의 함수면 그 스크립트(ModuleContext::scripts 의 번호). 그 스크립트 안에서만 보인다. 상속한 함수는 자손마다 하나씩 있다
     std::string_view shortName{};    // 네임스페이스 없는 원래 이름
     std::string_view ns{};           // 소속 네임스페이스(전역이면 비어 있다)
     int declFile = -1;               // 선언된 파일 인덱스
     int declLine = 0;                // 선언된 줄 번호
-    bool isPrivate = false;          // 파일 비공개 여부
+    bool isPrivate = false;          // private. 맨 바깥 함수면 파일 비공개, 스크립트 함수면 선언한 스크립트(owner)의 코드에서만 보이고 name 이 내부 이름이다
+    std::string_view owner{};        // 스크립트 함수면 선언한 스크립트(ModuleContext::MemberOwner). 이 함수 본문이 보는 private 멤버를 정한다
 
     // 멈출 수 있는가·go 할 수 있는가(InferEffects). 직접 그러거나(wait, 멈추는 호스트 함수, go), 그런 함수를 부르면 그렇다.
     // update 에서는 멈출 수 있는 함수를, exit 에서는 멈추거나 go 할 수 있는 함수를 부를 수 없다
@@ -284,7 +285,7 @@ struct Callee {
 
 // 스크립트의 필드 하나(컴파일하는 동안)
 struct FieldContext {
-    std::string_view name;
+    std::string_view name;  // private 필드는 내부 이름(PrivateMemberName)
     int index;
     Type type;
     const Stmt* decl;
@@ -377,7 +378,7 @@ struct ScriptContext {
     std::vector<ConstArrayInfo> arrays;
     std::vector<const Stmt*> states;
     std::vector<char> stateInitial;  // states 와 짝. 상속을 펼친 뒤 처음 상태인가
-    std::vector<std::string_view> signals;
+    std::vector<std::string_view> signals;  // private 시그널은 내부 이름
     std::vector<const Stmt*> handlers;  // 스크립트 바로 아래의 update·on 핸들러(모든 상태에 붙는다)
     std::string_view shortName{};
     std::string_view ns{};
@@ -394,7 +395,35 @@ struct ScriptEntry {
     int declFile = -1;
     int declLine = 0;
     bool isPrivate = false;
+    std::string_view owner{};  // 멤버를 선언한 스크립트로서의 이름(표시 이름, 네임스페이스 스크립트는 "Ns.이름"). private 멤버 내부 이름의 열쇠다
 };
+
+// 스크립트 멤버 이름 memberName 이 owner 가 선언한 private 멤버 name 의 내부 이름인가
+inline bool IsPrivateMemberOf(std::string_view memberName, std::string_view owner, std::string_view name) {
+    const size_t p = kPrivateSymbolPrefix.size();
+    return !owner.empty() && memberName.size() == p + owner.size() + 1 + name.size() &&
+           memberName.starts_with(kPrivateSymbolPrefix) && memberName.substr(p, owner.size()) == owner &&
+           memberName[p + owner.size()] == '#' && memberName.ends_with(name);
+}
+
+// 스크립트 멤버 목록(필드·상수·시그널)에서 owner 가 선언한 코드가 name 으로 부르는 것의 번호. 없으면 -1.
+// owner 의 private 멤버가 먼저고 없으면 공용 멤버다. 다른 스크립트(조상·자손)의 private 멤버는 보이지 않는다
+template <typename Members, typename NameOf>
+int VisibleMemberIndex(const Members& members, std::string_view owner, std::string_view name, NameOf nameOf) {
+    if (!owner.empty()) {
+        for (size_t i = 0; i < members.size(); i++) {
+            if (IsPrivateMemberOf(nameOf(members[i]), owner, name)) {
+                return static_cast<int>(i);
+            }
+        }
+    }
+    for (size_t i = 0; i < members.size(); i++) {
+        if (nameOf(members[i]) == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
 
 // 함수들이 같이 쓰는 것. 진단도 한 곳에 모아 마지막에 소스 순서로 정렬한다
 struct ModuleContext {
@@ -416,10 +445,23 @@ struct ModuleContext {
     std::string defaultNamespace;
     std::vector<std::string> namespaces;
     std::deque<std::string> ownedNames;
+    // 스크립트 바로 아래 멤버 → 그것을 선언한 스크립트(ScriptEntry::owner). 상속을 펼쳐도 멤버 코드가 보는 private 멤버와
+    // private 멤버의 내부 이름을 정한다. 찾기만 하고 순회하지 않는다
+    std::unordered_map<const Stmt*, std::string_view> memberOwners;
 
     std::string_view InternName(std::string s) {
         ownedNames.push_back(std::move(s));
         return ownedNames.back();
+    }
+
+    std::string_view MemberOwner(const Stmt* member) const {
+        auto it = memberOwners.find(member);
+        return it == memberOwners.end() ? std::string_view{} : it->second;
+    }
+
+    // 스크립트 멤버의 모듈 안 이름. private 면 선언한 스크립트를 붙인 내부 이름이다
+    std::string_view MemberSymbolName(const Stmt& member) {
+        return member.isPrivate ? InternName(PrivateMemberName(MemberOwner(&member), member.name.text)) : member.name.text;
     }
 
     int FileLayer(int file) const {
@@ -672,9 +714,11 @@ struct ModuleContext {
     }
 };
 
-// name 이라는 함수. 스크립트 함수 → 같은 파일 private → 같은 네임스페이스 → 전역 순으로 찾는다
+// name 이라는 함수. 스크립트 함수 → 같은 파일 private → 같은 네임스페이스 → 전역 순으로 찾는다.
+// 스크립트 함수는 owner(부르는 코드를 선언한 스크립트)의 private 함수가 먼저고, 다른 스크립트의 private 함수는 보이지 않는다
 inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::string_view name, int script,
-                                          int fromFile = -1, std::string_view qualifier = {}) {
+                                          int fromFile = -1, std::string_view qualifier = {},
+                                          std::string_view owner = {}) {
     if (!qualifier.empty()) {
         for (const FunctionInfo& fn : context.functions) {
             if (fn.script < 0 && !fn.isPrivate && fn.ns == qualifier &&
@@ -685,8 +729,15 @@ inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::str
         return nullptr;
     }
     if (script >= 0) {
+        if (!owner.empty()) {
+            for (const FunctionInfo& fn : context.functions) {
+                if (fn.script == script && fn.isPrivate && fn.owner == owner && fn.shortName == name) {
+                    return &fn;
+                }
+            }
+        }
         for (const FunctionInfo& fn : context.functions) {
-            if (fn.script == script && (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
+            if (fn.script == script && !fn.isPrivate && (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
                 return &fn;
             }
         }
@@ -830,6 +881,7 @@ public:
     std::string TypeName(Type type) const;
     Type ResolveType(const Token& token, bool allowVoid = false, bool array = false, const Token& qualifier = {});
     void SetCurrentFile(int file) { currentFile_ = file; }
+    void SetMemberOwner(std::string_view owner) { memberOwner_ = owner; }
 
     // 정의: CompilerConst.cpp
     Value FieldInitial(const ScriptContext& script, const FieldContext& field);
@@ -857,6 +909,8 @@ private:
     bool allowTrack_ = false;             // main·핸들러(그 안의 제어문·일반 블록 포함)에서만 track 블록을 허용한다
     int currentFile_ = -1;                // 지금 컴파일하는 선언/문장의 파일 인덱스(private·namespace 조회용)
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
+    // 지금 컴파일하는 코드를 선언한 스크립트(ModuleContext::MemberOwner). 조상의 코드는 자손마다 다시 컴파일해도 조상의 private 멤버를 본다
+    std::string_view memberOwner_;
     std::string_view noGo_;               // go 할 수 없는 자리(exit 핸들러, watch 조건)면 그 이름
     int watchDepth_ = 0;                  // 지금 자리를 둘러싼 watch 몸통의 수. break·continue 가 빠져나가며 풀 수를 센다
     int deferDepth_ = 0;                  // 지금 자리까지 건 defer 의 수(둘러싼 블록들의 것). 블록 끝·break·continue 가 풀 수를 센다

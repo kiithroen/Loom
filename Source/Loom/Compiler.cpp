@@ -40,6 +40,8 @@ std::unique_ptr<Proto> Compiler::CompileHandler(const ScriptContext& script, con
     proto_->kind = ProtoKind::Handler;
     proto_->script = script.index;
     script_ = &script;
+    // 상태 안의 핸들러는 상태를 통째로 덮어쓰므로 상태를 선언한 스크립트의 코드다
+    memberOwner_ = module_.MemberOwner(state ? state : &handler);
     currentFile_ = handler.token.file;
     allowTrack_ = true;
     noGo_ = kind == TokenKind::KwExit ? "exit" : "";
@@ -133,8 +135,9 @@ std::unique_ptr<Proto> Compiler::CompileFunction() {
     if (self_->script >= 0) {
         // 스크립트 안의 함수는 필드를 읽고 쓰고 go 할 수 있다. 부른 트랙의 인스턴스에서 돈다
         script_ = &module_.scripts[self_->script];
+        memberOwner_ = self_->owner;
         proto_->script = script_->index;
-        proto_->name = std::format("{}.{}", script_->name, decl.name.text);
+        proto_->name = std::format("{}.{}", script_->name, self_->name);
     }
     proto_->numParams = static_cast<int>(decl.params.size());
     for (const Param& param : decl.params) {
@@ -254,17 +257,14 @@ const Compiler::Local* Compiler::FindLocal(std::string_view name) const {
     return nullptr;
 }
 
-// 핸들러 안이면 그 스크립트의 필드
+// 핸들러 안이면 그 스크립트의 필드. 이 코드를 선언한 스크립트의 private 필드가 먼저다(VisibleMemberIndex)
 const FieldContext* Compiler::FindField(std::string_view name) const {
     if (!script_) {
         return nullptr;
     }
-    for (const FieldContext& field : script_->fields) {
-        if (field.name == name) {
-            return &field;
-        }
-    }
-    return nullptr;
+    const int index = VisibleMemberIndex(script_->fields, memberOwner_, name,
+                                         [](const FieldContext& f) { return f.name; });
+    return index >= 0 ? &script_->fields[static_cast<size_t>(index)] : nullptr;
 }
 
 // 지역 상수 → 스크립트 상수 → 파일 private/네임스페이스/전역 상수 순서로 찾는다
@@ -275,10 +275,10 @@ const ConstInfo* Compiler::FindConst(std::string_view name) const {
         }
     }
     if (script_) {
-        for (const ConstInfo& c : script_->constants) {
-            if (c.name == name) {
-                return &c;
-            }
+        const int index = VisibleMemberIndex(script_->constants, memberOwner_, name,
+                                             [](const ConstInfo& c) { return c.name; });
+        if (index >= 0) {
+            return &script_->constants[static_cast<size_t>(index)];
         }
     }
     return module_.FindGlobalConst(name, currentFile_);
@@ -291,10 +291,10 @@ const ConstArrayInfo* Compiler::FindConstArray(std::string_view name) const {
         }
     }
     if (script_) {
-        for (const ConstArrayInfo& a : script_->arrays) {
-            if (a.name == name) {
-                return &a;
-            }
+        const int index = VisibleMemberIndex(script_->arrays, memberOwner_, name,
+                                             [](const ConstArrayInfo& a) { return a.name; });
+        if (index >= 0) {
+            return &script_->arrays[static_cast<size_t>(index)];
         }
     }
     return module_.FindGlobalConstArray(name, currentFile_);
@@ -378,9 +378,9 @@ std::optional<Callee> Compiler::FindCallee(std::string_view name) const {
     return callee;
 }
 
-// 맨 바깥 함수, 또는 지금 스크립트 안의 함수
+// 맨 바깥 함수, 또는 지금 스크립트 안의 함수(이 코드를 선언한 스크립트의 private 함수 포함)
 const FunctionInfo* Compiler::FindFunction(std::string_view name) const {
-    return LookupFunction(module_, name, script_ ? script_->index : -1, currentFile_);
+    return LookupFunction(module_, name, script_ ? script_->index : -1, currentFile_, {}, memberOwner_);
 }
 
 // 호스트 속성이면 그 호스트 함수 번호, 아니면 -1
@@ -814,7 +814,8 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         evalEntry(evalEntry, i);
     }
 
-    // 스크립트도 먼저 모은다. 조상은 선언 순서와 상관없이 이 목록에서 찾는다
+    // 스크립트도 먼저 모은다. 조상은 선언 순서와 상관없이 이 목록에서 찾는다.
+    // 멤버마다 선언한 스크립트를 적어 둔다. 파일 번호 없는 표시 이름이라 private 멤버의 내부 이름이 파일 순서에 기대지 않는다
     std::vector<ScriptEntry> scriptEntries;
     for (const Stmt* stmt : orderedStmts) {
         if (stmt->kind != StmtKind::Script) {
@@ -822,7 +823,12 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         }
         const Token& name = stmt->name;
         const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
-        scriptEntries.push_back({stmt, name.text, ns, name.file, name.line, stmt->isPrivate});
+        const std::string_view owner =
+            ns.empty() ? name.text : context.InternName(std::format("{}.{}", ns, name.text));
+        scriptEntries.push_back({stmt, name.text, ns, name.file, name.line, stmt->isPrivate, owner});
+        for (const StmtPtr& member : stmt->body) {
+            context.memberOwners.emplace(member.get(), owner);
+        }
     }
     for (const ScriptEntry& entry : scriptEntries) {
         CollectScript(context, entry, scriptEntries);

@@ -54,7 +54,7 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 
 - record 필드 타입은 모을 때 바로 풀므로 enum 을 모두 모은 뒤 record 를 모은다
 - 전역 상수는 선언 순서와 상관없이 서로 참조한다. 모은 뒤 `evalEntry` 가 식이 참조하는 상수(`findConstEntry`, 이름 찾기와 같은 순서)를 먼저 평가한다(깊이 우선). 평가 중인 상수를 다시 만나면 "상수 정의가 순환한다" 오류 하나를 내고 그 상수는 자리만 채운다
-- 이름: 네임스페이스 선언은 `Ns.이름`, private 선언은 `__private#<파일 번호>#이름`(`MakeSymbolName`, `kPrivateSymbolPrefix`)이 모듈 안 이름이라 파일끼리 겹치지 않는다. 진단·호출 스택·인스펙터 스냅샷(`TrackSnapshot::function`)에 보일 때는 `DisplaySymbolName` 으로 접두사를 뺀다(`Include/Loom/Proto.h`). 역어셈블은 내부 이름 그대로다
+- 이름: 네임스페이스 선언은 `Ns.이름`, private 선언은 `__private#<파일 번호>#이름`(`MakeSymbolName`, `kPrivateSymbolPrefix`)이 모듈 안 이름이라 파일끼리 겹치지 않는다. private 스크립트 멤버는 `__private#<선언한 스크립트>#이름`(`PrivateMemberName`)이다. 선언한 스크립트는 표시 이름(네임스페이스 공용 스크립트는 `Ns.이름`)이라 파일 순서가 바뀌어도 같다. 진단·호출 스택·인스펙터 스냅샷(`TrackSnapshot::function`)에 보일 때는 `DisplaySymbolName` 으로 접두사를 빼고, 시그널 하나(`TrackSnapshot::waitSignal`, `TraceHooks::onEmit`)는 `MemberDisplayName` 으로 뺀다(`Include/Loom/Proto.h`). 역어셈블은 내부 이름 그대로다
 
 **함수 번호**는 main 0, `FunctionInfo` 순서 1..F, 그 뒤가 트랙 블록·핸들러·watch 조건·defer 본문을 만든 순서다(`ModuleContext::AddProto`). 함수는 값이 아니라 모든 호출 대상이 컴파일 타임에 정해진다.
 
@@ -84,7 +84,7 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 - 결합 순서를 바꾸지 않는다(`x * 2 * 3` 은 접지 않는다). 실수는 결합 법칙이 없고 정수도 넘침이 섞이면 달라진다
 - `CompileOptions::foldConstants` 를 끄면(`--no-fold`) 상수 식도 명령으로 낸다. 필드 초기값·`case` 값은 그래도 접는다(`forceFold_`). 골든 `Vm` 묶음이 접기를 끄고 켜고 두 번 돌려 같은 기대 파일과 견주므로 접은 값과 실행 값이 글자까지 같아야 한다
 - 상수 표는 같은 상수를 한 번만 넣는다(`SameConstant`). 종류가 다르면 다른 상수이고 실수 성분은 비트로 견준다(`0.0` 과 `-0.0`). 문자열 상수는 `StringPool::Intern` 으로 영구 등록한다
-- `CompileOptions::exportPrivateConstants` 면 private 맨 바깥 상수·상수 배열도 내부 이름으로 `Module::constants` 에 남긴다(언어 서버 hover 의 값). 기본은 공용 상수만 남긴다
+- `CompileOptions::exportPrivateConstants` 면 private 상수·상수 배열(맨 바깥은 `Module::constants`, 스크립트 멤버는 `ScriptInfo::constants`)도 내부 이름으로 남긴다(언어 서버 hover 의 값). 기본은 공용 상수만 남긴다
 - 초 리터럴은 `round(초 × CompileOptions::tickRate)` 틱 정수이고 리터럴마다 따로 반올림한다. `Seconds(ticks)` 는 `IsSecondsCall` 로 호출 자리에서 직접 처리한다
 
 ## 점프와 제어문
@@ -126,6 +126,8 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 ## 스크립트
 
 - `MergeScript` 가 상속을 컴파일 타임에 펼친다. 뿌리 조상부터 멤버를 겹쳐 쌓아 같은 자리면 덮어쓰고, 번호 순서는 조상 것이다. 조상의 핸들러·함수는 자손마다 다시 컴파일해 `go`·필드·호출이 자손 것을 가리킨다. `ScriptInfo`·직렬화·VM 은 상속을 모른다
+- private 멤버(필드·함수·상수·상수 배열·시그널)는 자리를 나누지 않아(`SameSlot`) 덮어쓰지 않고 따로 쌓인다. 앞 층의 공용 멤버와 이름이 같은 private 멤버는 `MergeScript` 가 오류를 내고 버린다. `CollectScript` 는 내부 이름으로 등록하고(`ModuleContext::MemberSymbolName`), 같은 스크립트가 선언한 멤버끼리는 private 여부와 상관없이 이름이 겹치면 중복 오류다
+- 멤버 코드가 보는 private 멤버는 그 코드를 선언한 스크립트(`Compiler::memberOwner_`, `ModuleContext::memberOwners`)가 정한다. 핸들러는 담은 상태(스크립트 바로 아래 것은 자기)를, 함수는 `FunctionInfo::owner` 를, 필드 초기값·스크립트 상수는 그 멤버를 선언한 스크립트를 쓰고 트랙 블록·watch 조건·defer 본문은 건 코드의 것을 물려받는다(`ShareConsts`). 필드·상수·상수 배열·시그널은 `VisibleMemberIndex`, 함수는 `LookupFunction` 이 그 스크립트의 private 멤버를 먼저, 없으면 공용 멤버를 찾는다. 다른 스크립트의 private 멤버는 찾지 않는다
 - 필드는 `GETF`·`SETF` 로 읽고 쓰고, 초기값은 `FieldInitial` 이 상수로 계산한다. 이름은 지역 변수 → 필드 → 호스트 속성 순서로 찾는다
 - 핸들러는 `ProtoKind::Handler`, 이름은 `스크립트.상태.핸들러`(스크립트 바로 아래 것은 `스크립트.핸들러`)이고 본문은 main 처럼 `CompileBody` 로 낸다. on 핸들러 인자는 `r0..` 지역 변수다. `exit`·`update` 는 `noSuspend_`, `exit` 는 `noGo_` 를 켠다
 - 이벤트 표(`ScriptInfo::events`)는 처음 나온 순서이고 같은 이벤트는 모든 상태에서 인자가 같아야 한다(`EventIndex`). 상태마다 이벤트별 핸들러 칸(`StateInfo::on`: 없으면 -1, `ignore` 면 `kIgnoredHandler`)을 두고, 스크립트 바로 아래 것은 `ScriptInfo::any` 다

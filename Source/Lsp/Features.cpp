@@ -54,7 +54,7 @@ std::string ScriptName(const Project& p, int id) {
 const char* KeywordDoc(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwNamespace: return "파일 단위 네임스페이스 선언. 파일 맨 앞에서 한 번 선언하며, 이 파일의 공용 선언을 `이름.심볼` 로 격리한다.";
-        case TokenKind::KwPrivate: return "맨 바깥 선언을 이 파일 안에서만 보이게 비공개로 둔다. 다른 파일과 이름이 겹쳐도 충돌하지 않는다.";
+        case TokenKind::KwPrivate: return "비공개 선언. 맨 바깥 선언은 이 파일 안에서만, 스크립트의 필드·함수·상수·시그널은 그 스크립트 본문에서만 보인다(자손에게도 보이지 않는다). 다른 파일·자손의 같은 이름과 따로 있다.";
         case TokenKind::KwScript: return "게임 오브젝트 하나에 붙는 단위. 변수·상태·함수를 가진다. `script 이름 : 조상` 으로 상속한다.";
         case TokenKind::KwState: return "상태. 한 번에 하나만 활성이고 핸들러 블록을 가진다. 식에서는 `state == 이름` 으로 지금 상태를 본다.";
         case TokenKind::KwInitial: return "스크립트가 시작할 상태에 붙인다.";
@@ -158,16 +158,16 @@ public:
             case SymbolKind::Namespace: return "namespace " + s.name;
             case SymbolKind::Script: return prefix + "script " + s.name + (s.valueText.empty() ? "" : " : " + s.valueText);
             case SymbolKind::State: return std::string(s.initial ? "initial " : "") + "state " + s.name;
-            case SymbolKind::Signal: return "signal " + s.name;
+            case SymbolKind::Signal: return prefix + "signal " + s.name;
             case SymbolKind::Field:
             case SymbolKind::Local:
-                return TypeName(s.type) + " " + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
+                return prefix + TypeName(s.type) + " " + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
             case SymbolKind::Param: return TypeName(s.type) + " " + s.name;
             case SymbolKind::Const:
                 return prefix + "const " + TypeName(s.type) + " " + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
             case SymbolKind::ConstArray: return prefix + "const " + TypeName(s.type) + " " + s.name;
             case SymbolKind::Function: return prefix + CallLabel(id, nullptr);
-            case SymbolKind::Method: return CallLabel(id, nullptr);
+            case SymbolKind::Method: return prefix + CallLabel(id, nullptr);
             case SymbolKind::Handler: {
                 if (s.name.starts_with("on ")) {
                     std::string label = s.name;
@@ -214,7 +214,7 @@ public:
     std::string Origin(int id) const {
         const Symbol& s = p_.Sym(id);
         std::string scopePrefix;
-        if (s.isPrivate) {
+        if (s.isPrivate && s.parent < 0) {
             scopePrefix += "파일 비공개 · ";
         }
         if (!s.ns.empty()) {
@@ -225,7 +225,8 @@ public:
             while (owner >= 0 && p_.Sym(owner).kind != SymbolKind::Script) {
                 owner = p_.Sym(owner).parent;
             }
-            return owner >= 0 ? "스크립트 " + p_.Sym(owner).name + " 의 " + what : std::string(what);
+            const std::string member = std::string(s.isPrivate ? "비공개 " : "") + what;
+            return owner >= 0 ? "스크립트 " + p_.Sym(owner).name + " 의 " + member : member;
         };
         switch (s.kind) {
             case SymbolKind::Namespace: return "네임스페이스";
@@ -276,9 +277,17 @@ public:
     }
 
     // 컴파일러 모듈 안의 이름(컴파일러의 MakeSymbolName 과 같다): private 은 "__private#<파일 번호>#이름", 네임스페이스 선언은 "Ns.이름".
-    // 프로젝트의 파일 번호가 CompiledResult 에 준 입력 순서와 같아 private 이름도 그대로 맞는다
+    // 프로젝트의 파일 번호가 CompiledResult 에 준 입력 순서와 같아 private 이름도 그대로 맞는다.
+    // 스크립트 멤버는 스크립트 안의 이름이고, private 멤버는 선언한 스크립트를 붙인 내부 이름(PrivateMemberName)이다
     std::string ModuleName(int id) const {
         const Symbol& s = p_.Sym(id);
+        if (s.parent >= 0 && p_.Sym(s.parent).kind == SymbolKind::Script) {
+            if (!s.isPrivate) {
+                return s.name;
+            }
+            const Symbol& owner = p_.Sym(s.parent);
+            return PrivateMemberName(owner.ns.empty() ? owner.name : owner.ns + "." + owner.name, s.name);
+        }
         if (s.isPrivate) {
             return std::string(kPrivateSymbolPrefix) + std::to_string(s.file) + "#" + s.name;
         }
@@ -331,7 +340,7 @@ public:
             info = m.FindConstant(ModuleName(id));
         } else if (p_.Sym(s.parent).kind == SymbolKind::Script) {
             if (const int script = m.FindScript(ModuleName(s.parent)); script >= 0) {
-                info = m.scripts[static_cast<size_t>(script)].FindConstant(s.name);
+                info = m.scripts[static_cast<size_t>(script)].FindConstant(ModuleName(id));
             }
         }
         if (!info) {
@@ -377,9 +386,10 @@ public:
         std::string line;
         std::string first;
         bool show = !IsPlainLiteral(s.valueText);
+        const std::string fieldName = ModuleName(id);
         for (int sc : scripts) {
             const int script = m.FindScript(ModuleName(sc));
-            const int field = script >= 0 ? m.scripts[static_cast<size_t>(script)].FindField(s.name) : -1;
+            const int field = script >= 0 ? m.scripts[static_cast<size_t>(script)].FindField(fieldName) : -1;
             if (field < 0) {
                 continue;
             }
@@ -629,7 +639,7 @@ public:
                     continue;
                 }
                 for (const auto& [name, id] : members->second) {
-                    if (p_.Sym(id).kind == SymbolKind::Signal) {
+                    if (p_.Sym(id).kind == SymbolKind::Signal && binder.SeesMember(s, id)) {
                         items.push_back(ItemFor(id, "0"));
                     }
                 }
@@ -748,7 +758,11 @@ public:
             return items;
         }
         if (ctxKind == TokenKind::KwPrivate) {
-            keywords({"script", "enum", "record", "const", "void"});
+            if (level == ScopeKind::Script) {
+                keywords({"const", "signal", "void"});
+            } else {
+                keywords({"script", "enum", "record", "const", "void"});
+            }
             types();
             addTypes();
             return items;
@@ -758,7 +772,7 @@ public:
             return items;
         }
         if (level == ScopeKind::Script) {
-            keywords({"state", "initial", "signal", "const", "on", "update", "void"});
+            keywords({"state", "initial", "signal", "const", "on", "update", "void", "private"});
             types();
             addTypes();
             return items;
@@ -774,7 +788,9 @@ public:
                 continue;
             }
             for (const auto& [name, id] : members->second) {
-                add(id, "1");
+                if (binder.SeesMember(s, id)) {
+                    add(id, "1");
+                }
             }
         }
         auto addTopValues = [&](const std::map<std::string, int, std::less<>>& tbl) {

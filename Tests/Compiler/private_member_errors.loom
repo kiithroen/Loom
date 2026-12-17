@@ -1,0 +1,68 @@
+// 자손은 조상의 private 멤버를 보지 못한다. 자손 코드에서 그 이름은 모르는 이름이다
+script Mob {
+    private int _count = 0;
+    private void Step() { _count += 1; }
+    private const int LIMIT = 3;
+    private const int[] ROWS = { 1, 2 };
+    private signal Ready;
+    initial state Run { }
+}
+script Slime : Mob {
+    void Use() {
+        _count += 1;
+        Step();
+        print(LIMIT);
+        print(ROWS[0]);
+        emit Ready;
+    }
+    state Run {
+        enter { wait Ready; }
+    }
+}
+---
+// 조상의 공용 멤버와 같은 이름을 private 로 선언하면 조용히 가리지 않고 오류다. 덮어쓴 층이 있으면 그 층을 보인다
+script Base {
+    int hp = 1;
+    void Heal() { }
+    const int MAX = 2;
+    const int[] TABLE = { 1 };
+    signal Go;
+    int speed = 1;
+}
+script Middle : Base {
+    int speed = 2;
+}
+script Leaf : Middle {
+    private int hp = 2;
+    private void Heal() { }
+    private const int MAX = 3;
+    private const int[] TABLE = { 2 };
+    private float Go;
+    private int speed = 3;
+}
+---
+// 한 스크립트 안에서는 private 여부와 상관없이 이름이 겹치면 오류다. 호스트 함수·맨 바깥 함수 이름도 쓸 수 없다
+void Shared() { }
+script Mob {
+    private int x;
+    void x() { }
+    private signal Ready;
+    int Ready;
+    private int print;
+    private void Shared() { }
+}
+---
+// 조상과 자손의 private 멤버는 이름·타입이 같거나 달라도 따로 있다. 자손의 공용 멤버도 조상의 private 와 따로다
+script Mob {
+    private int _count = 0;
+    private void Step() { }
+    initial state Run { enter { Step(); } }
+}
+script Slime : Mob {
+    private float _count = 1.5;
+    private int Step(int n) { return n; }
+}
+script Blob : Mob {
+    string _count = "blob";
+    void Step() { print(_count); }
+}

@@ -49,6 +49,9 @@ int InfixPrecedence(TokenKind kind) {
     }
 }
 
+// private 를 붙일 수 없는 자리의 진단. 붙일 수 있는 곳을 함께 알린다
+constexpr std::string_view kPrivatePlacement = "private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다";
+
 bool IsValueTypeKeyword(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwInt:
@@ -367,13 +370,13 @@ bool Parser::MatchArraySuffix(const Token& type) {
 }
 
 // 이름으로 적은 타입(record·enum, 한정 이름 Ns.Type 포함)의 선언으로 시작하는가: Wave w, Wave[] waves, Ns.Wave w, Ns.Wave[] waves
-bool Parser::StartsUserTypeDeclaration() const {
-    if (Peek().kind != TokenKind::Identifier) {
+bool Parser::StartsUserTypeDeclaration(size_t offset) const {
+    if (Peek(offset).kind != TokenKind::Identifier) {
         return false;
     }
-    size_t afterType = 1;
-    if (Peek(1).kind == TokenKind::Dot && Peek(2).kind == TokenKind::Identifier) {
-        afterType = 3;
+    size_t afterType = offset + 1;
+    if (Peek(offset + 1).kind == TokenKind::Dot && Peek(offset + 2).kind == TokenKind::Identifier) {
+        afterType = offset + 3;
     }
     return Peek(afterType).kind == TokenKind::Identifier ||
            (Peek(afterType).kind == TokenKind::LeftBracket && Peek(afterType + 1).kind == TokenKind::RightBracket &&
@@ -420,7 +423,7 @@ StmtPtr Parser::ParseNamespace(bool topLevel) {
 StmtPtr Parser::ParsePrivate(bool topLevel) {
     const Token& mod = Advance();
     if (!topLevel) {
-        Fail(mod, std::format("{} 는 맨 바깥 선언에만 쓸 수 있다", mod.text));
+        Fail(mod, std::string(kPrivatePlacement));
         return nullptr;
     }
     StmtPtr decl;
@@ -467,8 +470,23 @@ bool Parser::SkipMemberPrivate() {
     if (!Check(TokenKind::KwPrivate)) {
         return false;
     }
-    Report(Advance(), "private 는 맨 바깥 선언에만 쓸 수 있다");
+    Report(Advance(), std::string(kPrivatePlacement));
     return true;
+}
+
+// 지금 토큰(private) 뒤가 private 를 붙일 수 있는 스크립트 멤버(필드·함수·상수·시그널)로 시작하는가
+bool Parser::StartsPrivateMember() const {
+    const TokenKind next = Peek(1).kind;
+    if (IsValueTypeKeyword(next)) {
+        return true;
+    }
+    switch (next) {
+        case TokenKind::KwVar:
+        case TokenKind::KwVoid:
+        case TokenKind::KwConst:
+        case TokenKind::KwSignal: return true;
+        default: return StartsUserTypeDeclaration(1);
+    }
 }
 
 // 타입과 이름 뒤: [= 초기값] ;
@@ -706,11 +724,19 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     }
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        // private 는 멤버 복구(Recover) 밖에서 건너뛴다. 안에서 먹으면 복구가 뒤 토큰에서 제자리 걸음을 못 알아봐 같은 오류가 두 번 난다
-        if (SkipMemberPrivate()) {
-            continue;
+        // private 는 멤버 복구(Recover) 밖에서 먹는다. 안에서 먹으면 복구가 뒤 토큰에서 제자리 걸음을 못 알아봐 같은 오류가 두 번 난다.
+        // 필드·함수·상수·시그널 앞이면 그 멤버를 private 로 두고, 상태·핸들러 앞이면 진단하고 그 토큰만 버린다
+        bool isPrivate = false;
+        if (Check(TokenKind::KwPrivate)) {
+            if (!StartsPrivateMember()) {
+                SkipMemberPrivate();
+                continue;
+            }
+            Advance();
+            isPrivate = true;
         }
         if (StmtPtr member = Recover(&Parser::ParseScriptMember)) {
+            member->isPrivate = isPrivate;
             script->body.push_back(std::move(member));
         }
     }

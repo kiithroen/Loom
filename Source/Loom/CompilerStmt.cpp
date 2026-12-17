@@ -108,6 +108,7 @@ void Compiler::StatementBody(const Stmt& s) {
 // 본문의 스코프는 0 부터 세므로 깊이를 0 으로 둔다. 그대로 두면 본문 안의 블록이 끝날 때 바깥 것까지 지운다
 void Compiler::ShareConsts(Compiler& body) const {
     body.currentFile_ = currentFile_;
+    body.memberOwner_ = memberOwner_;  // 트랙 블록·watch 조건·defer 본문은 건 코드와 같은 private 멤버를 본다
     body.consts_ = consts_;
     body.localArrays_ = localArrays_;
     for (auto& c : body.consts_) {
@@ -579,17 +580,12 @@ void Compiler::EmitStatement(const Stmt& s) {
     Emit(EncodeABx(Op::Emit, 0, signal), s.token);
 }
 
-// 지금 스크립트의 시그널 번호. 없으면 -1
+// 지금 스크립트의 시그널 번호. 없으면 -1. 이 코드를 선언한 스크립트의 private 시그널이 먼저다
 int Compiler::FindSignal(std::string_view name) const {
     if (!script_) {
         return -1;
     }
-    for (size_t i = 0; i < script_->signals.size(); i++) {
-        if (script_->signals[i] == name) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    return VisibleMemberIndex(script_->signals, memberOwner_, name, [](std::string_view s) { return s; });
 }
 
 int Compiler::FindState(std::string_view name) const {

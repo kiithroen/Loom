@@ -1,0 +1,71 @@
+오류 12:9 선언하지 않은 이름이다: _count
+오류 13:9 선언하지 않은 함수다: Step
+오류 14:15 선언하지 않은 이름이다: LIMIT
+오류 15:15 선언하지 않은 이름이다: ROWS
+오류 16:14 없는 시그널이다: Ready
+오류 19:22 선언하지 않은 이름이다: Ready
+---
+오류 36:17 조상 Base 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: hp
+오류 37:18 조상 Base 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: Heal
+오류 38:23 조상 Base 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: MAX
+오류 39:25 조상 Base 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: TABLE
+오류 40:19 조상 Base 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: Go
+오류 41:17 조상 Middle 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: speed
+---
+오류 48:10 이미 있는 이름이다: x
+오류 50:9 이미 있는 이름이다: Ready
+오류 51:17 이미 있는 이름이다: print
+오류 52:18 이미 있는 이름이다: Shared
+---
+레지스터 1, 상수 0
+0000  65:1   LOADNIL   r0
+0001  65:1   RETURN    r0
+== 함수 f1 Mob.__private#Mob#Step(인자 0)
+레지스터 1, 상수 0
+0000  58:18  LOADNIL   r0
+0001  58:18  RETURN    r0
+== 함수 f2 Slime.__private#Mob#Step(인자 0)
+레지스터 1, 상수 0
+0000  58:18  LOADNIL   r0
+0001  58:18  RETURN    r0
+== 함수 f3 Slime.__private#Slime#Step(인자 1)
+레지스터 2, 상수 0
+0000  63:31  RETURN    r0
+0001  63:17  LOADNIL   r1
+0002  63:17  RETURN    r1
+== 함수 f4 Blob.__private#Mob#Step(인자 0)
+레지스터 1, 상수 0
+0000  58:18  LOADNIL   r0
+0001  58:18  RETURN    r0
+== 함수 f5 Blob.Step(인자 0)
+레지스터 1, 상수 0
+0000  67:25  GETF      r0 1        ; _count
+0001  67:24  CALLHOST  r0 h80      ; print
+0002  67:10  LOADNIL   r0
+0003  67:10  RETURN    r0
+== 핸들러 f6 Mob.Run.enter
+레지스터 1, 상수 0
+0000  59:37  CALL      r0 f1       ; Mob.__private#Mob#Step
+0001  59:25  LOADNIL   r0
+0002  59:25  RETURN    r0
+== 핸들러 f7 Slime.Run.enter
+레지스터 1, 상수 0
+0000  59:37  CALL      r0 f2       ; Slime.__private#Mob#Step
+0001  59:25  LOADNIL   r0
+0002  59:25  RETURN    r0
+== 핸들러 f8 Blob.Run.enter
+레지스터 1, 상수 0
+0000  59:37  CALL      r0 f4       ; Blob.__private#Mob#Step
+0001  59:25  LOADNIL   r0
+0002  59:25  RETURN    r0
+== 스크립트 Mob
+필드 0 int __private#Mob#_count = 0
+상태 0 Run (initial) enter f6 exit - update -
+== 스크립트 Slime
+필드 0 int __private#Mob#_count = 0
+필드 1 float __private#Slime#_count = 1.5
+상태 0 Run (initial) enter f7 exit - update -
+== 스크립트 Blob
+필드 0 int __private#Mob#_count = 0
+필드 1 string _count = "blob"
+상태 0 Run (initial) enter f8 exit - update -

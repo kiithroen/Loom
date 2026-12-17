@@ -37,6 +37,7 @@ public:
     ScopeKind InnermostKind() const { return innermost_; }
 
     int LookupLocal(std::string_view name) const;
+    // 지금 스크립트와 조상의 멤버. 조상의 private 멤버는 보이지 않는다(컴파일러의 VisibleMemberIndex)
     int LookupScriptMember(std::string_view name) const;
     int LookupState(std::string_view name) const;
     int LookupTopLevel(std::string_view name, std::string_view qualifier = {}) const;
@@ -50,6 +51,8 @@ public:
     int LookupMember(const TypeRef& receiver, std::string_view name) const;
     // 스크립트와 조상(가까운 것부터). 순환을 막으려고 깊이를 자른다
     std::vector<int> ScriptChain() const;
+    // ScriptChain 의 script 에 담긴 member 가 지금 스크립트 코드에 보이는가. 조상의 private 멤버는 보이지 않는다
+    bool SeesMember(int script, int member) const;
 
 private:
     Project& p_;

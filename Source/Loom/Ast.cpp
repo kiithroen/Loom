@@ -126,6 +126,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Expr: Write(*s.value, out); return;
         case StmtKind::Var:
             out += "(";
+            if (s.isPrivate) out += "private ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
                 out += ".";
@@ -397,6 +398,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Signal:
         case StmtKind::Emit:
             out += "(";
+            if (s.isPrivate) out += "private ";
             out += s.token.text;
             out += " ";
             out += s.name.text;
