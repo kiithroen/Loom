@@ -2199,6 +2199,15 @@ static bool TestModLoadReport(std::string& reason) {
                has(isoRep.mods[2].error, "Bad2.loom") && !has(isoRep.mods[2].error, "모드 3(") &&
                isoRep.mods[1].error == caseMessage,
            "report.mods[i].error 는 그 모드의 오류만 담아야 한다");
+
+    // 6) 사유를 비운 채 false 를 돌려준 리더의 모드도 읽기 실패로 빠지고 사유가 채워진다
+    loom::ScriptRuntime silent;
+    loom::AddStandardLibrary(silent.Host());
+    const std::vector<fs::path> silentMods{modPath("silent"), modPath("good")};
+    loom::ScriptLoadReport silentRep;
+    expect(silent.LoadDirectoryWithReport("base", silentMods, silentRep, 60, +fakeRead, false) && silentRep.anyModFailed &&
+               !silentRep.mods[0].loaded && has(silentRep.mods[0].error, "읽지 못했다") && silentRep.mods[1].loaded,
+           "사유 없이 실패한 모드 폴더는 빠지고 사유가 있어야 한다: " + silentRep.error);
     return finish();
 }
 

@@ -1017,14 +1017,25 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
         if (!entry.baseDir.empty()) {
             // 대소문자 검사는 게임과 같은 모드 순서(ListModDirs, 모드 폴더 이름 순)로 이 모드 앞의 모드를 모두 얹어 본다. 분석은 오류가
             // 있어도 기본 위에 이 모드만 얹어 계속한다(편집이 되도록)
+            // 이 모드의 자리는 경로로 찾는다(문서 URI 의 대소문자가 디스크 폴더 이름과 달라도 게임 순서를 따른다). 목록에 없으면(점으로
+            // 시작하는 폴더처럼 게임이 읽지 않는 모드) 폴더 이름으로 견준다
             const std::string modDir = ParentDir(entry.dir);
             const std::string modName = FileName(modDir);
-            std::vector<std::vector<std::string>> checkLayers{layerNames[0]};
+            std::vector<std::string> before;
+            bool listed = false;
             for (const fs::path& other : ListModDirs(ToFsPath(ParentDir(entry.manifestPath)), "Scripts")) {
-                const std::string otherDir = FromFsPath(other);
-                if (PathKey(ParentDir(otherDir)) == PathKey(modDir) || !(FileName(ParentDir(otherDir)) < modName)) {
-                    continue;
+                std::string otherDir = FromFsPath(other);
+                if (PathKey(ParentDir(otherDir)) == PathKey(modDir)) {
+                    listed = true;
+                    break;
                 }
+                before.push_back(std::move(otherDir));
+            }
+            if (!listed) {
+                std::erase_if(before, [&](const std::string& d) { return !(FileName(ParentDir(d)) < modName); });
+            }
+            std::vector<std::vector<std::string>> checkLayers{layerNames[0]};
+            for (const std::string& otherDir : before) {
                 checkLayers.push_back(namesOf(ListLayer(otherDir)));
             }
             checkLayers.push_back(layerNames[1]);

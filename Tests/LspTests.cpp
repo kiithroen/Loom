@@ -774,6 +774,8 @@ bool RunLspModCaseTest(std::string& reason) {
         {"Mods/C/Scripts/Boss.loom", "script Boss { initial state Run {} }\n"},  // 같은 경로 바꾸기
         {"Mods/D/Scripts/d.loom", "const int D = 4;\n"},
         {"Mods/E/Scripts/Fresh.loom", "const int FRESH_E = 5;\n"},  // D 에 fresh.loom 이 생기면 오류다
+        {"Mods/G/Scripts/Gate.loom", "const int GATE_G = 8;\n"},
+        {"Mods/f/Scripts/gate.loom", "const int GATE_F = 9;\n"},  // 바이트 순서로 G 뒤다. 문서는 대문자 Mods/F 로 연다
     };
     loom::FakeWorld world;
     fs::create_directories(dir, ec);
@@ -796,6 +798,11 @@ bool RunLspModCaseTest(std::string& reason) {
     }
     // 디스크에 없는 새 파일을 앞 모드 D 에 연다
     in += open("Mods/D/Scripts/fresh.loom", "const int FRESH_D = 7;\n");
+    // 대소문자를 가리지 않는 파일 시스템에서만 URI 와 디스크 폴더 이름의 대소문자가 다를 수 있다
+    const bool caseInsensitiveFs = fs::exists(dir / "Mods/F/Scripts/gate.loom", ec);
+    if (caseInsensitiveFs) {
+        in += open("Mods/F/Scripts/gate.loom", files.at("Mods/f/Scripts/gate.loom"));
+    }
     in += Request(2, "shutdown", "null");
     in += Notification("exit", "null");
     std::istringstream input(in);
@@ -848,7 +855,11 @@ bool RunLspModCaseTest(std::string& reason) {
            Expect(eCleanFirst &&
                       last("/Mods/E/Scripts/Fresh.loom") ==
                           std::vector<std::string>{"0:0 앞선 층의 파일과 대소문자만 다르다: Fresh.loom (앞선 층: fresh.loom)"},
-                  reason, "앞 모드에 대소문자만 다른 파일이 생기면 뒤 모드를 다시 검사한다: " + show(last("/Mods/E/Scripts/Fresh.loom")));
+                  reason, "앞 모드에 대소문자만 다른 파일이 생기면 뒤 모드를 다시 검사한다: " + show(last("/Mods/E/Scripts/Fresh.loom"))) &&
+           Expect(!caseInsensitiveFs ||
+                      last("/Mods/F/Scripts/gate.loom") ==
+                          std::vector<std::string>{"0:0 앞선 층의 파일과 대소문자만 다르다: gate.loom (앞선 층: Gate.loom)"},
+                  reason, "모드 자리는 URI 대소문자가 아니라 게임 순서(폴더 f 는 G 뒤)로 정한다: " + show(last("/Mods/F/Scripts/gate.loom")));
 }
 
 bool RunLspEdgeCasesTest(std::string& reason) {

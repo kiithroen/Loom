@@ -106,6 +106,11 @@ bool EnsureLayerRead(CachedScriptLayer& layer, FolderReader read, std::string& e
     if (!layer.readTried) {
         layer.readTried = true;
         layer.readOk = read(layer.dir, ".loom", "스크립트", layer.files, layer.readError);
+        if (!layer.readOk && layer.readError.empty()) {
+            // 사유를 비운 채 실패한 리더도 실패로 보이게 한다(빈 사유는 리포트에서 정상 층처럼 읽힌다)
+            const std::u8string u8 = layer.dir.generic_u8string();
+            layer.readError = std::format("스크립트 폴더를 읽지 못했다: {}", std::string(u8.begin(), u8.end()));
+        }
         if (layer.readOk && layer.isMod) {
             const std::u8string u8 = layer.dir.generic_u8string();
             layer.prefix.assign(u8.begin(), u8.end());
