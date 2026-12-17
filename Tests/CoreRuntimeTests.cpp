@@ -401,6 +401,27 @@ script Lamp {
         reason = "WriteHostManifest 가 매니페스트를 그대로 쓰지 않았다: " + err;
         return false;
     }
+    // 줄바꿈만 다른 같은 내용이면 파일을 건드리지 않고, 내용이 다르면 다시 쓴다
+    const std::string written = ReadAll(dir / "host_manifest.json");
+    std::string crlf;
+    for (char c : written) {
+        if (c == '\n') {
+            crlf += '\r';
+        }
+        crlf += c;
+    }
+    std::ofstream(dir / "host_manifest.json", std::ios::binary | std::ios::trunc) << crlf;
+    if (!loom::WriteHostManifest(rt.Host(), dir / "host_manifest.json", err) ||
+        ReadAll(dir / "host_manifest.json") != crlf) {
+        reason = "WriteHostManifest 가 줄바꿈만 다른 매니페스트를 다시 썼다";
+        return false;
+    }
+    std::ofstream(dir / "host_manifest.json", std::ios::binary | std::ios::trunc) << "{}";
+    if (!loom::WriteHostManifest(rt.Host(), dir / "host_manifest.json", err) ||
+        ReadAll(dir / "host_manifest.json") != written) {
+        reason = "WriteHostManifest 가 내용이 다른 매니페스트를 다시 쓰지 않았다";
+        return false;
+    }
     err.clear();
     if (loom::WriteHostManifest(rt.Host(), dir / "missing" / "host_manifest.json", err) || err.empty()) {
         reason = "WriteHostManifest 가 쓸 수 없는 경로를 실패로 알리지 않았다";

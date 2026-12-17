@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string_view>
 #include <system_error>
@@ -114,17 +115,25 @@ std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv) {
 }
 
 bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std::string& error, int tickRate) {
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        error = "호스트 매니페스트 파일을 열 수 없다: " + path.string();
-        return false;
-    }
     // 등록 파일은 매니페스트 폴더 기준 상대 경로로 적는다(커밋한 매니페스트가 기계마다 달라지지 않게)
     std::error_code ec;
     std::filesystem::path absolute = std::filesystem::absolute(path, ec);
     const std::u8string base = (ec ? path : absolute).parent_path().generic_u8string();
     const std::string json =
         host.ExportManifestJson(tickRate, std::string_view(reinterpret_cast<const char*>(base.data()), base.size()));
+    // 줄바꿈(CRLF·LF)만 다른 같은 내용이면 쓰지 않는다. 체크아웃이 바꾼 줄바꿈을 빌드가 되돌려 작업 트리가 바뀐 것으로 보이지 않게 한다
+    if (std::ifstream in(path, std::ios::binary); in) {
+        std::string existing((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::erase(existing, '\r');
+        if (existing == json) {
+            return true;
+        }
+    }
+    std::ofstream out(path, std::ios::binary);
+    if (!out) {
+        error = "호스트 매니페스트 파일을 열 수 없다: " + path.string();
+        return false;
+    }
     out.write(json.data(), static_cast<std::streamsize>(json.size()));
     out.close();
     if (!out) {
