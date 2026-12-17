@@ -16,20 +16,20 @@ record Swing
 
 script Player
 {
-    const int INPUT_BUFFER_TICKS = 8;  // 바로 처리할 수 없는 입력을 버퍼에 남겨 두는 틱 수
-    const float GUARD_MOVE_SCALE = 0.5;
-    const Swing BASIC_SWING = {
+    private const int INPUT_BUFFER_TICKS = 8;  // 바로 처리할 수 없는 입력을 버퍼에 남겨 두는 틱 수
+    private const float GUARD_MOVE_SCALE = 0.5;
+    private const Swing BASIC_SWING = {
         moveScale = 1.0, ticks = 10, forwardOffset = 7.2, range = 25.6, halfWidth = 14.4,
         damageBonus = 0, knockbackScale = 1.0, lungeTicks = 4, lungeSpeed = 104.0
     };
 
-    bool _guardHeld = false;
-    int _attackBuffer = 0;
-    int _rollBuffer = 0;
-    int _guardBuffer = 0;
+    private bool _guardHeld = false;
+    private int _attackBuffer = 0;
+    private int _rollBuffer = 0;
+    private int _guardBuffer = 0;
 
     // 이동 배율과 바라보기 고정을 함께 정한다
-    void SetMove(float scale, bool lockFacing)
+    private void SetMove(float scale, bool lockFacing)
     {
         SetMoveScale(scale);
         SetLockFacing(lockFacing);
@@ -74,7 +74,7 @@ script Player
     }
 
     // 공격할 수 있을 때 부른다. 근처 상호작용(줍기·계단·상점)이 있으면 그것을 하고, 없으면 공격을 시작한다
-    void AttackOrInteract()
+    private void AttackOrInteract()
     {
         _attackBuffer = 0;
         if (!TryPlayerInteract())
@@ -104,13 +104,13 @@ script Player
         }
     }
 
-    void RollNow()
+    private void RollNow()
     {
         _rollBuffer = 0;
         go Roll;
     }
 
-    void BufferRoll()
+    private void BufferRoll()
     {
         _rollBuffer = INPUT_BUFFER_TICKS;
     }
@@ -122,14 +122,14 @@ script Player
         go Guard;
     }
 
-    void BufferGuard()
+    private void BufferGuard()
     {
         _guardHeld = true;
         _guardBuffer = INPUT_BUFFER_TICKS;
     }
 
     // 버퍼에 남은 입력을 지금 쓸 수 있으면 쓴다
-    void RetryRoll()
+    private void RetryRoll()
     {
         if (_rollBuffer > 0 && CanRoll())
         {
@@ -137,7 +137,7 @@ script Player
         }
     }
 
-    void RetryAttack()
+    private void RetryAttack()
     {
         if (_attackBuffer > 0 && CanAttack())
         {
@@ -145,7 +145,7 @@ script Player
         }
     }
 
-    void RetryGuard()
+    private void RetryGuard()
     {
         if (_guardBuffer > 0 && _guardHeld)
         {

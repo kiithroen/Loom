@@ -114,7 +114,7 @@
 
 | 스크립트 | 검증하는 것 |
 |---|---|
-| `Bolt` | `wait until`, `for` 연사와 `wait`, 레벨 표 `const record[]` |
+| `Bolt` | `wait until`, `for` 연사와 `wait`, 레벨 표 `const record[]`, 자손(`HolyBolt`)에게 열지 않는 `private` 상수·함수 |
 | `Orbit` | 블록 `defer`, 바탕 스크립트의 `go On` 이 자손의 상태를 가리킨다 |
 | `Aura` | 따라가기 히트박스, 재타격 간격, `defer` |
 | `Slash` | 병렬 `track` 둘이 `enter` 지역 변수를 함께 읽는다, 레코드 `bool` 필드 |

@@ -10,26 +10,26 @@ private record BoltLevel
 
 script Bolt
 {
-    const BoltLevel[] LEVELS = {
+    private const BoltLevel[] LEVELS = {
         { damage = 3, count = 1, pierce = 1, cooldown = 1.0s },
         { damage = 3, count = 2, pierce = 1, cooldown = 1.0s },
         { damage = 4, count = 2, pierce = 2, cooldown = 0.9s },
         { damage = 4, count = 3, pierce = 2, cooldown = 0.8s },
         { damage = 6, count = 3, pierce = 3, cooldown = 0.7s }
     };
-    const float RANGE = 150.0;
-    const float SPEED = 210.0;  // 초당 픽셀
-    const float SIZE = 2.5;
-    const int LIFE = 1.5s;
-    const int GAP = 0.1s;  // 연사 간격
-    const float KNOCKBACK = 60.0;  // 초당 픽셀
+    private const float RANGE = 150.0;
+    private const float SPEED = 210.0;  // 초당 픽셀
+    private const float SIZE = 2.5;
+    private const int LIFE = 1.5s;
+    private const int GAP = 0.1s;  // 연사 간격
+    private const float KNOCKBACK = 60.0;  // 초당 픽셀
 
     // 진화 스킬이 덮어쓰는 값: 레벨 표에 더하는 발 수·관통, 탄 크기 배수
     int _extraShots = 0;
     int _extraPierce = 0;
     float _sizeScale = 1.0;
 
-    void Shoot(BoltLevel lv)
+    private void Shoot(BoltLevel lv)
     {
         vec2 from = PlayerPos;
         vec2 dir = Normalize(NearestEnemyPos(RANGE) - from);

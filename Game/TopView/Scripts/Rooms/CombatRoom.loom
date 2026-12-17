@@ -1,7 +1,7 @@
 // 전투 방 진입 시 문을 잠그고 적을 스폰한 뒤 전멸 시 문을 열고 보상을 놓는다. 보스 방(BossRoom)이 상속해 스폰과 보상만 바꾼다
 script CombatRoom
 {
-    const int RELIC_CHOICES = 2;  // 보상 방에 놓는 유물 받침대 수(택1)
+    private const int RELIC_CHOICES = 2;  // 보상 방에 놓는 유물 받침대 수(택1)
 
     int _spawnDelayTicks = 0.25s;  // 문을 잠근 뒤 적을 부르기까지
     int _clearDelayTicks = 0.2s;  // 전멸한 뒤 문을 열기까지
