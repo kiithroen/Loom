@@ -452,6 +452,17 @@ private:
 
     std::string FindManifest(const std::string& dir) const;
     ProjectEntry& ProjectFor(const std::string& path);
+    ProjectEntry& ProjectAt(const std::string& dir, const std::string& baseDir, const std::string& manifestPath);
+    std::vector<ProjectEntry*> ManifestProjects(ProjectEntry& entry);
+
+    // 여러 프로젝트에 걸친 쓰인 자리 하나
+    struct ProjectLocation {
+        ProjectEntry* entry = nullptr;
+        int file = -1;
+        Position pos;
+        int length = 0;
+    };
+    std::vector<ProjectLocation> ReferencesAcross(ProjectEntry& entry, int symbol, bool includeDeclaration);
     void EnsureBuilt(ProjectEntry& entry);
     void LoadHost(ProjectEntry& entry);
     void MarkDirty(const std::string& path);
@@ -788,28 +799,80 @@ static ModRoot FindModRoot(const std::string& dir) {
 ProjectEntry& Server::ProjectFor(const std::string& path) {
     // 모드 폴더 아래 파일은 기본 Scripts 위에 그 모드 하나를 얹은 프로젝트로 묶는다
     if (ModRoot mod = FindModRoot(ParentDir(path)); !mod.scriptsDir.empty()) {
-        auto& slot = projects_[PathKey(mod.scriptsDir)];
-        if (!slot) {
-            slot = std::make_unique<ProjectEntry>();
-            slot->dir = mod.scriptsDir;
-            slot->baseDir = mod.manifestDir + "/Scripts";
-            slot->manifestPath = mod.manifestDir + "/host_manifest.json";
-        }
-        return *slot;
+        return ProjectAt(mod.scriptsDir, mod.manifestDir + "/Scripts", mod.manifestDir + "/host_manifest.json");
     }
     std::string manifest = FindManifest(ParentDir(path));
-    std::string dir = manifest.empty() ? ParentDir(path) : ScriptRootFor(ParentDir(path), manifest);
-    std::string key = manifest.empty() ? PathKey(path) : PathKey(dir);
-    auto& slot = projects_[key];
+    if (!manifest.empty()) {
+        return ProjectAt(ScriptRootFor(ParentDir(path), manifest), {}, manifest);
+    }
+    auto& slot = projects_[PathKey(path)];
+    if (!slot) {
+        slot = std::make_unique<ProjectEntry>();
+        slot->dir = ParentDir(path);
+        slot->singleFile = path;
+    }
+    return *slot;
+}
+
+// 스크립트 뿌리 폴더 dir 의 프로젝트(없으면 만든다). baseDir 은 모드 프로젝트일 때만 그 아래 깔리는 기본 뿌리다
+ProjectEntry& Server::ProjectAt(const std::string& dir, const std::string& baseDir, const std::string& manifestPath) {
+    auto& slot = projects_[PathKey(dir)];
     if (!slot) {
         slot = std::make_unique<ProjectEntry>();
         slot->dir = dir;
-        slot->manifestPath = manifest;
-        if (manifest.empty()) {
-            slot->singleFile = path;
-        }
+        slot->baseDir = baseDir;
+        slot->manifestPath = manifestPath;
     }
     return *slot;
+}
+
+// 같은 매니페스트로 함께 도는 프로젝트 묶음: entry, 기본 뿌리(<매니페스트 폴더>/Scripts), 디스크의 모드 폴더(Mods/<모드>/Scripts)마다의
+// 모드 프로젝트 순서다. entry 가 이 규약 밖(매니페스트가 없거나 기본 뿌리가 Scripts 가 아니다)이면 entry 하나다
+std::vector<ProjectEntry*> Server::ManifestProjects(ProjectEntry& entry) {
+    std::vector<ProjectEntry*> out{&entry};
+    if (entry.manifestPath.empty()) {
+        return out;
+    }
+    const std::string manifestDir = ParentDir(entry.manifestPath);
+    const std::string baseDir = entry.baseDir.empty() ? entry.dir : entry.baseDir;
+    if (PathKey(baseDir) != PathKey(manifestDir + "/Scripts")) {
+        return out;
+    }
+    auto add = [&](ProjectEntry& e) {
+        if (std::find(out.begin(), out.end(), &e) == out.end()) {
+            out.push_back(&e);
+        }
+    };
+    add(ProjectAt(baseDir, {}, entry.manifestPath));
+    // 폴더 이름은 FindModRoot 처럼 대소문자를 가리지 않는다
+    auto subdirs = [](const fs::path& dir) {
+        std::vector<fs::path> found;
+        std::error_code ec;
+        for (const auto& item : fs::directory_iterator(dir, ec)) {
+            std::error_code itemEc;
+            if (item.is_directory(itemEc) && !itemEc) {
+                found.push_back(item.path());
+            }
+        }
+        std::sort(found.begin(), found.end());
+        return found;
+    };
+    for (const fs::path& mods : subdirs(ToFsPath(manifestDir))) {
+        if (Lower(FromFsPath(mods.filename())) != "mods") {
+            continue;
+        }
+        for (const fs::path& mod : subdirs(mods)) {
+            if (ShouldSkipDir(FromFsPath(mod.filename()))) {
+                continue;
+            }
+            for (const fs::path& scripts : subdirs(mod)) {
+                if (Lower(FromFsPath(scripts.filename())) == "scripts") {
+                    add(ProjectAt(FromFsPath(scripts), baseDir, entry.manifestPath));
+                }
+            }
+        }
+    }
+    return out;
 }
 
 void Server::MarkDirty(const std::string& path) {
@@ -1142,7 +1205,7 @@ std::string Server::Definition(const JsonValue* params) {
     if (id < 0) {
         return JNull();
     }
-    // override 선언 이름에서는 그것이 덮어쓰는 가장 아래 레이어 선언으로 간다
+    // 맨 바깥 override 선언과 override script 패치의 멤버에서는 그것이 덮어쓰는 선언으로 간다(Project::DefinitionOf)
     const Symbol& s = project.Sym(project.DefinitionOf(id));
     if (s.file >= 0) {
         return LocationJson(*t.entry, s.file, NameRange(s.pos, s.length));
@@ -1172,17 +1235,110 @@ std::string Server::Definition(const JsonValue* params) {
     return JNull();
 }
 
+// 프로젝트가 달라도 같은 선언을 가리키는 이름 경로(바깥 선언부터 "종류:네임스페이스.이름/"). 맨 바깥 공용 선언과 그 아래 이름으로
+// 가리는 선언(스크립트 멤버·상태·시그널, record 필드, enum 멤버)만 만든다. 지역·인자·private·override 아래는 이름으로 가를 수 없어 빈 값이다
+static std::string NameKey(const Project& project, int id) {
+    std::string key;
+    for (int depth = 0; id >= 0; depth++) {
+        const Symbol& s = project.Sym(id);
+        if (depth >= 16 || s.file < 0 || s.isPrivate || s.isOverride || s.kind == SymbolKind::Local ||
+            s.kind == SymbolKind::Param || s.kind == SymbolKind::Handler) {
+            return {};
+        }
+        key.insert(0, std::to_string(static_cast<int>(s.kind)) + ":" + s.ns + "." + s.name + "/");
+        id = s.parent;
+    }
+    return key;
+}
+
+// from 의 선언 root 와 같은 선언을 other 에서 찾는다. root 의 파일이 other 에도 있으면 그 자리의 선언이고, 없으면 byName 일 때만
+// 이름 경로가 같은 선언이다(모드가 같은 상대 경로의 파일을 통째로 바꾼 경우)
+static std::vector<int> SameDeclarations(const Project& from, int root, const Project& other, bool byName) {
+    std::vector<int> out;
+    const Symbol& s = from.Sym(root);
+    const std::string pathKey = PathKey(from.File(s.file).path);
+    for (int f = 0; f < other.FileCount(); f++) {
+        if (PathKey(other.File(f).path) == pathKey) {
+            const int id = other.SymbolAt(f, s.pos);
+            if (id >= 0 && other.Sym(id).name == s.name && other.Sym(id).kind == s.kind) {
+                out.push_back(other.DefinitionOf(id));
+            }
+            return out;
+        }
+    }
+    const std::string key = byName ? NameKey(from, root) : std::string();
+    if (key.empty()) {
+        return out;
+    }
+    for (int i = 0; i < other.SymbolCount(); i++) {
+        if (other.Sym(i).name == s.name && other.DefinitionOf(i) == i && NameKey(other, i) == key) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
+// symbol 이 쓰인 자리를 entry 와 같은 매니페스트의 기본·모드 프로젝트 모두에서 모은다(entry 것이 먼저, 같은 파일 자리는 한 번).
+// 모드는 기본 폴더 파일을 함께 컴파일하므로 기본 파일에 선언한 이름을 모드가 쓰거나 override 한 자리도 함께 바뀌어야 한다.
+// 모드 폴더에만 있는 파일의 선언(모드가 바꾼 기본 파일 것은 빼고)은 그 모드 안의 이름이라 다른 모드의 같은 이름과 묶지 않는다
+std::vector<Server::ProjectLocation> Server::ReferencesAcross(ProjectEntry& entry, int symbol, bool includeDeclaration) {
+    std::vector<ProjectLocation> out;
+    std::set<std::pair<std::string, Position>> seen;
+    auto collect = [&](ProjectEntry& e, int id) {
+        for (const SymbolLocation& loc : e.project.References(id, includeDeclaration)) {
+            if (seen.insert({PathKey(e.project.File(loc.file).path), loc.pos}).second) {
+                out.push_back({&e, loc.file, loc.pos, loc.length});
+            }
+        }
+    };
+    if (symbol < 0) {
+        return out;
+    }
+    collect(entry, symbol);
+    // 다른 프로젝트에서는 묶음 뿌리(맨 바깥은 가장 아래 레이어 선언, 스크립트 멤버는 가장 위 조상이나 패치 밖 멤버)로 찾는다.
+    // 모드에만 있는 자손 멤버도 묶음이 기본 파일의 조상 멤버까지 바꾸므로 뿌리의 파일로 다른 모드까지 넓힐지 정한다
+    const std::vector<int> group = entry.project.NameGroup(symbol);
+    const int root = group.empty() ? -1 : group.front();
+    if (root < 0 || entry.project.Sym(root).file < 0) {
+        return out;
+    }
+    std::vector<ProjectEntry*> projects = ManifestProjects(entry);
+    for (ProjectEntry* other : projects) {
+        if (other != &entry) {
+            EnsureBuilt(*other);
+        }
+    }
+    const std::string& declPath = entry.project.File(entry.project.Sym(root).file).path;
+    bool shared = entry.baseDir.empty() || !UnderDir(declPath, entry.dir);
+    if (!shared) {
+        const std::string baseKey = PathKey(entry.baseDir) + PathKey(declPath).substr(PathKey(entry.dir).size());
+        for (ProjectEntry* other : projects) {
+            for (int f = 0; other->baseDir.empty() && f < other->project.FileCount(); f++) {
+                shared |= PathKey(other->project.File(f).path) == baseKey;
+            }
+        }
+    }
+    for (ProjectEntry* other : projects) {
+        if (other == &entry) {
+            continue;
+        }
+        for (int id : SameDeclarations(entry.project, root, other->project, shared)) {
+            collect(*other, id);
+        }
+    }
+    return out;
+}
+
 std::string Server::References(const JsonValue* params) {
     Target t = TargetOf(params);
     if (!t.entry) {
         return JNull();
     }
-    const Project& project = t.entry->project;
-    int id = project.SymbolAt(t.file, t.pos);
+    int id = t.entry->project.SymbolAt(t.file, t.pos);
     const JsonValue* include = Get(Get(params, "context"), "includeDeclaration");
     std::vector<std::string> out;
-    for (const SymbolLocation& loc : project.References(id, include == nullptr || include->AsBool())) {
-        out.push_back(LocationJson(*t.entry, loc.file, NameRange(loc.pos, loc.length)));
+    for (const ProjectLocation& loc : ReferencesAcross(*t.entry, id, include == nullptr || include->AsBool())) {
+        out.push_back(LocationJson(*loc.entry, loc.file, NameRange(loc.pos, loc.length)));
     }
     return JArr(out);
 }
@@ -1386,14 +1542,17 @@ void Server::Rename(const JsonValue* id, const JsonValue* params) {
         RespondError(id, kErrorInvalidParams, "올바른 이름이 아니다: " + newName);
         return;
     }
-    std::map<int, std::vector<std::string>> edits;
-    for (const SymbolLocation& loc : project.References(symbol, true)) {
-        edits[loc.file].push_back(JObj({{"range", JRange(project.File(loc.file), NameRange(loc.pos, loc.length))},
-                                        {"newText", JStr(newName)}}));
+    // 파일 PathKey → (URI, 고칠 자리). 같은 매니페스트의 기본·모드 프로젝트 파일을 함께 고친다
+    std::map<std::string, std::pair<std::string, std::vector<std::string>>> edits;
+    for (const ProjectLocation& loc : ReferencesAcross(*t.entry, symbol, true)) {
+        const SourceFile& file = loc.entry->project.File(loc.file);
+        auto& [uri, list] = edits[PathKey(file.path)];
+        uri = UriOf(*loc.entry, loc.file);
+        list.push_back(JObj({{"range", JRange(file, NameRange(loc.pos, loc.length))}, {"newText", JStr(newName)}}));
     }
     std::vector<std::pair<std::string, std::string>> changes;
-    for (const auto& [file, list] : edits) {
-        changes.emplace_back(UriOf(*t.entry, file), JArr(list));
+    for (const auto& [key, edit] : edits) {
+        changes.emplace_back(edit.first, JArr(edit.second));
     }
     Respond(id, JObj({{"changes", JObjDynamic(changes)}}));
 }

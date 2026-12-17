@@ -595,6 +595,171 @@ bool RunLspModProjectTest(std::string& reason) {
                   "모드 프로젝트는 기본 폴더 파일의 진단을 보내지 않는다");
 }
 
+// 기본 폴더 파일의 선언을 바꾸면 같은 매니페스트의 모드 폴더 파일(쓴 자리, override 선언, 기본 파일을 같은 상대 경로로 통째로 바꾼
+// 모드 파일)도 함께 바뀌어 기본과 모드마다의 묶음이 모두 오류 없이 컴파일된다. 모드의 override 선언에서 바꿔도 같은 파일을 고치고,
+// 참조 찾기도 모든 모드 폴더를 본다. 한 모드에만 있는 파일의 선언은 다른 모드의 같은 이름과 묶지 않는다. 모드에만 있는 자손 스크립트의
+// 멤버에서 바꾸면 묶음이 기본 파일의 조상 멤버까지 바꾸므로 다른 모드의 패치 멤버와 모드가 바꾼 파일의 같은 자리도 함께 바꾼다
+bool RunLspModRenameTest(std::string& reason) {
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_mod_rename_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    std::map<std::string, std::string> files = {
+        {"Scripts/common.loom", "int Boost(int x) { return x + 1; }\nscript Boss {\n    int hp = 1;\n"
+                                "    void Ping(int n) { hp += n; }\n"
+                                "    initial state Idle { enter { hp = Boost(hp); Ping(1); } }\n}\n"},
+        {"Scripts/use.loom", "int Twice() { return Boost(2) * 2; }\n"},
+        {"Mods/A/Scripts/a.loom", "override int Boost(int x) { return x + 2; }\nint Own() { return Boost(4); }\n"
+                                  "script Sub : Boss {\n    void Ping(int n) { hp = n; }\n}\n"},
+        {"Mods/B/Scripts/b.loom", "int Own() { return 2; }\nint Thrice() { return Boost(3) * Own(); }\n"
+                                  "override script Boss {\n    void Ping(int n) { hp = n * 2; }\n}\n"},
+        {"Mods/C/Scripts/common.loom", "int Boost(int x) { return x; }\nscript Boss {\n    int hp = 0;\n"
+                                       "    void Ping(int n) { hp -= n; }\n"
+                                       "    initial state Idle { enter { hp = Boost(hp); Ping(2); } }\n}\n"},
+    };
+    loom::FakeWorld world;
+    const loom::Host host = MakeLspHost(world);
+    fs::create_directories(dir, ec);
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << host.ExportManifestJson();
+    for (const auto& [rel, text] : files) {
+        fs::create_directories((dir / rel).parent_path(), ec);
+        std::ofstream(dir / rel, std::ios::binary) << text;
+    }
+    // 그 파일에서 needle 이 처음 나온 자리(0 부터 줄·칸)
+    auto at = [&](const std::string& rel, std::string_view needle) {
+        const std::string& text = files[rel];
+        const size_t pos = text.find(needle);
+        const size_t lineStart = text.rfind('\n', pos);
+        return PositionParams(Uri(dir / rel), static_cast<int>(std::count(text.begin(), text.begin() + static_cast<long long>(pos), '\n')),
+                              static_cast<int>(pos - (lineStart == std::string::npos ? 0 : lineStart + 1)));
+    };
+    auto rename = [](std::string params, std::string_view name) {
+        return params.insert(1, "\"newName\":\"" + std::string(name) + "\",");
+    };
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    in += Request(2, "textDocument/rename", rename(at("Scripts/common.loom", "Boost"), "Lift"));
+    in += Request(3, "textDocument/rename", rename(at("Mods/A/Scripts/a.loom", "Boost"), "Lift"));
+    in += Request(4, "textDocument/references",
+                  at("Scripts/use.loom", "Boost").insert(1, "\"context\":{\"includeDeclaration\":true},"));
+    in += Request(5, "textDocument/rename", rename(at("Mods/A/Scripts/a.loom", "Own"), "Mine"));
+    in += Request(7, "textDocument/rename", rename(at("Mods/A/Scripts/a.loom", "Ping"), "Poke"));
+    in += Request(6, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+
+    const std::string marker = "loom_lsp_mod_rename_test/";
+    auto relOf = [&](const std::string& uri) {
+        const size_t m = uri.find(marker);
+        return m == std::string::npos ? uri : uri.substr(m + marker.size());
+    };
+    // 이름 바꾸기 응답 → 상대 경로마다 고칠 자리
+    auto changesOf = [&](int id) {
+        std::map<std::string, std::vector<const loom::JsonValue*>> out;
+        const loom::JsonValue* m = ResponseTo(messages, id);
+        const loom::JsonValue* result = m ? m->Find("result") : nullptr;
+        const loom::JsonValue* changes = result && result->IsObject() ? result->Find("changes") : nullptr;
+        if (changes && changes->IsObject()) {
+            for (const auto& [uri, list] : changes->Members()) {
+                for (const loom::JsonValue& edit : list.Items()) {
+                    out[relOf(uri)].push_back(&edit);
+                }
+            }
+        }
+        return out;
+    };
+    auto keys = [](const std::map<std::string, std::vector<const loom::JsonValue*>>& m) {
+        std::string out;
+        for (const auto& [rel, list] : m) {
+            out += rel + "(" + std::to_string(list.size()) + ") ";
+        }
+        return out;
+    };
+    const auto fromBase = changesOf(2);
+    const auto fromMod = changesOf(3);
+    const auto modOnly = changesOf(5);
+    std::string references;
+    if (const loom::JsonValue* m = ResponseTo(messages, 4)) {
+        Flatten(*m, references);
+    }
+
+    // 바꾼 결과를 원문에 적용해(뒤 자리부터, ASCII 라 UTF-16 칸이 바이트다) 기본, 기본 + 모드 하나(같은 상대 경로는 모드 파일로
+    // 바꾼다)마다 다시 컴파일한다. 컴파일 오류와 옛 이름이 남은 파일을 돌려준다
+    auto offsetOf = [](const std::string& text, const loom::JsonValue& pos) {
+        int64_t line = 0, character = 0;
+        pos.Find("line")->GetInt64(line);
+        pos.Find("character")->GetInt64(character);
+        size_t offset = 0;
+        for (int64_t l = 0; l < line; l++) {
+            offset = text.find('\n', offset) + 1;
+        }
+        return offset + static_cast<size_t>(character);
+    };
+    auto applyAndCompile = [&](const std::map<std::string, std::vector<const loom::JsonValue*>>& changes,
+                               const std::string& oldName, const std::string& newName) {
+        std::map<std::string, std::string> renamed = files;
+        for (const auto& [rel, list] : changes) {
+            std::vector<std::pair<size_t, size_t>> spans;
+            for (const loom::JsonValue* edit : list) {
+                const loom::JsonValue* range = edit->Find("range");
+                spans.emplace_back(offsetOf(renamed[rel], *range->Find("start")), offsetOf(renamed[rel], *range->Find("end")));
+            }
+            std::sort(spans.rbegin(), spans.rend());
+            for (const auto& [start, end] : spans) {
+                renamed[rel].replace(start, end - start, newName);
+            }
+        }
+        std::string problems;
+        for (const std::string mod : {"", "Mods/A/Scripts/", "Mods/B/Scripts/", "Mods/C/Scripts/"}) {
+            std::map<std::string, Project::FileInput> byName;
+            for (const auto& [rel, text] : renamed) {
+                if (rel.starts_with("Scripts/")) {
+                    byName.try_emplace(rel.substr(8), Project::FileInput{rel, text, 0});
+                } else if (!mod.empty() && rel.starts_with(mod)) {
+                    byName[rel.substr(mod.size())] = {rel, text, 1};
+                }
+            }
+            std::vector<Project::FileInput> inputs;
+            for (auto& [name, file] : byName) {
+                inputs.push_back(std::move(file));
+            }
+            Project project;
+            project.Build(std::move(inputs), host);
+            for (const loom::Diagnostic& d : project.Compile()) {
+                problems += "[" + (mod.empty() ? std::string("기본") : mod) + "] " + loom::FormatDiagnostic(d) + "\n";
+            }
+        }
+        for (const auto& [rel, text] : renamed) {
+            if (text.find(oldName) != std::string::npos) {
+                problems += "[" + oldName + " 이 남았다] " + rel + "\n";
+            }
+        }
+        return problems;
+    };
+    const auto fromMember = changesOf(7);
+    const std::string boostProblems = applyAndCompile(fromBase, "Boost", "Lift");
+    const std::string pingProblems = applyAndCompile(fromMember, "Ping", "Poke");
+    const std::string all = "Mods/A/Scripts/a.loom(2) Mods/B/Scripts/b.loom(1) Mods/C/Scripts/common.loom(2) "
+                            "Scripts/common.loom(2) Scripts/use.loom(1) ";
+    return Expect(keys(fromBase) == all, reason, "기본 폴더에서 바꾸면 모든 모드 폴더의 같은 이름을 고친다: " + keys(fromBase)) &&
+           Expect(boostProblems.empty(), reason, "기본 폴더에서 Boost 를 바꾼 뒤: " + boostProblems) &&
+           Expect(keys(fromMod) == all, reason, "모드의 override 선언에서 바꿔도 같은 파일을 고친다: " + keys(fromMod)) &&
+           Expect(references.find("/Mods/A/Scripts/a.loom") != std::string::npos &&
+                      references.find("/Mods/B/Scripts/b.loom") != std::string::npos &&
+                      references.find("/Mods/C/Scripts/common.loom") != std::string::npos,
+                  reason, "기본 폴더 파일의 참조 찾기가 모드 폴더 파일을 넣는다: " + references) &&
+           Expect(keys(modOnly) == "Mods/A/Scripts/a.loom(1) ", reason,
+                  "모드에만 있는 선언은 그 모드 파일만 고친다: " + keys(modOnly)) &&
+           Expect(keys(fromMember) == "Mods/A/Scripts/a.loom(1) Mods/B/Scripts/b.loom(1) Mods/C/Scripts/common.loom(2) "
+                                      "Scripts/common.loom(2) ",
+                  reason, "모드의 자손 멤버에서 바꾸면 기본 조상 멤버와 다른 모드의 같은 자리도 고친다: " + keys(fromMember)) &&
+           Expect(pingProblems.empty(), reason, "모드의 자손 멤버 Ping 을 바꾼 뒤: " + pingProblems);
+}
+
 bool RunLspEdgeCasesTest(std::string& reason) {
     // 1. 초기값에 TokenKind::Error 가 있어도 InitializerText 가 크래시하지 않는다
     {
@@ -1518,6 +1683,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
     RunTest("Lsp/mod_project", RunLspModProjectTest, passed, failed);
+    RunTest("Lsp/mod_rename", RunLspModRenameTest, passed, failed);
     RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
     RunTest("Lsp/manifest_host_source", RunLspManifestHostSourceTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
