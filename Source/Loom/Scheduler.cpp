@@ -916,7 +916,7 @@ std::vector<TrackSnapshot> Scheduler::InspectTracks(int instanceFilter) const {
             snap.waitHost = entry.track.WaitHostName();
         }
         snap.liveChildren = entry.liveChildren;
-        snap.function = entry.track.TopFunctionName();
+        snap.function = DisplaySymbolName(entry.track.TopFunctionName());
         snap.line = entry.track.TopLine();
         out.push_back(snap);
     }

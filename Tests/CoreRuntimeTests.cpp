@@ -195,6 +195,40 @@ static bool TestCoreHostManifest(std::string& reason) {
     return true;
 }
 
+// 인스펙터 스냅샷의 함수 이름은 private 내부 이름이 아니라 소스에 쓴 이름이다
+static bool TestInspectorPrivateName(std::string& reason) {
+    const char* src = R"(
+private void Nap() {
+    wait 3;
+}
+script Sleeper {
+    initial state Idle {
+        enter {
+            Nap();
+        }
+    }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(src, strings, host);
+    if (!cr.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*cr.module, host, strings);
+    const int inst = sched.SpawnScript("Sleeper");
+    sched.Tick();
+    const std::vector<loom::TrackSnapshot> snaps = sched.InspectTracks(inst);
+    if (snaps.size() != 1 || snaps[0].function != "Nap") {
+        reason = "wait 중인 private 함수의 스냅샷 이름이 Nap 이 아니다: " +
+                 (snaps.empty() ? std::string("(트랙 없음)") : snaps[0].function);
+        return false;
+    }
+    return true;
+}
+
 static bool TestCoreTraceAndInspector(std::string& reason) {
     const char* src = R"(
 script Worker {
@@ -2109,6 +2143,7 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Api/framework_runtime", TestFrameworkRuntime, passed, failed);
     RunTest("Core/host_manifest", TestCoreHostManifest, passed, failed);
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
+    RunTest("Core/inspector_private_name", TestInspectorPrivateName, passed, failed);
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
     RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);

@@ -56,7 +56,7 @@ struct TrackSnapshot {
     std::string_view waitSignal;
     std::string_view waitHost;
     int liveChildren = 0;
-    std::string_view function;
+    std::string function;  // 맨 위 프레임 함수의 표시 이름(DisplaySymbolName)
     int line = 0;
 };
 

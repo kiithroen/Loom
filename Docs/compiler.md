@@ -54,7 +54,7 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 
 - record 필드 타입은 모을 때 바로 풀므로 enum 을 모두 모은 뒤 record 를 모은다
 - 전역 상수는 선언 순서와 상관없이 서로 참조한다. 모은 뒤 `evalEntry` 가 식이 참조하는 상수(`findConstEntry`, 이름 찾기와 같은 순서)를 먼저 평가한다(깊이 우선). 평가 중인 상수를 다시 만나면 "상수 정의가 순환한다" 오류 하나를 내고 그 상수는 자리만 채운다. `override const` 는 수집 때 선언을 바꿔 두므로 그것을 참조하는 상수도 새 값으로 평가된다
-- 이름: 네임스페이스 선언은 `Ns.이름`, private 선언은 `__private#<파일 번호>#이름`(`MakeSymbolName`, `kPrivateSymbolPrefix`)이 모듈 안 이름이라 파일끼리 겹치지 않는다. 진단·호출 스택에 보일 때는 `DisplaySymbolName` 으로 접두사를 뺀다(`Include/Loom/Proto.h`). 역어셈블은 내부 이름 그대로다
+- 이름: 네임스페이스 선언은 `Ns.이름`, private 선언은 `__private#<파일 번호>#이름`(`MakeSymbolName`, `kPrivateSymbolPrefix`)이 모듈 안 이름이라 파일끼리 겹치지 않는다. 진단·호출 스택·인스펙터 스냅샷(`TrackSnapshot::function`)에 보일 때는 `DisplaySymbolName` 으로 접두사를 뺀다(`Include/Loom/Proto.h`). 역어셈블은 내부 이름 그대로다
 
 **함수 번호**는 main 0, `FunctionInfo` 순서 1..F, 그 뒤가 트랙 블록·핸들러·watch 조건·defer 본문을 만든 순서다(`ModuleContext::AddProto`). 함수는 값이 아니라 모든 호출 대상이 컴파일 타임에 정해진다.
 
