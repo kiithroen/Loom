@@ -16,6 +16,7 @@ namespace loom::detail {
 Value Compiler::FieldInitial(const ScriptContext& script, const FieldContext& field) {
     forceFold_ = true;  // 상수 접기를 끈 컴파일(테스트)에서도 필드 초기값은 계산해야 한다
     script_ = &script;
+    currentFile_ = field.decl->name.file;
     const Expr* value = field.decl->value.get();
     if (!value) {
         return DefaultConstant(field.type);
@@ -43,7 +44,8 @@ Value Compiler::FieldInitial(const ScriptContext& script, const FieldContext& fi
 // const 선언의 초기값을 컴파일 타임에 계산한다
 Value Compiler::EvalConst(const Stmt& decl, const ScriptContext* script, Type* outType) {
     ConstEvalGuard guard(*this, script);
-    Type declared = ResolveType(decl.token);
+    currentFile_ = decl.name.file;
+    Type declared = ResolveType(decl.token, false, false, decl.typeQualifier);
     if (outType) {
         *outType = declared;
     }
@@ -94,6 +96,7 @@ Value Compiler::EvalConst(const Stmt& decl, const ScriptContext* script, Type* o
 EnumInfo Compiler::EvalEnum(const Stmt& decl) {
     bool savedFold = forceFold_;
     forceFold_ = true;
+    currentFile_ = decl.name.file;
     EnumInfo info;
     info.name = decl.name.text;
     int64_t nextValue = 0;
@@ -138,9 +141,10 @@ EnumInfo Compiler::EvalEnum(const Stmt& decl) {
 
 // record 선언을 검사해 RecordInfo 로 만든다
 RecordInfo Compiler::EvalRecord(const Stmt& decl) {
+    currentFile_ = decl.name.file;
     RecordInfo info{decl.name.text, {}};
     for (const Param& param : decl.params) {
-        Type fieldType = ResolveType(param.type);
+        Type fieldType = ResolveType(param.type, false, false, param.typeQualifier);
         if (failed_) {
             info.hasError = true;
         } else if (fieldType.Is(StaticType::Object)) {
@@ -231,6 +235,7 @@ std::vector<Value> Compiler::EvalRecordInitRow(const RecordInfo& rec, const Expr
 // const[] 선언의 요소들을 컴파일 타임에 계산한다. record 배열이면 같은 레코드 타입의 통합 SoA 상수 배열에 이어 붙인다
 ConstArrayInfo Compiler::EvalConstArray(const Stmt& decl, int depth, const ScriptContext* script) {
     ConstEvalGuard guard(*this, script);
+    currentFile_ = decl.name.file;
 
     if (decl.cases.size() >= static_cast<size_t>(kMaxConstants)) {
         Fail(decl.name, "상수 배열 길이가 한도를 넘었다");
@@ -238,7 +243,11 @@ ConstArrayInfo Compiler::EvalConstArray(const Stmt& decl, int depth, const Scrip
     }
 
     if (decl.token.kind == TokenKind::Identifier) {
-        int recIdx = module_.FindRecordIndex(decl.token.text);
+        if (!decl.typeQualifier.text.empty() && !module_.HasNamespace(decl.typeQualifier.text)) {
+            Fail(decl.typeQualifier, std::format("선언하지 않은 네임스페이스다: {}", decl.typeQualifier.text));
+            return {decl.name.text, StaticType::Int, 0, 0, depth, -1, 0, true};
+        }
+        int recIdx = module_.FindRecordIndex(decl.token.text, currentFile_, decl.typeQualifier.text);
         if (recIdx < 0) {
             Fail(decl.token, std::format("선언하지 않은 레코드다: {}", decl.token.text));
             return {decl.name.text, StaticType::Int, 0, 0, depth, -1, 0, true};
@@ -422,6 +431,17 @@ std::optional<Value> Compiler::ConstantValue(const Expr& e) {
         }
         case ExprKind::Member: {
             if (e.left->kind == ExprKind::Name) {
+                if (IsVisibleNamespace(e.left->token.text)) {
+                    const std::string_view ns = e.left->token.text;
+                    if (const ConstInfo* c = module_.FindGlobalConst(e.token.text, currentFile_, ns)) {
+                        return c->value;
+                    }
+                    if (const ConstArrayInfo* arr = module_.FindGlobalConstArray(e.token.text, currentFile_, ns);
+                        arr && !arr->invalid) {
+                        return Value::Int(module_.ArrayRef(*arr));
+                    }
+                    return std::nullopt;
+                }
                 if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
                     if (const int64_t* val = en->FindMember(e.token.text)) {
                         return Value::Int(*val);
@@ -429,6 +449,21 @@ std::optional<Value> Compiler::ConstantValue(const Expr& e) {
                     return std::nullopt;
                 }
                 if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
+                    if (e.token.text == "Length") {
+                        return Value::Int(static_cast<int64_t>(arr->length));
+                    }
+                    return std::nullopt;
+                }
+            } else if (e.left->kind == ExprKind::Member && e.left->left->kind == ExprKind::Name &&
+                       IsVisibleNamespace(e.left->left->token.text)) {
+                const std::string_view ns = e.left->left->token.text;
+                if (const EnumInfo* en = module_.FindEnum(e.left->token.text, currentFile_, ns)) {
+                    if (const int64_t* val = en->FindMember(e.token.text)) {
+                        return Value::Int(*val);
+                    }
+                    return std::nullopt;
+                }
+                if (const ConstArrayInfo* arr = module_.FindGlobalConstArray(e.left->token.text, currentFile_, ns)) {
                     if (e.token.text == "Length") {
                         return Value::Int(static_cast<int64_t>(arr->length));
                     }
@@ -494,21 +529,26 @@ std::optional<Value> Compiler::ConstantValue(const Expr& e) {
             if (!options_.foldConstants && !forceFold_) {
                 return std::nullopt;
             }
+            const ConstArrayInfo* arr = nullptr;
             if (e.left->kind == ExprKind::Name) {
-                if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
-                    if (arr->invalid) {
-                        return std::nullopt;
-                    }
-                    std::optional<Value> idx = ConstantValue(*e.right);
-                    if (!idx || idx->type != ValueType::Int || idx->integer < 0 ||
-                        static_cast<size_t>(idx->integer) >= arr->length) {
-                        return std::nullopt;
-                    }
-                    if (arr->recordIndex >= 0) {
-                        return Value::Int(static_cast<int64_t>(arr->rowStart + static_cast<size_t>(idx->integer)));
-                    }
-                    return module_.moduleArrays[arr->arrayIndex].elements[static_cast<size_t>(idx->integer)];
+                arr = FindConstArray(e.left->token.text);
+            } else if (e.left->kind == ExprKind::Member && e.left->left->kind == ExprKind::Name &&
+                       IsVisibleNamespace(e.left->left->token.text)) {
+                arr = module_.FindGlobalConstArray(e.left->token.text, currentFile_, e.left->left->token.text);
+            }
+            if (arr) {
+                if (arr->invalid) {
+                    return std::nullopt;
                 }
+                std::optional<Value> idx = ConstantValue(*e.right);
+                if (!idx || idx->type != ValueType::Int || idx->integer < 0 ||
+                    static_cast<size_t>(idx->integer) >= arr->length) {
+                    return std::nullopt;
+                }
+                if (arr->recordIndex >= 0) {
+                    return Value::Int(static_cast<int64_t>(arr->rowStart + static_cast<size_t>(idx->integer)));
+                }
+                return module_.moduleArrays[arr->arrayIndex].elements[static_cast<size_t>(idx->integer)];
             }
             return std::nullopt;
         }

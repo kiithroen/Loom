@@ -81,6 +81,9 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwEmit:
         case TokenKind::KwSignal:
         case TokenKind::KwRecord:
+        case TokenKind::KwNamespace:
+        case TokenKind::KwPrivate:
+        case TokenKind::KwOverride:
         case TokenKind::KwScript:
         case TokenKind::KwInitial:
         case TokenKind::KwState:
@@ -230,8 +233,20 @@ StmtPtr Parser::TopLevelStatement() {
 
 std::vector<StmtPtr> Parser::Program() {
     std::vector<StmtPtr> program;
+    bool seenNamespace = false;
+    bool seenOther = false;
     while (!AtEnd()) {
         if (StmtPtr stmt = TopLevelStatement()) {
+            if (stmt->kind == StmtKind::Namespace) {
+                if (seenNamespace || seenOther) {
+                    diagnostics_.push_back(
+                        {stmt->token.line, stmt->token.column, "namespace 는 파일 맨 앞에서 한 번만 선언할 수 있다", {}, {}, file_});
+                    continue;
+                }
+                seenNamespace = true;
+            } else {
+                seenOther = true;
+            }
             program.push_back(std::move(stmt));
         }
     }
@@ -285,6 +300,9 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwDefer: return ParseDefer();
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
+        case TokenKind::KwNamespace: return ParseNamespace(topLevel);
+        case TokenKind::KwPrivate:
+        case TokenKind::KwOverride: return ParseModified(topLevel);
         case TokenKind::KwEnum: return ParseEnum(topLevel);
         case TokenKind::KwRecord: return ParseRecord(topLevel);
         case TokenKind::KwScript: return ParseScript(topLevel);
@@ -317,7 +335,9 @@ StmtPtr Parser::ParseBlock() {
 // int x = 1;  int x;  var x = 1;  (var 는 초기값이 있어야 한다)
 // 타입과 이름 뒤에 '(' 가 오면 함수 선언이다: int Add(int a, int b) { … }
 StmtPtr Parser::ParseVar(bool topLevel) {
-    const Token& type = Advance();
+    Token qualifier{};
+    Token type{};
+    ParseTypeRef(qualifier, type);
     bool array = MatchArraySuffix(type);
     const Token& name = Expect(TokenKind::Identifier, "이름이");
     if (Check(TokenKind::LeftParen)) {
@@ -325,9 +345,9 @@ StmtPtr Parser::ParseVar(bool topLevel) {
             Fail(name, "함수는 맨 바깥에서만 선언할 수 있다");
             return nullptr;
         }
-        return ParseFunction(type, array, name);
+        return ParseFunction(type, array, name, qualifier);
     }
-    return ParseVarRest(type, array, name);
+    return ParseVarRest(type, array, name, qualifier);
 }
 
 // 타입 바로 뒤의 [] (표 참조 타입 int[]). 있으면 먹고 true. var·void 에는 붙일 수 없다
@@ -343,24 +363,118 @@ bool Parser::MatchArraySuffix(const Token& type) {
     return true;
 }
 
-// 이름으로 적은 타입(record·enum)의 선언으로 시작하는가: Wave w, Wave[] waves
+// 이름으로 적은 타입(record·enum, 한정 이름 Ns.Type 포함)의 선언으로 시작하는가: Wave w, Wave[] waves, Ns.Wave w, Ns.Wave[] waves
 bool Parser::StartsUserTypeDeclaration() const {
     if (Peek().kind != TokenKind::Identifier) {
         return false;
     }
-    return Peek(1).kind == TokenKind::Identifier ||
-           (Peek(1).kind == TokenKind::LeftBracket && Peek(2).kind == TokenKind::RightBracket &&
-            Peek(3).kind == TokenKind::Identifier);
+    size_t afterType = 1;
+    if (Peek(1).kind == TokenKind::Dot && Peek(2).kind == TokenKind::Identifier) {
+        afterType = 3;
+    }
+    return Peek(afterType).kind == TokenKind::Identifier ||
+           (Peek(afterType).kind == TokenKind::LeftBracket && Peek(afterType + 1).kind == TokenKind::RightBracket &&
+            Peek(afterType + 2).kind == TokenKind::Identifier);
+}
+
+// 타입 토큰 하나 또는 한정 타입(Ns.Type)을 읽는다
+void Parser::ParseTypeRef(Token& outQualifier, Token& outType) {
+    if (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Dot && Peek(2).kind == TokenKind::Identifier) {
+        outQualifier = Advance();
+        Advance();  // '.'
+        outType = Advance();
+        return;
+    }
+    outQualifier = {};
+    outType = Advance();
+}
+
+// namespace 이름;  파일 맨 앞 네임스페이스 선언
+StmtPtr Parser::ParseNamespace(bool topLevel) {
+    const Token& keyword = Advance();
+    if (!topLevel) {
+        Fail(keyword, "namespace 는 맨 바깥에서만 선언할 수 있다");
+        return nullptr;
+    }
+    StmtPtr stmt = MakeStmt(StmtKind::Namespace, keyword);
+    stmt->name = Expect(TokenKind::Identifier, "네임스페이스 이름이");
+    Expect(TokenKind::Semicolon, "';' 가");
+    return stmt;
+}
+
+// private / override 수식자가 붙은 맨 바깥 선언
+StmtPtr Parser::ParseModified(bool topLevel) {
+    const Token& mod = Advance();
+    const bool isPrivate = mod.kind == TokenKind::KwPrivate;
+    const bool isOverride = mod.kind == TokenKind::KwOverride;
+    if (!topLevel) {
+        Fail(mod, std::format("{} 는 맨 바깥 선언에만 쓸 수 있다", mod.text));
+        return nullptr;
+    }
+    if (Check(TokenKind::KwPrivate) || Check(TokenKind::KwOverride)) {
+        Fail(Peek(), "private 와 override 는 함께 쓸 수 없다");
+        return nullptr;
+    }
+    StmtPtr decl;
+    switch (Peek().kind) {
+        case TokenKind::KwScript: decl = ParseScript(true); break;
+        case TokenKind::KwConst: decl = ParseConst(); break;
+        case TokenKind::KwEnum:
+            if (isOverride) {
+                Fail(mod, "override 는 script, const, 함수 선언에만 쓸 수 있다");
+                return nullptr;
+            }
+            decl = ParseEnum(true);
+            break;
+        case TokenKind::KwRecord:
+            if (isOverride) {
+                Fail(mod, "override 는 script, const, 함수 선언에만 쓸 수 있다");
+                return nullptr;
+            }
+            decl = ParseRecord(true);
+            break;
+        case TokenKind::KwInt:
+        case TokenKind::KwFloat:
+        case TokenKind::KwBool:
+        case TokenKind::KwString:
+        case TokenKind::KwObject:
+        case TokenKind::KwVec2:
+        case TokenKind::KwVec3:
+        case TokenKind::KwVec4:
+        case TokenKind::KwQuat:
+        case TokenKind::KwColor:
+        case TokenKind::KwVoid:
+            decl = ParseVar(true);
+            break;
+        default:
+            if (StartsUserTypeDeclaration()) {
+                decl = ParseVar(true);
+                break;
+            }
+            Fail(mod, std::format("{} 뒤에 선언이 와야 하는데 {}", mod.text, Found(Peek())));
+            return nullptr;
+    }
+    if (!decl) {
+        return nullptr;
+    }
+    if (decl->kind == StmtKind::Var) {
+        Fail(mod, std::format("{} 는 변수 선언에 쓸 수 없다", mod.text));
+        return nullptr;
+    }
+    decl->isPrivate = isPrivate;
+    decl->isOverride = isOverride;
+    return decl;
 }
 
 // 타입과 이름 뒤: [= 초기값] ;
-StmtPtr Parser::ParseVarRest(const Token& type, bool array, const Token& name) {
+StmtPtr Parser::ParseVarRest(const Token& type, bool array, const Token& name, const Token& qualifier) {
     if (type.kind == TokenKind::KwVoid) {
         Fail(name, "void 변수는 없다. void 는 함수의 반환 타입에만 쓴다");
         return nullptr;
     }
     StmtPtr var = MakeStmt(StmtKind::Var, type);
     var->name = name;
+    var->typeQualifier = qualifier;
     var->arrayType = array;
     if (Match(TokenKind::Equal)) {
         var->value = ParseExpr(kNone);
@@ -375,18 +489,20 @@ StmtPtr Parser::ParseVarRest(const Token& type, bool array, const Token& name) {
 // const 타입 이름 = 상수식;
 StmtPtr Parser::ParseConst() {
     Advance();  // const
-    const Token& type = Peek();
-    if (type.kind == TokenKind::KwVar) {
-        Fail(type, "const 에는 var 를 쓸 수 없다. 타입을 적는다");
+    const Token& first = Peek();
+    if (first.kind == TokenKind::KwVar) {
+        Fail(first, "const 에는 var 를 쓸 수 없다. 타입을 적는다");
     }
-    if (type.kind == TokenKind::KwVoid) {
-        Fail(type, "void 상수는 없다");
+    if (first.kind == TokenKind::KwVoid) {
+        Fail(first, "void 상수는 없다");
     }
-    bool isUserType = type.kind == TokenKind::Identifier;
-    if (!IsValueTypeKeyword(type.kind) && !isUserType) {
-        Fail(type, std::format("상수 타입이 와야 하는데 {}", Found(type)));
+    bool isUserType = first.kind == TokenKind::Identifier;
+    if (!IsValueTypeKeyword(first.kind) && !isUserType) {
+        Fail(first, std::format("상수 타입이 와야 하는데 {}", Found(first)));
     }
-    Advance();
+    Token qualifier{};
+    Token type{};
+    ParseTypeRef(qualifier, type);
     if (Match(TokenKind::LeftBracket)) {
         Expect(TokenKind::RightBracket, "']' 가");
         const Token& name = Expect(TokenKind::Identifier, "이름이");
@@ -398,6 +514,7 @@ StmtPtr Parser::ParseConst() {
         }
         StmtPtr stmt = MakeStmt(StmtKind::ConstArray, type);
         stmt->name = name;
+        stmt->typeQualifier = qualifier;
         if (!Check(TokenKind::RightBrace)) {
             do {
                 if (Check(TokenKind::RightBrace)) {
@@ -425,6 +542,7 @@ StmtPtr Parser::ParseConst() {
     Expect(TokenKind::Semicolon, "';' 가");
     StmtPtr stmt = MakeStmt(StmtKind::Const, type);
     stmt->name = name;
+    stmt->typeQualifier = qualifier;
     stmt->value = std::move(value);
     return stmt;
 }
@@ -434,19 +552,21 @@ void Parser::ParseParams(Stmt& owner) {
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Check(TokenKind::RightParen)) {
         do {
-            const Token& type = Peek();
-            if (type.kind == TokenKind::KwVar) {
+            const Token& first = Peek();
+            if (first.kind == TokenKind::KwVar) {
                 diagnostics_.push_back(
-                    {type.line, type.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다", {}, {}, file_});
+                    {first.line, first.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다", {}, {}, file_});
             }
-            if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::Identifier &&
-                type.kind != TokenKind::KwVar) {
-                Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
+            if (!IsValueTypeKeyword(first.kind) && first.kind != TokenKind::Identifier &&
+                first.kind != TokenKind::KwVar) {
+                Fail(first, std::format("인자 타입이 와야 하는데 {}", Found(first)));
                 return;
             }
-            Advance();
+            Token qualifier{};
+            Token type{};
+            ParseTypeRef(qualifier, type);
             bool array = MatchArraySuffix(type);
-            owner.params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이"), array});
+            owner.params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이"), array, qualifier});
         } while (Match(TokenKind::Comma));
     }
     Expect(TokenKind::RightParen, "')' 가");
@@ -454,7 +574,7 @@ void Parser::ParseParams(Stmt& owner) {
 
 // 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입을 꼭 적는다.
 // C# 처럼 var 는 지역 변수에만 쓴다. 인자와 반환값에는 추론할 초기값이 없다
-StmtPtr Parser::ParseFunction(const Token& returnType, bool returnsArray, const Token& name) {
+StmtPtr Parser::ParseFunction(const Token& returnType, bool returnsArray, const Token& name, const Token& returnQualifier) {
     if (returnType.kind == TokenKind::KwVar) {
         // 선언의 모양은 맞으니 진단만 남기고 이어 읽는다(뒤따르는 오류가 생기지 않게)
         diagnostics_.push_back(
@@ -462,6 +582,7 @@ StmtPtr Parser::ParseFunction(const Token& returnType, bool returnsArray, const 
     }
     StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
     fn->name = name;
+    fn->typeQualifier = returnQualifier;
     fn->arrayType = returnsArray;
     ParseParams(*fn);
     if (!Check(TokenKind::LeftBrace)) {
@@ -532,18 +653,20 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
         return nullptr;
     }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        const Token& type = Peek();
-        if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::Identifier) {
-            Fail(type, std::format("필드 타입이 와야 하는데 {}", Found(type)));
+        const Token& first = Peek();
+        if (!IsValueTypeKeyword(first.kind) && first.kind != TokenKind::Identifier) {
+            Fail(first, std::format("필드 타입이 와야 하는데 {}", Found(first)));
             break;
         }
-        Advance();
+        Token qualifier{};
+        Token type{};
+        ParseTypeRef(qualifier, type);
         const Token& fieldName = Expect(TokenKind::Identifier, "필드 이름이");
         Expect(TokenKind::Semicolon, "';' 가");
         if (failed_) {
             break;
         }
-        rec->params.push_back({type, fieldName});
+        rec->params.push_back({type, fieldName, false, qualifier});
     }
     if (failed_) {
         SkipBlockFrom(open);
@@ -563,6 +686,10 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     StmtPtr script = MakeStmt(StmtKind::Script, keyword);
     script->name = Expect(TokenKind::Identifier, "스크립트 이름이");
     if (Match(TokenKind::Colon)) {
+        if (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Dot) {
+            script->baseQualifier = Advance();
+            Advance();  // '.'
+        }
         script->base = Expect(TokenKind::Identifier, "상속할 스크립트 이름이");
     }
     Expect(TokenKind::LeftBrace, "'{' 가");
@@ -615,13 +742,15 @@ StmtPtr Parser::ParseScriptMember() {
         }
         default:
             if (StartsUserTypeDeclaration()) {
-                const Token& type = Advance();
+                Token qualifier{};
+                Token type{};
+                ParseTypeRef(qualifier, type);
                 bool array = MatchArraySuffix(type);
                 const Token& name = Advance();
                 if (Check(TokenKind::LeftParen)) {
-                    return ParseFunction(type, array, name);
+                    return ParseFunction(type, array, name, qualifier);
                 }
-                return ParseVarRest(type, array, name);
+                return ParseVarRest(type, array, name, qualifier);
             }
             Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 {}", Found(Peek())));
             return nullptr;

@@ -247,6 +247,12 @@ struct FunctionInfo {
     bool isVoid;
     const Stmt* decl;
     int script = -1;                 // 스크립트 안의 함수면 그 스크립트(ModuleContext::scripts 의 번호). 그 스크립트 안에서만 보인다
+    std::string_view shortName{};    // 네임스페이스 없는 원래 이름
+    std::string_view ns{};           // 소속 네임스페이스(전역이면 비어 있다)
+    int declFile = -1;               // 선언된 파일 인덱스
+    int declLine = 0;                // 선언된 줄 번호
+    int declLayer = 0;               // 선언(또는 마지막 override)된 레이어 번호
+    bool isPrivate = false;          // 파일 비공개 여부
 
     // 멈출 수 있는가·go 할 수 있는가(InferEffects). 직접 그러거나(wait, 멈추는 호스트 함수, go), 그런 함수를 부르면 그렇다.
     // update 에서는 멈출 수 있는 함수를, exit 에서는 멈추거나 go 할 수 있는 함수를 부를 수 없다
@@ -291,6 +297,12 @@ struct ConstInfo {
     Type type;
     Value value;
     int depth = 0;  // 지역 const 의 스코프 깊이
+    std::string_view shortName{};
+    std::string_view ns{};
+    int declFile = -1;
+    int declLine = 0;
+    int declLayer = 0;
+    bool isPrivate = false;
 };
 
 // 컴파일 타임 상수 배열 하나(전역·스크립트·지역). record 배열이면 recordIndex >= 0 이고 rowStart 가 통합 배열에서의 시작 행이다
@@ -303,6 +315,12 @@ struct ConstArrayInfo {
     int recordIndex = -1;
     size_t rowStart = 0;
     bool invalid = false;
+    std::string_view shortName{};
+    std::string_view ns{};
+    int declFile = -1;
+    int declLine = 0;
+    int declLayer = 0;
+    bool isPrivate = false;
 };
 
 struct RecordFieldInfo {
@@ -316,6 +334,12 @@ struct RecordInfo {
     std::vector<RecordFieldInfo> fields;
     std::vector<int> fieldArrayIndices;  // 통합 SoA 상수 배열 번호(필드당 하나)
     bool hasError = false;
+    std::string_view shortName{};
+    std::string_view ns{};
+    int declFile = -1;
+    int declLine = 0;
+    int declLayer = 0;
+    bool isPrivate = false;
 
     int FindField(std::string_view field) const {
         for (size_t i = 0; i < fields.size(); i++) {
@@ -331,6 +355,12 @@ struct RecordInfo {
 struct EnumInfo {
     std::string_view name;
     std::vector<std::pair<std::string_view, int64_t>> members;
+    std::string_view shortName{};
+    std::string_view ns{};
+    int declFile = -1;
+    int declLine = 0;
+    int declLayer = 0;
+    bool isPrivate = false;
 
     const int64_t* FindMember(std::string_view member) const {
         for (const auto& [k, v] : members) {
@@ -354,6 +384,24 @@ struct ScriptContext {
     std::vector<char> stateInitial;  // states 와 짝. 상속을 펼친 뒤 처음 상태인가
     std::vector<std::string_view> signals;
     std::vector<const Stmt*> handlers;  // 스크립트 바로 아래의 update·on 핸들러(모든 상태에 붙는다)
+    std::string_view shortName{};
+    std::string_view ns{};
+    int declFile = -1;
+    int declLine = 0;
+    int declLayer = 0;
+    bool isPrivate = false;
+};
+
+// 기본 스크립트 선언과 상위 레이어 override 패치 목록을 묶는다
+struct ScriptEntry {
+    const Stmt* baseDecl = nullptr;
+    std::vector<const Stmt*> overrides;
+    std::string_view shortName{};
+    std::string_view ns{};
+    int declFile = -1;
+    int declLine = 0;
+    int lastLayer = 0;
+    bool isPrivate = false;
 };
 
 // 함수들이 같이 쓰는 것. 진단도 한 곳에 모아 마지막에 소스 순서로 정렬한다
@@ -371,6 +419,60 @@ struct ModuleContext {
     std::vector<RecordInfo> records;
     std::vector<ConstArrayInfo> arrays;
     std::vector<ConstArray> moduleArrays;
+    std::vector<int> fileLayers;
+    std::vector<std::string> fileNamespaces;
+    std::string defaultNamespace;
+    std::vector<std::string> namespaces;
+    std::deque<std::string> ownedNames;
+
+    std::string_view InternName(std::string s) {
+        ownedNames.push_back(std::move(s));
+        return ownedNames.back();
+    }
+
+    int FileLayer(int file) const {
+        if (file >= 0 && file < static_cast<int>(fileLayers.size())) {
+            return fileLayers[file];
+        }
+        return 0;
+    }
+
+    std::string_view FileNamespace(int file) const {
+        if (file >= 0 && file < static_cast<int>(fileNamespaces.size())) {
+            return fileNamespaces[file];
+        }
+        return defaultNamespace;
+    }
+
+    bool HasNamespace(std::string_view name) const {
+        for (const std::string& ns : namespaces) {
+            if (ns == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::string_view MakeSymbolName(std::string_view ns, std::string_view shortName, bool isPrivate, int declFile) {
+        if (isPrivate) {
+            return InternName(std::format("__private#{}#{}", declFile, shortName));
+        }
+        if (!ns.empty()) {
+            return InternName(std::format("{}.{}", ns, shortName));
+        }
+        return shortName;
+    }
+
+    // 다른 명명된 파일에서 먼저 정의된 심볼과 겹친 경우에만 출처(파일:줄)를 붙인다(단일 파일 골든 출력 보존)
+    std::string FormatDuplicateMessage(std::string_view displayName, const Token& at, int prevFile, int prevLine) const {
+        if (prevFile >= 0 && prevFile != at.file && prevLine > 0) {
+            const std::string prevName = FileName(prevFile);
+            if (!prevName.empty()) {
+                return std::format("이미 있는 이름이다: {} (먼저 정의: {}:{})", displayName, prevName, prevLine);
+            }
+        }
+        return std::format("이미 있는 이름이다: {}", displayName);
+    }
 
     // 레코드 상수 배열을 표 참조로 쓸 때 만든 행 번호 배열(Module::arrays 의 번호). 같은 배열은 하나만 만든다
     struct RecordArrayRef {
@@ -406,27 +508,145 @@ struct ModuleContext {
         return idx;
     }
 
-    int FindEnumIndex(std::string_view name) const {
+    int FindEnumIndex(std::string_view name, int fromFile = -1, std::string_view qualifier = {}) const {
+        if (!qualifier.empty()) {
+            for (size_t i = 0; i < enums.size(); i++) {
+                if (!enums[i].isPrivate && enums[i].ns == qualifier &&
+                    (enums[i].shortName.empty() ? enums[i].name : enums[i].shortName) == name) {
+                    return static_cast<int>(i);
+                }
+            }
+            return -1;
+        }
         for (size_t i = 0; i < enums.size(); i++) {
-            if (enums[i].name == name) {
+            if (enums[i].isPrivate && enums[i].declFile == fromFile &&
+                (enums[i].shortName.empty() ? enums[i].name : enums[i].shortName) == name) {
+                return static_cast<int>(i);
+            }
+        }
+        const std::string_view curNs = FileNamespace(fromFile);
+        if (!curNs.empty()) {
+            for (size_t i = 0; i < enums.size(); i++) {
+                if (!enums[i].isPrivate && enums[i].ns == curNs &&
+                    (enums[i].shortName.empty() ? enums[i].name : enums[i].shortName) == name) {
+                    return static_cast<int>(i);
+                }
+            }
+        }
+        for (size_t i = 0; i < enums.size(); i++) {
+            if (!enums[i].isPrivate && enums[i].ns.empty() &&
+                (enums[i].shortName.empty() ? enums[i].name : enums[i].shortName) == name) {
                 return static_cast<int>(i);
             }
         }
         return -1;
     }
 
-    const EnumInfo* FindEnum(std::string_view name) const {
-        int idx = FindEnumIndex(name);
+    const EnumInfo* FindEnum(std::string_view name, int fromFile = -1, std::string_view qualifier = {}) const {
+        int idx = FindEnumIndex(name, fromFile, qualifier);
         return idx >= 0 ? &enums[idx] : nullptr;
     }
 
-    int FindRecordIndex(std::string_view name) const {
+    int FindRecordIndex(std::string_view name, int fromFile = -1, std::string_view qualifier = {}) const {
+        if (!qualifier.empty()) {
+            for (size_t i = 0; i < records.size(); i++) {
+                if (!records[i].isPrivate && records[i].ns == qualifier &&
+                    (records[i].shortName.empty() ? records[i].name : records[i].shortName) == name) {
+                    return static_cast<int>(i);
+                }
+            }
+            return -1;
+        }
         for (size_t i = 0; i < records.size(); i++) {
-            if (records[i].name == name) {
+            if (records[i].isPrivate && records[i].declFile == fromFile &&
+                (records[i].shortName.empty() ? records[i].name : records[i].shortName) == name) {
+                return static_cast<int>(i);
+            }
+        }
+        const std::string_view curNs = FileNamespace(fromFile);
+        if (!curNs.empty()) {
+            for (size_t i = 0; i < records.size(); i++) {
+                if (!records[i].isPrivate && records[i].ns == curNs &&
+                    (records[i].shortName.empty() ? records[i].name : records[i].shortName) == name) {
+                    return static_cast<int>(i);
+                }
+            }
+        }
+        for (size_t i = 0; i < records.size(); i++) {
+            if (!records[i].isPrivate && records[i].ns.empty() &&
+                (records[i].shortName.empty() ? records[i].name : records[i].shortName) == name) {
                 return static_cast<int>(i);
             }
         }
         return -1;
+    }
+
+    const ConstInfo* FindGlobalConst(std::string_view name, int fromFile = -1, std::string_view qualifier = {}) const {
+        if (!qualifier.empty()) {
+            for (const ConstInfo& c : constants) {
+                if (!c.isPrivate && c.ns == qualifier &&
+                    (c.shortName.empty() ? c.name : c.shortName) == name) {
+                    return &c;
+                }
+            }
+            return nullptr;
+        }
+        for (const ConstInfo& c : constants) {
+            if (c.isPrivate && c.declFile == fromFile &&
+                (c.shortName.empty() ? c.name : c.shortName) == name) {
+                return &c;
+            }
+        }
+        const std::string_view curNs = FileNamespace(fromFile);
+        if (!curNs.empty()) {
+            for (const ConstInfo& c : constants) {
+                if (!c.isPrivate && c.ns == curNs &&
+                    (c.shortName.empty() ? c.name : c.shortName) == name) {
+                    return &c;
+                }
+            }
+        }
+        for (const ConstInfo& c : constants) {
+            if (!c.isPrivate && c.ns.empty() &&
+                (c.shortName.empty() ? c.name : c.shortName) == name) {
+                return &c;
+            }
+        }
+        return nullptr;
+    }
+
+    const ConstArrayInfo* FindGlobalConstArray(std::string_view name, int fromFile = -1, std::string_view qualifier = {}) const {
+        if (!qualifier.empty()) {
+            for (const ConstArrayInfo& a : arrays) {
+                if (!a.isPrivate && a.ns == qualifier &&
+                    (a.shortName.empty() ? a.name : a.shortName) == name) {
+                    return &a;
+                }
+            }
+            return nullptr;
+        }
+        for (const ConstArrayInfo& a : arrays) {
+            if (a.isPrivate && a.declFile == fromFile &&
+                (a.shortName.empty() ? a.name : a.shortName) == name) {
+                return &a;
+            }
+        }
+        const std::string_view curNs = FileNamespace(fromFile);
+        if (!curNs.empty()) {
+            for (const ConstArrayInfo& a : arrays) {
+                if (!a.isPrivate && a.ns == curNs &&
+                    (a.shortName.empty() ? a.name : a.shortName) == name) {
+                    return &a;
+                }
+            }
+        }
+        for (const ConstArrayInfo& a : arrays) {
+            if (!a.isPrivate && a.ns.empty() &&
+                (a.shortName.empty() ? a.name : a.shortName) == name) {
+                return &a;
+            }
+        }
+        return nullptr;
     }
 
     void EnsureRecordArrays(int recIdx) {
@@ -460,10 +680,43 @@ struct ModuleContext {
     }
 };
 
-// name 이라는 함수. 맨 바깥 함수이거나, script 번 스크립트 안의 함수다(script 가 -1 이면 맨 바깥만)
-inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::string_view name, int script) {
+// name 이라는 함수. 스크립트 함수 → 같은 파일 private → 같은 네임스페이스 → 전역 순으로 찾는다
+inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::string_view name, int script,
+                                          int fromFile = -1, std::string_view qualifier = {}) {
+    if (!qualifier.empty()) {
+        for (const FunctionInfo& fn : context.functions) {
+            if (fn.script < 0 && !fn.isPrivate && fn.ns == qualifier &&
+                (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
+                return &fn;
+            }
+        }
+        return nullptr;
+    }
+    if (script >= 0) {
+        for (const FunctionInfo& fn : context.functions) {
+            if (fn.script == script && (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
+                return &fn;
+            }
+        }
+    }
     for (const FunctionInfo& fn : context.functions) {
-        if (fn.name == name && (fn.script < 0 || fn.script == script)) {
+        if (fn.script < 0 && fn.isPrivate && fn.declFile == fromFile &&
+            (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
+            return &fn;
+        }
+    }
+    const std::string_view curNs = context.FileNamespace(fromFile);
+    if (!curNs.empty()) {
+        for (const FunctionInfo& fn : context.functions) {
+            if (fn.script < 0 && !fn.isPrivate && fn.ns == curNs &&
+                (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
+                return &fn;
+            }
+        }
+    }
+    for (const FunctionInfo& fn : context.functions) {
+        if (fn.script < 0 && !fn.isPrivate && fn.ns.empty() &&
+            (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
             return &fn;
         }
     }
@@ -583,7 +836,8 @@ public:
     void ClearFailed() { failed_ = false; }
 
     std::string TypeName(Type type) const;
-    Type ResolveType(const Token& token, bool allowVoid = false, bool array = false);
+    Type ResolveType(const Token& token, bool allowVoid = false, bool array = false, const Token& qualifier = {});
+    void SetCurrentFile(int file) { currentFile_ = file; }
 
     // 정의: CompilerConst.cpp
     Value FieldInitial(const ScriptContext& script, const FieldContext& field);
@@ -609,6 +863,7 @@ private:
     };
 
     bool allowTrack_ = false;             // main·핸들러(그 안의 제어문·일반 블록 포함)에서만 track 블록을 허용한다
+    int currentFile_ = -1;                // 지금 컴파일하는 선언/문장의 파일 인덱스(private·namespace 조회용)
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
     std::string_view noGo_;               // go 할 수 없는 자리(exit 핸들러, watch 조건)면 그 이름
     int watchDepth_ = 0;                  // 지금 자리를 둘러싼 watch 몸통의 수. break·continue 가 빠져나가며 풀 수를 센다
@@ -744,6 +999,7 @@ private:
     const ConstInfo* FindConst(std::string_view name) const;
     const ConstArrayInfo* FindConstArray(std::string_view name) const;
     const EnumInfo* FindEnumVisible(std::string_view name) const;
+    bool IsVisibleNamespace(std::string_view name) const;
 
     // 지역 변수 이름인 식인가. 지역 변수는 레지스터에 있어 명령 없이 바로 피연산자가 된다(필드는 GETF 로 꺼내야 한다)
     bool IsLocalName(const Expr& e) const { return e.kind == ExprKind::Name && FindLocal(e.token.text); }
@@ -877,7 +1133,7 @@ private:
 
 // 스크립트 수집·방출. CompilerScript.cpp 에 정의한다.
 // CollectScript 는 상속을 펼친 스크립트 하나의 이름·필드·상태를 모으고, CompileScripts 는 모은 스크립트마다 필드 초기값과 핸들러를 Module::scripts 에 넣는다
-void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stmt* const> scripts);
+void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<const ScriptEntry> scripts);
 void CompileScripts(ModuleContext& context, Module& module);
 
 // 컴파일 타임 const 를 모듈에 남길 꼴(ConstantInfo)로 바꾼다. 스칼라 상수 다음에 상수 배열이고 각각 선언 순서다.

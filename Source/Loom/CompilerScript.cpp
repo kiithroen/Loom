@@ -36,15 +36,20 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
     }
     if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Name) {
         std::string_view name = e->left->token.text;
-        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script)) {
+        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script, fn.declFile)) {
             fn.callees.push_back(callee);
         } else if (const HostFunction* host = context.host.Find(name); host && host->waits && !fn.mayWait) {
             fn.mayWait = true;
             fn.waitCause = host->name;
         }
     } else if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Member) {
-        if (const HostFunction* host = context.host.FindObjectMember(e->left->token.text);
-            host && host->waits && !fn.mayWait) {
+        if (e->left->left->kind == ExprKind::Name && context.HasNamespace(e->left->left->token.text)) {
+            if (const FunctionInfo* callee =
+                    LookupFunction(context, e->left->token.text, -1, fn.declFile, e->left->left->token.text)) {
+                fn.callees.push_back(callee);
+            }
+        } else if (const HostFunction* host = context.host.FindObjectMember(e->left->token.text);
+                   host && host->waits && !fn.mayWait) {
             fn.mayWait = true;
             fn.waitCause = host->name;
         }
@@ -113,8 +118,9 @@ struct MergedScript {
     std::vector<char> initial;  // members 와 짝. initial 상태인가
 };
 
-// 같은 자리를 차지하는 멤버인가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다
-static bool SameSlot(const Stmt& a, const Stmt& b) {
+// 같은 자리를 차지하는 멤버인가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다.
+// allowConstOverride 가 참이면(override script 레이어) 스크립트 const·const[] 도 같은 자리로 덮어쓴다
+static bool SameSlot(const Stmt& a, const Stmt& b, bool allowConstOverride = false) {
     if (a.kind != b.kind) {
         return false;
     }
@@ -122,78 +128,122 @@ static bool SameSlot(const Stmt& a, const Stmt& b) {
         case StmtKind::Var:
         case StmtKind::Function:
         case StmtKind::State: return a.name.text == b.name.text;
+        case StmtKind::Const:
+        case StmtKind::ConstArray: return allowConstOverride && a.name.text == b.name.text;
         case StmtKind::Handler:
             return a.token.kind == b.token.kind && (a.token.kind != TokenKind::KwOn || a.name.text == b.name.text);
         default: return false;
     }
 }
 
-// 적은 타입이 같은가. 표 참조([])인지도 같아야 한다
-static bool SameTypeToken(const Token& a, bool aArray, const Token& b, bool bArray) {
-    if (a.kind != b.kind || aArray != bArray) {
+// 적은 타입이 같은가. 표 참조([])인지와 한정 네임스페이스도 같아야 한다
+static bool SameTypeToken(const Token& a, bool aArray, const Token& aQual, const Token& b, bool bArray,
+                          const Token& bQual) {
+    if (a.kind != b.kind || aArray != bArray || aQual.text != bQual.text) {
         return false;
     }
     return a.kind != TokenKind::Identifier || a.text == b.text;
 }
 
 static bool SameSignature(const Stmt& a, const Stmt& b) {
-    if (!SameTypeToken(a.token, a.arrayType, b.token, b.arrayType) || a.params.size() != b.params.size()) {
+    if (!SameTypeToken(a.token, a.arrayType, a.typeQualifier, b.token, b.arrayType, b.typeQualifier) ||
+        a.params.size() != b.params.size()) {
         return false;
     }
     for (size_t i = 0; i < a.params.size(); i++) {
-        if (!SameTypeToken(a.params[i].type, a.params[i].array, b.params[i].type, b.params[i].array)) {
+        if (!SameTypeToken(a.params[i].type, a.params[i].array, a.params[i].typeQualifier, b.params[i].type,
+                           b.params[i].array, b.params[i].typeQualifier)) {
             return false;
         }
     }
     return true;
 }
 
-// 상속 사슬을 뿌리부터 펼친다. 조상의 필드·함수·상태·핸들러를 같은 자리의 자손 것이 덮어쓴다(자리 순서는 조상의 것).
+// 상속 사슬을 뿌리부터 펼친다. 각 조상과 자기 자신의 override script 패치도 레이어 순서대로 겹쳐 쌓는다.
 // 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 어느 층이 initial 상태를 적으면 그 층의 것이 처음 상태다.
 // 같은 층 안에서 겹친 것은 덮어쓰지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다
-static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stmt& decl,
-                                               std::span<const Stmt* const> scripts) {
-    std::vector<const Stmt*> chain{&decl};
-    while (!chain.back()->base.text.empty()) {
-        const Token& baseName = chain.back()->base;
-        const Stmt* base = nullptr;
-        for (const Stmt* s : scripts) {
-            if (s->name.text == baseName.text) {
-                base = s;
-                break;
+static std::optional<MergedScript> MergeScript(ModuleContext& context, const ScriptEntry& entry,
+                                               std::span<const ScriptEntry> scripts) {
+    auto findBaseEntry = [&](const ScriptEntry& cur) -> const ScriptEntry* {
+        const Token& baseName = cur.baseDecl->base;
+        const Token& baseQual = cur.baseDecl->baseQualifier;
+        if (!baseQual.text.empty()) {
+            for (const ScriptEntry& s : scripts) {
+                if (!s.isPrivate && s.ns == baseQual.text && s.shortName == baseName.text) {
+                    return &s;
+                }
+            }
+            return nullptr;
+        }
+        for (const ScriptEntry& s : scripts) {
+            if (s.isPrivate && s.declFile == cur.declFile && s.shortName == baseName.text) {
+                return &s;
             }
         }
+        if (!cur.ns.empty()) {
+            for (const ScriptEntry& s : scripts) {
+                if (!s.isPrivate && s.ns == cur.ns && s.shortName == baseName.text) {
+                    return &s;
+                }
+            }
+        }
+        for (const ScriptEntry& s : scripts) {
+            if (!s.isPrivate && s.ns.empty() && s.shortName == baseName.text) {
+                return &s;
+            }
+        }
+        return nullptr;
+    };
+
+    std::vector<const ScriptEntry*> chain{&entry};
+    while (!chain.back()->baseDecl->base.text.empty()) {
+        const Token& baseName = chain.back()->baseDecl->base;
+        const ScriptEntry* base = findBaseEntry(*chain.back());
         if (!base) {
             context.AddError(baseName, std::format("없는 스크립트다: {}", baseName.text));
             return std::nullopt;
         }
         if (std::find(chain.begin(), chain.end(), base) != chain.end()) {
             std::string path;
-            for (const Stmt* s : chain) {
-                path += std::format("{} → ", s->name.text);
+            for (const ScriptEntry* s : chain) {
+                path += std::format("{} → ", s->shortName);
             }
-            context.AddError(decl.base, std::format("상속이 돈다: {}{}", path, base->name.text));
+            context.AddError(entry.baseDecl->base, std::format("상속이 돈다: {}{}", path, base->shortName));
             return std::nullopt;
         }
         chain.push_back(base);
     }
     std::reverse(chain.begin(), chain.end());
 
+    struct LayerSpec {
+        const Stmt* decl;
+        bool isOverrideLayer;
+    };
+    std::vector<LayerSpec> layers;
+    for (const ScriptEntry* node : chain) {
+        layers.push_back({node->baseDecl, false});
+        for (const Stmt* patch : node->overrides) {
+            layers.push_back({patch, true});
+        }
+    }
+
     MergedScript merged;
     std::vector<size_t> layerOf;
-    for (size_t layer = 0; layer < chain.size(); layer++) {
+    for (size_t layer = 0; layer < layers.size(); layer++) {
+        const Stmt* layerDecl = layers[layer].decl;
+        const bool isOverrideLayer = layers[layer].isOverrideLayer;
         bool declaresInitial = false;
-        for (const StmtPtr& member : chain[layer]->body) {
+        for (const StmtPtr& member : layerDecl->body) {
             declaresInitial |= member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial;
         }
         if (declaresInitial) {
             std::fill(merged.initial.begin(), merged.initial.end(), char{0});
         }
-        for (const StmtPtr& member : chain[layer]->body) {
+        for (const StmtPtr& member : layerDecl->body) {
             char initial = member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial ? 1 : 0;
             size_t slot = merged.members.size();
             for (size_t i = 0; i < merged.members.size(); i++) {
-                if (layerOf[i] < layer && SameSlot(*merged.members[i], *member)) {
+                if (layerOf[i] < layer && SameSlot(*merged.members[i], *member, isOverrideLayer)) {
                     slot = i;
                     break;
                 }
@@ -205,8 +255,10 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stm
                 continue;
             }
             const Stmt& inherited = *merged.members[slot];
-            if (member->kind == StmtKind::Var &&
-                !SameTypeToken(inherited.token, inherited.arrayType, member->token, member->arrayType)) {
+            if ((member->kind == StmtKind::Var || member->kind == StmtKind::Const ||
+                 member->kind == StmtKind::ConstArray) &&
+                !SameTypeToken(inherited.token, inherited.arrayType, inherited.typeQualifier, member->token,
+                               member->arrayType, member->typeQualifier)) {
                 context.AddError(member->name, std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
                 continue;
             }
@@ -226,55 +278,103 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stm
 }
 
 // 스크립트 하나의 이름·필드·상태를 모은다. 이름이 겹치면 오류다
-void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stmt* const> scripts) {
-    auto taken = [&](std::string_view name) {
-        if (IsBuiltinName(name)) {
+void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<const ScriptEntry> scripts) {
+    const Stmt& decl = *entry.baseDecl;
+    auto collides = [&](bool isPrivate, std::string_view ns, int file, std::string_view shortName,
+                        bool otherPrivate, std::string_view otherNs, int otherFile,
+                        std::string_view otherShort) -> bool {
+        if (shortName != otherShort) {
+            return false;
+        }
+        if (isPrivate || otherPrivate) {
+            return otherFile == file;
+        }
+        return ns == otherNs;
+    };
+    auto takenTop = [&](std::string_view name, int& outPrevFile, int& outPrevLine) -> bool {
+        outPrevFile = -1;
+        outPrevLine = 0;
+        if (IsBuiltinName(name) || context.host.Find(name) != nullptr ||
+            (!entry.isPrivate && entry.ns.empty() && context.HasNamespace(name))) {
             return true;
         }
         for (const FunctionInfo& fn : context.functions) {
-            if (fn.name == name && fn.script < 0) {
+            if (fn.script >= 0) continue;
+            const std::string_view oShort = fn.shortName.empty() ? fn.name : fn.shortName;
+            if (collides(entry.isPrivate, entry.ns, entry.declFile, name, fn.isPrivate, fn.ns, fn.declFile, oShort)) {
+                outPrevFile = fn.declFile;
+                outPrevLine = fn.declLine;
                 return true;
             }
         }
         for (const ConstInfo& c : context.constants) {
-            if (c.name == name) {
+            const std::string_view oShort = c.shortName.empty() ? c.name : c.shortName;
+            if (collides(entry.isPrivate, entry.ns, entry.declFile, name, c.isPrivate, c.ns, c.declFile, oShort)) {
+                outPrevFile = c.declFile;
+                outPrevLine = c.declLine;
                 return true;
             }
         }
         for (const ConstArrayInfo& a : context.arrays) {
-            if (a.name == name) {
+            const std::string_view oShort = a.shortName.empty() ? a.name : a.shortName;
+            if (collides(entry.isPrivate, entry.ns, entry.declFile, name, a.isPrivate, a.ns, a.declFile, oShort)) {
+                outPrevFile = a.declFile;
+                outPrevLine = a.declLine;
                 return true;
             }
         }
         for (const RecordInfo& r : context.records) {
-            if (r.name == name) {
+            const std::string_view oShort = r.shortName.empty() ? r.name : r.shortName;
+            if (collides(entry.isPrivate, entry.ns, entry.declFile, name, r.isPrivate, r.ns, r.declFile, oShort)) {
+                outPrevFile = r.declFile;
+                outPrevLine = r.declLine;
                 return true;
             }
         }
-        return context.host.Find(name) != nullptr;
+        return false;
+    };
+    auto takenMember = [&](std::string_view name, int memberFile) -> bool {
+        if (IsBuiltinName(name) || context.host.Find(name) != nullptr) {
+            return true;
+        }
+        if (LookupFunction(context, name, -1, memberFile) != nullptr) {
+            return true;
+        }
+        if (context.FindGlobalConst(name, memberFile) != nullptr ||
+            context.FindGlobalConstArray(name, memberFile) != nullptr ||
+            context.FindRecordIndex(name, memberFile) >= 0) {
+            return true;
+        }
+        return false;
     };
     auto error = [&](const Token& at, std::string message) {
         context.AddError(at, std::move(message));
     };
     for (const ScriptContext& other : context.scripts) {
-        if (other.name == decl.name.text) {
-            error(decl.name, std::format("이미 있는 이름이다: {}", decl.name.text));
+        const std::string_view oShort = other.shortName.empty() ? other.name : other.shortName;
+        if (collides(entry.isPrivate, entry.ns, entry.declFile, entry.shortName, other.isPrivate, other.ns,
+                     other.declFile, oShort)) {
+            error(decl.name, context.FormatDuplicateMessage(decl.name.text, decl.name, other.declFile, other.declLine));
             return;
         }
     }
-    if (taken(decl.name.text)) {
-        error(decl.name, std::format("이미 있는 이름이다: {}", decl.name.text));
+    int prevFile = -1;
+    int prevLine = 0;
+    if (takenTop(decl.name.text, prevFile, prevLine)) {
+        error(decl.name, context.FormatDuplicateMessage(decl.name.text, decl.name, prevFile, prevLine));
         return;
     }
-    std::optional<MergedScript> merged = MergeScript(context, decl, scripts);
+    std::optional<MergedScript> merged = MergeScript(context, entry, scripts);
     if (!merged) {
         return;
     }
-    ScriptContext script{decl.name.text, static_cast<int>(context.scripts.size()), &decl, {}, {}};
+    const std::string_view fullName = context.MakeSymbolName(entry.ns, entry.shortName, entry.isPrivate, entry.declFile);
+    ScriptContext script{fullName, static_cast<int>(context.scripts.size()), &decl, {}, {}, {}, {}, {}, {}, {},
+                         entry.shortName, entry.ns, entry.declFile, entry.declLine, entry.lastLayer, entry.isPrivate};
     // 필드와 함수는 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지)
     std::vector<std::string_view> names;
-    auto duplicateName = [&](std::string_view name) {
-        bool duplicate = taken(name) || std::find(names.begin(), names.end(), name) != names.end();
+    auto duplicateName = [&](std::string_view name, int memberFile) {
+        bool duplicate = takenMember(name, memberFile) || std::find(names.begin(), names.end(), name) != names.end();
         names.push_back(name);
         return duplicate;
     };
@@ -282,23 +382,25 @@ void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stm
         const Stmt* member = merged->members[m];
         const Token& name = member->name;
         if (member->kind == StmtKind::Function) {
-            if (duplicateName(name.text)) {
+            if (duplicateName(name.text, name.file)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
                 continue;
             }
             Compiler tc(context, nullptr);
+            tc.SetCurrentFile(name.file);
             std::vector<Type> params;
             for (const Param& param : member->params) {
                 tc.ClearFailed();
-                params.push_back(tc.ResolveType(param.type, false, param.array));
+                params.push_back(tc.ResolveType(param.type, false, param.array, param.typeQualifier));
             }
             tc.ClearFailed();
-            Type retType = tc.ResolveType(member->token, true, member->arrayType);
+            Type retType = tc.ResolveType(member->token, true, member->arrayType, member->typeQualifier);
             context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
                                          retType, member->token.kind == TokenKind::KwVoid && !member->arrayType,
-                                         member, script.index});
+                                         member, script.index, name.text, {}, name.file, name.line,
+                                         context.FileLayer(name.file), false});
         } else if (member->kind == StmtKind::Var) {
-            if (duplicateName(name.text)) {
+            if (duplicateName(name.text, name.file)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else if (member->token.kind == TokenKind::KwVar) {
                 error(member->token, "필드에는 var 를 쓸 수 없다. 타입을 적는다");
@@ -306,14 +408,15 @@ void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stm
                 error(name, "필드가 너무 많다(256개를 넘는다)");
             } else {
                 Compiler tc(context, nullptr);
-                Type fieldType = tc.ResolveType(member->token, false, member->arrayType);
+                tc.SetCurrentFile(name.file);
+                Type fieldType = tc.ResolveType(member->token, false, member->arrayType, member->typeQualifier);
                 if ((fieldType.Is(StaticType::Record) || fieldType.Is(StaticType::Array)) && !member->value) {
                     error(name, std::format("{} 변수는 초기값이 있어야 한다", tc.TypeName(fieldType)));
                 }
                 script.fields.push_back({name.text, static_cast<int>(script.fields.size()), fieldType, member});
             }
         } else if (member->kind == StmtKind::Const) {
-            if (duplicateName(name.text)) {
+            if (duplicateName(name.text, name.file)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else {
                 Type constType;
@@ -321,13 +424,13 @@ void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stm
                 script.constants.push_back({name.text, constType, val, 0});
             }
         } else if (member->kind == StmtKind::ConstArray) {
-            if (duplicateName(name.text)) {
+            if (duplicateName(name.text, name.file)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else {
                 script.arrays.push_back(Compiler(context, nullptr).EvalConstArray(*member, 0, &script));
             }
         } else if (member->kind == StmtKind::Signal) {
-            if (duplicateName(name.text)) {
+            if (duplicateName(name.text, name.file)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else if (script.signals.size() > 0xFFFF) {
                 error(name, "시그널이 너무 많다");
@@ -480,13 +583,13 @@ void CompileScripts(ModuleContext& context, Module& module) {
 std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays) {
     std::vector<ConstantInfo> out;
     for (const ConstInfo& c : constants) {
-        if (c.type.Is(StaticType::Record) || c.name == kTickRateName) {
+        if (c.isPrivate || c.type.Is(StaticType::Record) || c.name == kTickRateName) {
             continue;
         }
         out.push_back({std::string(c.name), ToValueType(c.type), c.value, -1});
     }
     for (const ConstArrayInfo& a : arrays) {
-        if (a.recordIndex >= 0 || a.invalid) {
+        if (a.isPrivate || a.recordIndex >= 0 || a.invalid) {
             continue;
         }
         out.push_back({std::string(a.name), ToValueType(a.elementType), Value::Nil(), a.arrayIndex});

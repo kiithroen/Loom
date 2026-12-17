@@ -40,6 +40,7 @@ std::unique_ptr<Proto> Compiler::CompileHandler(const ScriptContext& script, con
     proto_->kind = ProtoKind::Handler;
     proto_->script = script.index;
     script_ = &script;
+    currentFile_ = handler.token.file;
     allowTrack_ = true;
     noGo_ = kind == TokenKind::KwExit ? "exit" : "";
     if (kind == TokenKind::KwExit || kind == TokenKind::KwUpdate) {
@@ -50,7 +51,7 @@ std::unique_ptr<Proto> Compiler::CompileHandler(const ScriptContext& script, con
     for (const Param& param : handler.params) {
         CheckNewName(param.name);
         failed_ = false;
-        Type paramType = ResolveType(param.type, false, param.array);
+        Type paramType = ResolveType(param.type, false, param.array, param.typeQualifier);
         failed_ = false;
         if (paramType.Is(StaticType::Record)) {
             Fail(param.type, "이벤트 인자로 레코드를 쓸 수 없다");
@@ -85,9 +86,9 @@ std::string Compiler::TypeName(Type type) const {
 
 // 적은 타입을 푼다. array 면 그 타입을 요소로 하는 표 참조(int[])다. 표는 상수 배열을 가리키므로
 // 상수 배열이 될 수 없는 요소(object, enum. enum 값은 int[] 에 담는다)의 표는 없다
-Type Compiler::ResolveType(const Token& token, bool allowVoid, bool array) {
+Type Compiler::ResolveType(const Token& token, bool allowVoid, bool array, const Token& qualifier) {
     if (array) {
-        Type element = ResolveType(token);
+        Type element = ResolveType(token, false, false, qualifier);
         if (element.Is(StaticType::Object) || element.Is(StaticType::Enum)) {
             Fail(token, std::format("{} 상수 배열은 만들 수 없다", TypeName(element)));
         }
@@ -100,15 +101,23 @@ Type Compiler::ResolveType(const Token& token, bool allowVoid, bool array) {
         return StaticType::Nil;
     }
     if (token.kind == TokenKind::Identifier) {
-        int recIdx = module_.FindRecordIndex(token.text);
+        if (!qualifier.text.empty() && !module_.HasNamespace(qualifier.text)) {
+            Fail(qualifier, std::format("선언하지 않은 네임스페이스다: {}", qualifier.text));
+            return StaticType::Int;
+        }
+        int recIdx = module_.FindRecordIndex(token.text, currentFile_, qualifier.text);
         if (recIdx >= 0) {
             return {StaticType::Record, recIdx};
         }
-        int enumIdx = module_.FindEnumIndex(token.text);
+        int enumIdx = module_.FindEnumIndex(token.text, currentFile_, qualifier.text);
         if (enumIdx >= 0) {
             return {StaticType::Enum, enumIdx};
         }
-        Fail(token, std::format("선언하지 않은 타입이다: {}", token.text));
+        if (!qualifier.text.empty()) {
+            Fail(token, std::format("선언하지 않은 타입이다: {}.{}", qualifier.text, token.text));
+        } else {
+            Fail(token, std::format("선언하지 않은 타입이다: {}", token.text));
+        }
         return StaticType::Int;
     }
     return DeclaredType(token.kind);
@@ -119,7 +128,8 @@ Type Compiler::ResolveType(const Token& token, bool allowVoid, bool array) {
 std::unique_ptr<Proto> Compiler::CompileFunction() {
     proto_ = std::make_unique<Proto>();
     const Stmt& decl = *self_->decl;
-    proto_->name = std::string(decl.name.text);
+    currentFile_ = decl.name.file;
+    proto_->name = std::string(self_->name);
     if (self_->script >= 0) {
         // 스크립트 안의 함수는 필드를 읽고 쓰고 go 할 수 있다. 부른 트랙의 인스턴스에서 돈다
         script_ = &module_.scripts[self_->script];
@@ -130,7 +140,8 @@ std::unique_ptr<Proto> Compiler::CompileFunction() {
     for (const Param& param : decl.params) {
         CheckNewName(param.name);
         failed_ = false;  // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
-        locals_.push_back({param.name.text, Allocate(param.name), ResolveType(param.type, false, param.array), depth_});
+        locals_.push_back(
+            {param.name.text, Allocate(param.name), ResolveType(param.type, false, param.array, param.typeQualifier), depth_});
     }
     Statement(*decl.branch);
     if (!self_->isVoid && !AlwaysReturns(*decl.branch)) {
@@ -256,7 +267,7 @@ const FieldContext* Compiler::FindField(std::string_view name) const {
     return nullptr;
 }
 
-// 지역 상수 → 스크립트 상수 → 전역 상수 순서로 찾는다
+// 지역 상수 → 스크립트 상수 → 파일 private/네임스페이스/전역 상수 순서로 찾는다
 const ConstInfo* Compiler::FindConst(std::string_view name) const {
     for (auto it = consts_.rbegin(); it != consts_.rend(); ++it) {
         if (it->name == name) {
@@ -270,12 +281,7 @@ const ConstInfo* Compiler::FindConst(std::string_view name) const {
             }
         }
     }
-    for (const ConstInfo& c : module_.constants) {
-        if (c.name == name) {
-            return &c;
-        }
-    }
-    return nullptr;
+    return module_.FindGlobalConst(name, currentFile_);
 }
 
 const ConstArrayInfo* Compiler::FindConstArray(std::string_view name) const {
@@ -291,19 +297,21 @@ const ConstArrayInfo* Compiler::FindConstArray(std::string_view name) const {
             }
         }
     }
-    for (const ConstArrayInfo& a : module_.arrays) {
-        if (a.name == name) {
-            return &a;
-        }
-    }
-    return nullptr;
+    return module_.FindGlobalConstArray(name, currentFile_);
 }
 
 const EnumInfo* Compiler::FindEnumVisible(std::string_view name) const {
     if (FindLocal(name) || FindField(name) || FindConst(name) || FindConstArray(name)) {
         return nullptr;
     }
-    return module_.FindEnum(name);
+    return module_.FindEnum(name, currentFile_);
+}
+
+bool Compiler::IsVisibleNamespace(std::string_view name) const {
+    if (FindLocal(name) || FindField(name) || FindConst(name) || FindConstArray(name) || FindEnumVisible(name)) {
+        return false;
+    }
+    return module_.HasNamespace(name);
 }
 
 const Compiler::Local& Compiler::Resolve(const Token& name) {
@@ -371,7 +379,7 @@ std::optional<Callee> Compiler::FindCallee(std::string_view name) const {
 
 // 맨 바깥 함수, 또는 지금 스크립트 안의 함수
 const FunctionInfo* Compiler::FindFunction(std::string_view name) const {
-    return LookupFunction(module_, name, script_ ? script_->index : -1);
+    return LookupFunction(module_, name, script_ ? script_->index : -1, currentFile_);
 }
 
 // 호스트 속성이면 그 호스트 함수 번호, 아니면 -1
@@ -383,7 +391,8 @@ int Compiler::FindProperty(std::string_view name) const {
 namespace {
 
 CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::vector<std::string> files,
-                                      StringPool& strings, const Host& host, const CompileOptions& options) {
+                                      std::vector<int> fileLayers, StringPool& strings, const Host& host,
+                                      const CompileOptions& options) {
     if (options.tickRate <= 0) {
         CompileResult result;
         Diagnostic d;
@@ -393,11 +402,34 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         return result;
     }
     ModuleContext context{strings, host, options, {}, {}, {}, {}, {}, std::move(files)};
+    context.fileLayers = std::move(fileLayers);
+    context.fileNamespaces.resize(context.files.size());
+
+    // 0단계: 파일별 namespace 선언을 모은다
+    for (const StmtPtr& stmt : program) {
+        if (stmt->kind != StmtKind::Namespace) {
+            continue;
+        }
+        const Token& name = stmt->name;
+        if (IsBuiltinName(name.text) || host.Find(name.text) != nullptr || host.FindEnum(name.text) != nullptr) {
+            context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
+            continue;
+        }
+        if (name.file >= 0 && name.file < static_cast<int>(context.fileNamespaces.size())) {
+            context.fileNamespaces[name.file] = std::string(name.text);
+        } else {
+            context.defaultNamespace = std::string(name.text);
+        }
+        if (!context.HasNamespace(name.text)) {
+            context.namespaces.emplace_back(name.text);
+        }
+    }
 
     // 호스트가 등록한 enum 을 전역 enum 목록에 미리 올려 스크립트에서 선언 없이 쓰게 한다
     for (const HostEnum& hostEnum : host.Enums()) {
         EnumInfo info;
         info.name = hostEnum.name;
+        info.shortName = hostEnum.name;
         info.members.reserve(hostEnum.members.size());
         for (const auto& [memberName, memberValue] : hostEnum.members) {
             info.members.emplace_back(memberName, memberValue);
@@ -406,110 +438,388 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
     }
 
     // 언어 내장 상수 TickRate. 초 리터럴과 같은 options.tickRate 를 쓴다. 선언과 겹치면 아래 중복 검사가 막는다
-    context.constants.push_back({kTickRateName, StaticType::Int, Value::Int(options.tickRate), 0});
+    context.constants.push_back({kTickRateName, StaticType::Int, Value::Int(options.tickRate), 0, kTickRateName});
+
+    // 선언 수집은 (레이어 오름차순, 원래 순서)로 수행해 상위 레이어 override 가 항상 베이스 뒤에 오게 한다
+    std::vector<const Stmt*> orderedStmts;
+    orderedStmts.reserve(program.size());
+    for (const StmtPtr& stmt : program) {
+        orderedStmts.push_back(stmt.get());
+    }
+    std::stable_sort(orderedStmts.begin(), orderedStmts.end(), [&](const Stmt* a, const Stmt* b) {
+        const int fa = a->name.file >= 0 ? a->name.file : a->token.file;
+        const int fb = b->name.file >= 0 ? b->name.file : b->token.file;
+        return context.FileLayer(fa) < context.FileLayer(fb);
+    });
+
+    auto collidesWith = [&](bool isPrivate, std::string_view ns, int file, std::string_view shortName,
+                            bool otherPrivate, std::string_view otherNs, int otherFile,
+                            std::string_view otherShort) -> bool {
+        if (shortName != otherShort) {
+            return false;
+        }
+        if (isPrivate) {
+            return otherFile == file;
+        }
+        if (otherPrivate) {
+            return otherFile == file;
+        }
+        return ns == otherNs;
+    };
 
     // 1단계: 전역 enum, record 를 먼저 모은다 (함수의 인자·반환 타입에서 쓸 수 있다)
-    for (const StmtPtr& stmt : program) {
+    for (const Stmt* stmt : orderedStmts) {
         if (stmt->kind != StmtKind::Enum && stmt->kind != StmtKind::Record) {
             continue;
         }
         const Token& name = stmt->name;
-        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr;
+        const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr ||
+                         (!stmt->isPrivate && ns.empty() && context.HasNamespace(name.text));
+        int prevFile = -1;
+        int prevLine = 0;
         for (const EnumInfo& en : context.enums) {
-            duplicate |= en.name == name.text;
+            const std::string_view oShort = en.shortName.empty() ? en.name : en.shortName;
+            if (collidesWith(stmt->isPrivate, ns, name.file, name.text, en.isPrivate, en.ns, en.declFile, oShort)) {
+                duplicate = true;
+                prevFile = en.declFile;
+                prevLine = en.declLine;
+                break;
+            }
         }
-        for (const RecordInfo& rec : context.records) {
-            duplicate |= rec.name == name.text;
+        if (!duplicate) {
+            for (const RecordInfo& rec : context.records) {
+                const std::string_view oShort = rec.shortName.empty() ? rec.name : rec.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, rec.isPrivate, rec.ns, rec.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = rec.declFile;
+                    prevLine = rec.declLine;
+                    break;
+                }
+            }
         }
         if (duplicate) {
-            context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
+            context.AddError(name, context.FormatDuplicateMessage(name.text, name, prevFile, prevLine));
             continue;
         }
         if (stmt->kind == StmtKind::Enum) {
-            context.enums.push_back(Compiler(context, nullptr).EvalEnum(*stmt));
+            EnumInfo en = Compiler(context, nullptr).EvalEnum(*stmt);
+            en.shortName = name.text;
+            en.ns = ns;
+            en.declFile = name.file;
+            en.declLine = name.line;
+            en.declLayer = context.FileLayer(name.file);
+            en.isPrivate = stmt->isPrivate;
+            en.name = context.MakeSymbolName(ns, name.text, stmt->isPrivate, name.file);
+            context.enums.push_back(std::move(en));
         } else {
-            context.records.push_back(Compiler(context, nullptr).EvalRecord(*stmt));
+            RecordInfo rec = Compiler(context, nullptr).EvalRecord(*stmt);
+            rec.shortName = name.text;
+            rec.ns = ns;
+            rec.declFile = name.file;
+            rec.declLine = name.line;
+            rec.declLayer = context.FileLayer(name.file);
+            rec.isPrivate = stmt->isPrivate;
+            rec.name = context.MakeSymbolName(ns, name.text, stmt->isPrivate, name.file);
+            context.records.push_back(std::move(rec));
         }
     }
 
     // 2단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
-    for (const StmtPtr& stmt : program) {
+    for (const Stmt* stmt : orderedStmts) {
         if (stmt->kind != StmtKind::Function) {
             continue;
         }
         const Token& name = stmt->name;
-        bool duplicate = IsBuiltinName(name.text);
-        for (const FunctionInfo& fn : context.functions) {
-            duplicate |= fn.name == name.text;
-        }
-        for (const EnumInfo& en : context.enums) {
-            duplicate |= en.name == name.text;
-        }
-        for (const RecordInfo& rec : context.records) {
-            duplicate |= rec.name == name.text;
-        }
-        if (duplicate || host.Find(name.text) || host.FindEnum(name.text)) {
-            context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
-            continue;
-        }
+        const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
+        const int curLayer = context.FileLayer(name.file);
+
         Compiler tc(context, nullptr);
+        tc.SetCurrentFile(name.file);
         std::vector<Type> params;
         for (const Param& param : stmt->params) {
             tc.ClearFailed();
-            params.push_back(tc.ResolveType(param.type, false, param.array));
+            params.push_back(tc.ResolveType(param.type, false, param.array, param.typeQualifier));
         }
         bool isVoid = stmt->token.kind == TokenKind::KwVoid && !stmt->arrayType;
         tc.ClearFailed();
-        Type retType = tc.ResolveType(stmt->token, true, stmt->arrayType);
-        context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
-                                     retType, isVoid, stmt.get()});
+        Type retType = tc.ResolveType(stmt->token, true, stmt->arrayType, stmt->typeQualifier);
+
+        if (stmt->isOverride) {
+            if (curLayer <= 0) {
+                context.AddError(name, std::format("override 는 상위 레이어(모드)에서만 쓸 수 있다: {}", name.text));
+                continue;
+            }
+            FunctionInfo* target = nullptr;
+            for (FunctionInfo& fn : context.functions) {
+                if (fn.script < 0 && !fn.isPrivate && fn.ns == ns &&
+                    (fn.shortName.empty() ? fn.name : fn.shortName) == name.text) {
+                    target = &fn;
+                    break;
+                }
+            }
+            if (!target) {
+                context.AddError(name, std::format("덮어쓸 함수가 없다: {}", name.text));
+                continue;
+            }
+            if (target->declLayer >= curLayer) {
+                context.AddError(name, std::format("같은 레이어에서 중복 override 할 수 없다: {}", name.text));
+                continue;
+            }
+            if (target->isVoid != isVoid || target->returns != retType || target->params != params) {
+                context.AddError(name, std::format("함수 {} 의 인자·반환 타입이 덮어쓰는 대상과 다르다", name.text));
+                continue;
+            }
+            target->decl = stmt;
+            target->declFile = name.file;
+            target->declLine = name.line;
+            target->declLayer = curLayer;
+            continue;
+        }
+
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr || host.FindEnum(name.text) != nullptr ||
+                         (!stmt->isPrivate && ns.empty() && context.HasNamespace(name.text));
+        int prevFile = -1;
+        int prevLine = 0;
+        for (const FunctionInfo& fn : context.functions) {
+            if (fn.script >= 0) continue;
+            const std::string_view oShort = fn.shortName.empty() ? fn.name : fn.shortName;
+            if (collidesWith(stmt->isPrivate, ns, name.file, name.text, fn.isPrivate, fn.ns, fn.declFile, oShort)) {
+                duplicate = true;
+                prevFile = fn.declFile;
+                prevLine = fn.declLine;
+                break;
+            }
+        }
+        if (!duplicate) {
+            for (const EnumInfo& en : context.enums) {
+                const std::string_view oShort = en.shortName.empty() ? en.name : en.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, en.isPrivate, en.ns, en.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = en.declFile;
+                    prevLine = en.declLine;
+                    break;
+                }
+            }
+        }
+        if (!duplicate) {
+            for (const RecordInfo& rec : context.records) {
+                const std::string_view oShort = rec.shortName.empty() ? rec.name : rec.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, rec.isPrivate, rec.ns, rec.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = rec.declFile;
+                    prevLine = rec.declLine;
+                    break;
+                }
+            }
+        }
+        if (duplicate) {
+            context.AddError(name, context.FormatDuplicateMessage(name.text, name, prevFile, prevLine));
+            continue;
+        }
+        const std::string_view fullName = context.MakeSymbolName(ns, name.text, stmt->isPrivate, name.file);
+        context.functions.push_back({fullName, static_cast<int>(context.functions.size()) + 1, std::move(params),
+                                     retType, isVoid, stmt, -1, name.text, ns, name.file, name.line, curLayer,
+                                     stmt->isPrivate});
     }
 
-    // 전역 상수, 상수 배열을 선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
-    for (const StmtPtr& stmt : program) {
+    // 전역 상수, 상수 배열을 레이어·선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
+    for (const Stmt* stmt : orderedStmts) {
         if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::ConstArray) {
             continue;
         }
         const Token& name = stmt->name;
-        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr;
-        for (const FunctionInfo& fn : context.functions) {
-            duplicate |= fn.name == name.text;
-        }
-        for (const ConstInfo& c : context.constants) {
-            duplicate |= c.name == name.text;
-        }
-        for (const ConstArrayInfo& a : context.arrays) {
-            duplicate |= a.name == name.text;
-        }
-        for (const EnumInfo& en : context.enums) {
-            duplicate |= en.name == name.text;
-        }
-        for (const RecordInfo& rec : context.records) {
-            duplicate |= rec.name == name.text;
-        }
-        if (duplicate) {
-            context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
+        const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
+        const int curLayer = context.FileLayer(name.file);
+
+        if (stmt->isOverride) {
+            if (curLayer <= 0) {
+                context.AddError(name, std::format("override 는 상위 레이어(모드)에서만 쓸 수 있다: {}", name.text));
+                continue;
+            }
+            if (stmt->kind == StmtKind::ConstArray) {
+                ConstArrayInfo* target = nullptr;
+                for (ConstArrayInfo& a : context.arrays) {
+                    if (!a.isPrivate && a.ns == ns &&
+                        (a.shortName.empty() ? a.name : a.shortName) == name.text) {
+                        target = &a;
+                        break;
+                    }
+                }
+                if (!target) {
+                    context.AddError(name, std::format("덮어쓸 상수 배열이 없다: {}", name.text));
+                    continue;
+                }
+                if (target->declLayer >= curLayer) {
+                    context.AddError(name, std::format("같은 레이어에서 중복 override 할 수 없다: {}", name.text));
+                    continue;
+                }
+                ConstArrayInfo next = Compiler(context, nullptr).EvalConstArray(*stmt, 0);
+                if (!next.invalid && !target->invalid &&
+                    (next.elementType != target->elementType || next.recordIndex != target->recordIndex)) {
+                    context.AddError(name, std::format("상수 배열 {} 의 타입이 덮어쓰는 대상과 다르다", name.text));
+                    continue;
+                }
+                target->arrayIndex = next.arrayIndex;
+                target->length = next.length;
+                target->rowStart = next.rowStart;
+                target->invalid = next.invalid;
+                target->declFile = name.file;
+                target->declLine = name.line;
+                target->declLayer = curLayer;
+                continue;
+            }
+            ConstInfo* target = nullptr;
+            for (ConstInfo& c : context.constants) {
+                if (!c.isPrivate && c.ns == ns &&
+                    (c.shortName.empty() ? c.name : c.shortName) == name.text) {
+                    target = &c;
+                    break;
+                }
+            }
+            if (!target) {
+                context.AddError(name, std::format("덮어쓸 상수가 없다: {}", name.text));
+                continue;
+            }
+            if (target->declLayer >= curLayer) {
+                context.AddError(name, std::format("같은 레이어에서 중복 override 할 수 없다: {}", name.text));
+                continue;
+            }
+            Type constType;
+            Value val = Compiler(context, nullptr).EvalConst(*stmt, nullptr, &constType);
+            if (constType != target->type) {
+                context.AddError(name, std::format("상수 {} 의 타입이 덮어쓰는 대상과 다르다", name.text));
+                continue;
+            }
+            target->value = val;
+            target->declFile = name.file;
+            target->declLine = name.line;
+            target->declLayer = curLayer;
             continue;
         }
+
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr ||
+                         (!stmt->isPrivate && ns.empty() && context.HasNamespace(name.text));
+        int prevFile = -1;
+        int prevLine = 0;
+        for (const FunctionInfo& fn : context.functions) {
+            if (fn.script >= 0) continue;
+            const std::string_view oShort = fn.shortName.empty() ? fn.name : fn.shortName;
+            if (collidesWith(stmt->isPrivate, ns, name.file, name.text, fn.isPrivate, fn.ns, fn.declFile, oShort)) {
+                duplicate = true;
+                prevFile = fn.declFile;
+                prevLine = fn.declLine;
+                break;
+            }
+        }
+        if (!duplicate) {
+            for (const ConstInfo& c : context.constants) {
+                const std::string_view oShort = c.shortName.empty() ? c.name : c.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, c.isPrivate, c.ns, c.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = c.declFile;
+                    prevLine = c.declLine;
+                    break;
+                }
+            }
+        }
+        if (!duplicate) {
+            for (const ConstArrayInfo& a : context.arrays) {
+                const std::string_view oShort = a.shortName.empty() ? a.name : a.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, a.isPrivate, a.ns, a.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = a.declFile;
+                    prevLine = a.declLine;
+                    break;
+                }
+            }
+        }
+        if (!duplicate) {
+            for (const EnumInfo& en : context.enums) {
+                const std::string_view oShort = en.shortName.empty() ? en.name : en.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, en.isPrivate, en.ns, en.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = en.declFile;
+                    prevLine = en.declLine;
+                    break;
+                }
+            }
+        }
+        if (!duplicate) {
+            for (const RecordInfo& rec : context.records) {
+                const std::string_view oShort = rec.shortName.empty() ? rec.name : rec.shortName;
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, rec.isPrivate, rec.ns, rec.declFile, oShort)) {
+                    duplicate = true;
+                    prevFile = rec.declFile;
+                    prevLine = rec.declLine;
+                    break;
+                }
+            }
+        }
+        if (duplicate) {
+            context.AddError(name, context.FormatDuplicateMessage(name.text, name, prevFile, prevLine));
+            continue;
+        }
+        const std::string_view fullName = context.MakeSymbolName(ns, name.text, stmt->isPrivate, name.file);
         if (stmt->kind == StmtKind::ConstArray) {
-            context.arrays.push_back(Compiler(context, nullptr).EvalConstArray(*stmt, 0));
+            ConstArrayInfo arr = Compiler(context, nullptr).EvalConstArray(*stmt, 0);
+            arr.name = fullName;
+            arr.shortName = name.text;
+            arr.ns = ns;
+            arr.declFile = name.file;
+            arr.declLine = name.line;
+            arr.declLayer = curLayer;
+            arr.isPrivate = stmt->isPrivate;
+            context.arrays.push_back(std::move(arr));
         } else {
             Type constType;
             Value val = Compiler(context, nullptr).EvalConst(*stmt, nullptr, &constType);
-            context.constants.push_back({name.text, constType, val, 0});
+            context.constants.push_back({fullName, constType, val, 0, name.text, ns, name.file, name.line, curLayer,
+                                         stmt->isPrivate});
         }
     }
 
-    // 스크립트도 먼저 모은다. 이름, 필드, 상태 이름을 알아야 핸들러를 컴파일할 수 있다.
-    // 상속할 스크립트는 선언 순서와 상관없이 찾는다
-    std::vector<const Stmt*> scriptDecls;
-    for (const StmtPtr& stmt : program) {
-        if (stmt->kind == StmtKind::Script) {
-            scriptDecls.push_back(stmt.get());
+    // 스크립트도 먼저 모은다. 기본 선언 뒤에 상위 레이어 override script 패치를 붙여 둔다
+    std::vector<ScriptEntry> scriptEntries;
+    for (const Stmt* stmt : orderedStmts) {
+        if (stmt->kind != StmtKind::Script) {
+            continue;
         }
+        const Token& name = stmt->name;
+        const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
+        const int curLayer = context.FileLayer(name.file);
+        if (stmt->isOverride) {
+            if (curLayer <= 0) {
+                context.AddError(name, std::format("override 는 상위 레이어(모드)에서만 쓸 수 있다: {}", name.text));
+                continue;
+            }
+            if (!stmt->base.text.empty()) {
+                context.AddError(stmt->base, "override script 에는 상속(: Base)을 적을 수 없다");
+                continue;
+            }
+            ScriptEntry* target = nullptr;
+            for (ScriptEntry& entry : scriptEntries) {
+                if (!entry.isPrivate && entry.ns == ns && entry.shortName == name.text) {
+                    target = &entry;
+                    break;
+                }
+            }
+            if (!target) {
+                context.AddError(name, std::format("덮어쓸 스크립트가 없다: {}", name.text));
+                continue;
+            }
+            if (target->lastLayer >= curLayer) {
+                context.AddError(name, std::format("같은 레이어에서 중복 override 할 수 없다: {}", name.text));
+                continue;
+            }
+            target->overrides.push_back(stmt);
+            target->lastLayer = curLayer;
+            continue;
+        }
+        scriptEntries.push_back({stmt, {}, name.text, ns, name.file, name.line, curLayer, stmt->isPrivate});
     }
-    for (const Stmt* decl : scriptDecls) {
-        CollectScript(context, *decl, scriptDecls);
+    for (const ScriptEntry& entry : scriptEntries) {
+        CollectScript(context, entry, scriptEntries);
     }
 
     // 함수를 다 모았으니 어느 함수가 멈출 수 있는지 정한다(update·exit 에서 부르는 것을 막는 데 쓴다)
@@ -588,18 +898,21 @@ CompileResult CompileSource(std::string_view source, StringPool& strings, const 
 
 CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const Host& host,
                              const CompileOptions& options) {
-    return detail::CompileProgramWithFiles(program, {}, strings, host, options);
+    return detail::CompileProgramWithFiles(program, {}, {}, strings, host, options);
 }
 
 CompileResult CompileUnits(std::span<const SourceUnit> units, StringPool& strings, const Host& host,
                            const CompileOptions& options) {
     std::vector<StmtPtr> combined;
     std::vector<std::string> files;
+    std::vector<int> fileLayers;
     files.reserve(units.size());
+    fileLayers.reserve(units.size());
     std::vector<Diagnostic> parseDiagnostics;
 
     for (size_t i = 0; i < units.size(); i++) {
         files.push_back(units[i].name);
+        fileLayers.push_back(units[i].layer);
         std::vector<Token> tokens = Lex(units[i].source, static_cast<int>(i));
         Parser parser(std::move(tokens), units[i].name);
         std::vector<StmtPtr> stmts = parser.Program();
@@ -617,7 +930,7 @@ CompileResult CompileUnits(std::span<const SourceUnit> units, StringPool& string
     if (!parseDiagnostics.empty()) {
         return CompileResult{nullptr, std::move(parseDiagnostics)};
     }
-    return detail::CompileProgramWithFiles(combined, std::move(files), strings, host, options);
+    return detail::CompileProgramWithFiles(combined, std::move(files), std::move(fileLayers), strings, host, options);
 }
 
 }  // namespace loom

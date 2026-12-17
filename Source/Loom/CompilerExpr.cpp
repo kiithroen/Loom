@@ -30,31 +30,42 @@ Callee Compiler::CheckedCall(const Expr& call) {
             return {};
         }
     } else if (call.left->kind == ExprKind::Member) {
-        Type receiver = TypeOf(*call.left->left);
-        if (failed_) {
-            return {};
+        if (call.left->left->kind == ExprKind::Name && IsVisibleNamespace(call.left->left->token.text)) {
+            name = call.left->token;
+            const std::string_view ns = call.left->left->token.text;
+            const FunctionInfo* fn = LookupFunction(module_, name.text, -1, currentFile_, ns);
+            if (!fn) {
+                Fail(name, std::format("선언하지 않은 함수다: {}.{}", ns, name.text));
+                return {};
+            }
+            callee = Callee{fn->name, false, fn->index, fn->params, false, fn->returns, fn->isVoid, false, false, false, fn};
+        } else {
+            Type receiver = TypeOf(*call.left->left);
+            if (failed_) {
+                return {};
+            }
+            if (receiver != StaticType::Object) {
+                Fail(call.token, "호출할 수 없는 대상이다");
+                return {};
+            }
+            name = call.left->token;
+            int index = module_.host.IndexOfObjectMember(name.text);
+            if (index < 0) {
+                Fail(name, std::format("object 에 없는 메서드다: {}", name.text));
+                return {};
+            }
+            const HostFunction& fn = module_.host.At(index);
+            Callee c{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
+                     true, nullptr, fn.formatParam};
+            for (HostType param : fn.params) {
+                c.params.push_back(FromHostType(param));
+            }
+            if (fn.returns) {
+                c.returns = FromHostType(*fn.returns);
+            }
+            callee = std::move(c);
+            hasReceiver = true;
         }
-        if (receiver != StaticType::Object) {
-            Fail(call.token, "호출할 수 없는 대상이다");
-            return {};
-        }
-        name = call.left->token;
-        int index = module_.host.IndexOfObjectMember(name.text);
-        if (index < 0) {
-            Fail(name, std::format("object 에 없는 메서드다: {}", name.text));
-            return {};
-        }
-        const HostFunction& fn = module_.host.At(index);
-        Callee c{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
-                 true, nullptr, fn.formatParam};
-        for (HostType param : fn.params) {
-            c.params.push_back(FromHostType(param));
-        }
-        if (fn.returns) {
-            c.returns = FromHostType(*fn.returns);
-        }
-        callee = std::move(c);
-        hasReceiver = true;
     } else {
         Fail(call.token, "호출할 수 없는 대상이다");
         return {};
@@ -388,13 +399,43 @@ Type Compiler::ComputeType(const Expr& e) {
         }
         case ExprKind::Member: {
             if (e.left->kind == ExprKind::Name) {
+                if (IsVisibleNamespace(e.left->token.text)) {
+                    const std::string_view ns = e.left->token.text;
+                    if (const ConstInfo* c = module_.FindGlobalConst(e.token.text, currentFile_, ns)) {
+                        return c->type;
+                    }
+                    if (const ConstArrayInfo* arr = module_.FindGlobalConstArray(e.token.text, currentFile_, ns)) {
+                        return ArrayOf(arr->recordIndex >= 0 ? Type{StaticType::Record, arr->recordIndex} : arr->elementType);
+                    }
+                    if (module_.FindEnum(e.token.text, currentFile_, ns)) {
+                        Fail(e.token, std::format("enum 이름은 단독으로 쓸 수 없다: {}.{}", ns, e.token.text));
+                        return StaticType::Int;
+                    }
+                    Fail(e.token, std::format("{} 에 없는 멤버다: {}", ns, e.token.text));
+                    return StaticType::Int;
+                }
                 if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
                     if (!en->FindMember(e.token.text)) {
                         Fail(e.token, std::format("{} 에 없는 멤버다: {}", en->name, e.token.text));
                     }
-                    return {StaticType::Enum, module_.FindEnumIndex(en->name)};
+                    return {StaticType::Enum, module_.FindEnumIndex(e.left->token.text, currentFile_)};
                 }
                 if (FindConstArray(e.left->token.text)) {
+                    if (e.token.text != "Length") {
+                        Fail(e.token, std::format("상수 배열에 없는 멤버다: {}", e.token.text));
+                    }
+                    return StaticType::Int;
+                }
+            } else if (e.left->kind == ExprKind::Member && e.left->left->kind == ExprKind::Name &&
+                       IsVisibleNamespace(e.left->left->token.text)) {
+                const std::string_view ns = e.left->left->token.text;
+                if (const EnumInfo* en = module_.FindEnum(e.left->token.text, currentFile_, ns)) {
+                    if (!en->FindMember(e.token.text)) {
+                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", en->name, e.token.text));
+                    }
+                    return {StaticType::Enum, module_.FindEnumIndex(e.left->token.text, currentFile_, ns)};
+                }
+                if (module_.FindGlobalConstArray(e.left->token.text, currentFile_, ns)) {
                     if (e.token.text != "Length") {
                         Fail(e.token, std::format("상수 배열에 없는 멤버다: {}", e.token.text));
                     }
@@ -459,24 +500,29 @@ Type Compiler::ComputeType(const Expr& e) {
             return StaticType::Int;
         }
         case ExprKind::Index: {
+            const ConstArrayInfo* directArr = nullptr;
             if (e.left->kind == ExprKind::Name) {
-                if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
-                    if (arr->invalid) {
-                        return StaticType::Int;
-                    }
-                    Type idxType = TypeOf(*e.right);
-                    if (!IsIntLike(idxType)) {
-                        Fail(e.right->token,
-                             std::format("배열 첨자는 int 여야 한다(받은 값: {})", TypeName(idxType)));
-                    } else if (std::optional<Value> idx = ConstantValue(*e.right)) {
-                        if (idx->integer < 0 || static_cast<size_t>(idx->integer) >= arr->length) {
-                            Fail(e.right->token,
-                                 std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx->integer,
-                                             arr->length));
-                        }
-                    }
-                    return arr->recordIndex >= 0 ? Type{StaticType::Record, arr->recordIndex} : arr->elementType;
+                directArr = FindConstArray(e.left->token.text);
+            } else if (e.left->kind == ExprKind::Member && e.left->left->kind == ExprKind::Name &&
+                       IsVisibleNamespace(e.left->left->token.text)) {
+                directArr = module_.FindGlobalConstArray(e.left->token.text, currentFile_, e.left->left->token.text);
+            }
+            if (directArr) {
+                if (directArr->invalid) {
+                    return StaticType::Int;
                 }
+                Type idxType = TypeOf(*e.right);
+                if (!IsIntLike(idxType)) {
+                    Fail(e.right->token,
+                         std::format("배열 첨자는 int 여야 한다(받은 값: {})", TypeName(idxType)));
+                } else if (std::optional<Value> idx = ConstantValue(*e.right)) {
+                    if (idx->integer < 0 || static_cast<size_t>(idx->integer) >= directArr->length) {
+                        Fail(e.right->token,
+                             std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx->integer,
+                                         directArr->length));
+                    }
+                }
+                return directArr->recordIndex >= 0 ? Type{StaticType::Record, directArr->recordIndex} : directArr->elementType;
             }
             // 상수 배열 이름이 아닌 표 참조(변수·인자·호출·삼항)는 실행 중에 INDEX 로 읽는다. 범위는 VM 이 본다
             Type array = TypeOf(*e.left);
@@ -766,8 +812,13 @@ void Compiler::CompileInto(const Expr& e, int target) {
             return;
         }
         case ExprKind::Index: {
-            const ConstArrayInfo* arr =
-                e.left->kind == ExprKind::Name ? FindConstArray(e.left->token.text) : nullptr;
+            const ConstArrayInfo* arr = nullptr;
+            if (e.left->kind == ExprKind::Name) {
+                arr = FindConstArray(e.left->token.text);
+            } else if (e.left->kind == ExprKind::Member && e.left->left->kind == ExprKind::Name &&
+                       IsVisibleNamespace(e.left->left->token.text)) {
+                arr = module_.FindGlobalConstArray(e.left->token.text, currentFile_, e.left->left->token.text);
+            }
             // 표 참조: 표와 첨자를 각자 레지스터에 두고 INDEX 하나. 지역 변수 target 에는 마지막 명령만 쓴다
             if (!arr) {
                 int mark = freeRegister_;

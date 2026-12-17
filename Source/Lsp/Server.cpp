@@ -884,9 +884,15 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
             layerDirs.push_back(entry.baseDir);
         }
         layerDirs.push_back(entry.dir);
-        std::vector<std::vector<FolderEntry>> layers;
-        for (const std::string& layerDir : layerDirs) {
-            std::vector<FolderEntry>& listed = layers.emplace_back();
+        struct LspLayerEntry {
+            std::filesystem::path path;
+            std::string name;
+            int layer = 0;
+        };
+        std::vector<std::vector<LspLayerEntry>> layers;
+        for (size_t layerIdx = 0; layerIdx < layerDirs.size(); layerIdx++) {
+            const std::string& layerDir = layerDirs[layerIdx];
+            std::vector<FolderEntry> listed;
             std::string listError;
             ListFolderFiles(ToFsPath(layerDir), ".loom", "스크립트", listed, listError);
             const std::string dirKey = PathKey(layerDir) + "/";
@@ -903,23 +909,47 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
                     listed.push_back({ToFsPath(doc.path), rel});
                 }
             }
+            std::vector<LspLayerEntry>& dst = layers.emplace_back();
+            dst.reserve(listed.size());
+            const int layerNum = entry.baseDir.empty() ? 0 : static_cast<int>(layerIdx);
+            for (FolderEntry& f : listed) {
+                dst.push_back({std::move(f.path), std::move(f.name), layerNum});
+            }
         }
-        for (const FolderEntry& item : OverlayByName(std::move(layers))) {
+        std::vector<int> pathLayers;
+        for (const LspLayerEntry& item : OverlayByName(std::move(layers))) {
             paths.push_back(FromFsPath(item.path));
+            pathLayers.push_back(item.layer);
         }
-    }
-    std::vector<Project::FileInput> inputs;
-    for (const std::string& path : paths) {
-        Project::FileInput input{path, {}};
-        auto doc = docs_.find(PathKey(path));
-        if (doc != docs_.end()) {
-            input.text = doc->second.text;
-        } else if (!ReadFileText(path, input.text)) {
-            continue;
+        std::vector<Project::FileInput> inputs;
+        for (size_t i = 0; i < paths.size(); i++) {
+            Project::FileInput input{paths[i], {}, pathLayers[i]};
+            auto doc = docs_.find(PathKey(paths[i]));
+            if (doc != docs_.end()) {
+                input.text = doc->second.text;
+            } else if (!ReadFileText(paths[i], input.text)) {
+                continue;
+            }
+            inputs.push_back(std::move(input));
         }
-        inputs.push_back(std::move(input));
+        entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
+        goto post_build;
     }
-    entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
+    {
+        std::vector<Project::FileInput> inputs;
+        for (const std::string& path : paths) {
+            Project::FileInput input{path, {}, 0};
+            auto doc = docs_.find(PathKey(path));
+            if (doc != docs_.end()) {
+                input.text = doc->second.text;
+            } else if (!ReadFileText(path, input.text)) {
+                continue;
+            }
+            inputs.push_back(std::move(input));
+        }
+        entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
+    }
+post_build:
     // 호스트 함수의 설명은 C++ 등록 자리 위의 주석에서 가져온다
     if (!entry.manifestPath.empty()) {
         for (int i = 0; i < entry.project.SymbolCount(); i++) {

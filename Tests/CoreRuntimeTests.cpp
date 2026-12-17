@@ -551,9 +551,13 @@ static bool TestLoadDirectoryMods(std::string& reason) {
     loom::AddStandardLibrary(fresh.Host());
     err.clear();
     if (!fresh.LoadDirectory(base, err, 60, loom::ReadFolderFiles, brokenMods) || !fresh.Module() ||
-        fresh.Module()->FindScript("Walker") < 0 || fresh.Module()->FindScript("WalkerA") >= 0 ||
+        fresh.Module()->FindScript("WalkerA") < 0 || fresh.Module()->FindScript("Bad") >= 0 ||
         err.find("모드를 빼고") == std::string::npos || err.find("Bad.loom") == std::string::npos) {
-        return fail("첫 로드에서 깨진 모드는 빼고 기본 폴더만 읽은 뒤 모드 오류를 남겨야 한다: " + err);
+        return fail("첫 로드에서 정상 모드(A)는 살리고 깨진 모드(C)만 격리해야 한다: " + err);
+    }
+    const loom::ScriptLoadReport& rep = fresh.LastLoadReport();
+    if (!rep.ok || !rep.anyModFailed || rep.mods.size() != 2 || !rep.mods[0].loaded || rep.mods[1].loaded) {
+        return fail("LastLoadReport 가 모드별 격리 상태를 정확히 담아야 한다");
     }
     fs::remove_all(root, ec);
     return true;
@@ -1483,6 +1487,283 @@ script Caller {
     return true;
 }
 
+// namespace + private 격리, 한정 호출/상수/배열/enum/record/상속/효과 추론을 검증한다
+static bool TestNamespaceAndPrivate(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    int64_t lastSum = 0;
+    host.Bind("Record(v)", [&](int64_t v) { lastSum = v; });
+
+    const std::string baseSrc = R"(
+script BaseMob {
+    int hp = 10;
+    initial state Idle { }
+}
+private const int SECRET = 100;
+private int LocalMul(int x) { return x * 2; }
+)";
+    const std::string modASrc = R"(
+namespace ModA;
+enum Kind { Fast = 3, Heavy = 7 }
+record Stat { int dmg; }
+const int BONUS = 5;
+const int[] TABLE = { 10, 20, 30 };
+private const int SECRET = 1;
+private int LocalMul(int x) { return x + SECRET; }
+int Compute(Kind k) { return LocalMul(BONUS) + k + TABLE[1] + TABLE.Length; }
+void SlowHelper() { wait 1; }
+script Laser : BaseMob {
+    int dmg = BONUS;
+    initial state Ready { }
+}
+)";
+    const std::string modBSrc = R"(
+namespace ModB;
+enum Kind { Fast = 9 }
+const int BONUS = 40;
+private const int SECRET = 2;
+private int LocalMul(int x) { return x + SECRET; }
+int Compute() { return LocalMul(BONUS); }
+script Laser : ModA.Laser {
+    initial state Ready { }
+}
+)";
+    const std::string mainSrc = R"(
+const ModA.Stat S = { dmg = ModA.BONUS };
+script Runner {
+    initial state Go {
+        enter {
+            ModA.Stat s = S;
+            Record(ModA.Compute(ModA.Kind.Heavy) + ModB.Compute() + ModA.TABLE[2] + s.dmg);
+        }
+    }
+}
+)";
+    const std::vector<loom::SourceUnit> units{
+        {"Base.loom", baseSrc, 0},
+        {"ModA.loom", modASrc, 1},
+        {"ModB.loom", modBSrc, 2},
+        {"Main.loom", mainSrc, 2},
+    };
+    loom::StringPool strings;
+    loom::CompileResult res = loom::CompileUnits(units, strings, host);
+    if (!res.module) {
+        reason = "namespace/private 컴파일 실패: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
+        return false;
+    }
+    if (res.module->FindScript("ModA.Laser") < 0 || res.module->FindScript("ModB.Laser") < 0) {
+        reason = "네임스페이스 스크립트 정규 이름이 등록되어야 한다";
+        return false;
+    }
+    if (res.module->FindConstant("SECRET") != nullptr) {
+        reason = "private 상수는 Module::constants 로 내보내면 안 된다";
+        return false;
+    }
+    auto sched = loom::Scheduler::Create(*res.module, host, strings);
+    sched->SpawnScript("Runner");
+    sched->Tick();
+    // ModA.Compute(7) = (5+1)+7+20+3 = 36, ModB.Compute() = 40+2 = 42, ModA.TABLE[2] = 30, s.dmg = 5 -> 113
+    if (lastSum != 113) {
+        reason = "namespace/private 계산 결과가 다르다: " + std::to_string(lastSum);
+        return false;
+    }
+
+    // 다른 파일에서 private 접근 금지 확인
+    const std::string badPriv = "Record(ModA.SECRET);";
+    const std::vector<loom::SourceUnit> badPrivUnits{{"ModA.loom", modASrc, 1}, {"Bad.loom", badPriv, 0}};
+    loom::StringPool s2;
+    if (loom::CompileUnits(badPrivUnits, s2, host).module != nullptr) {
+        reason = "다른 파일에서 private 심볼 접근이 막혀야 한다";
+        return false;
+    }
+
+    // 한정 호출 ModA.SlowHelper() 도 update 에서 멈춤 효과 추론에 걸려야 한다
+    const std::string badEffect = R"(
+script BadUp {
+    initial state S {
+        update { ModA.SlowHelper(); }
+    }
+}
+)";
+    const std::vector<loom::SourceUnit> badEffUnits{{"ModA.loom", modASrc, 1}, {"BadEff.loom", badEffect, 0}};
+    loom::StringPool s3;
+    if (loom::CompileUnits(badEffUnits, s3, host).module != nullptr) {
+        reason = "네임스페이스 한정 호출의 wait 효과 추론이 update 에서 막혀야 한다";
+        return false;
+    }
+    return true;
+}
+
+// 상위 레이어 override const / const[] / fn / script 및 체이닝·오류 검사를 검증한다
+static bool TestOverrideLayers(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    int64_t outVal = 0;
+    host.Bind("Emit(v)", [&](int64_t v) { outVal = v; });
+
+    const std::string baseSrc = R"(
+const int BASE_DMG = 10;
+const int[] STEPS = { 1, 2 };
+int Calc(int x) { return x + BASE_DMG; }
+script Boss {
+    int hp = 100;
+    int armor = 5;
+    initial state Idle {
+        enter { Emit(hp + armor + Calc(STEPS[1])); }
+    }
+}
+script MiniBoss : Boss {
+    initial state Idle {
+        enter { Emit(hp * 10 + armor); }
+    }
+}
+)";
+    // 파일명이 알파벳상 Base 보다 앞서더라도 layer 1/2 가 베이스 뒤에 적용되어야 한다
+    const std::string mod1Src = R"(
+override const int BASE_DMG = 25;
+override const int[] STEPS = { 3, 4, 5 };
+override int Calc(int x) { return x * 2 + BASE_DMG; }
+override script Boss {
+    int hp = 200;
+}
+)";
+    const std::string mod2Src = R"(
+override script Boss {
+    int armor = 15;
+}
+)";
+    const std::vector<loom::SourceUnit> units{
+        {"A_Mod1.loom", mod1Src, 1},
+        {"B_Mod2.loom", mod2Src, 2},
+        {"Z_Base.loom", baseSrc, 0},
+    };
+    loom::StringPool strings;
+    loom::CompileResult res = loom::CompileUnits(units, strings, host);
+    if (!res.module) {
+        reason = "override 컴파일 실패: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
+        return false;
+    }
+    auto sched = loom::Scheduler::Create(*res.module, host, strings);
+    sched->SpawnScript("Boss");
+    sched->Tick();
+    // hp=200, armor=15, Calc(STEPS[1]=4) = 4*2 + 25 = 33 -> 248
+    if (outVal != 248) {
+        reason = "override 결과가 다르다: " + std::to_string(outVal);
+        return false;
+    }
+    // 자식 MiniBoss 도 조상 Boss 의 override(hp=200, armor=15)를 상속해야 한다 -> 2015
+    sched->SpawnScript("MiniBoss");
+    sched->Tick();
+    if (outVal != 2015) {
+        reason = "조상 override 가 자식에 반영되지 않았다: " + std::to_string(outVal);
+        return false;
+    }
+
+    // layer 0 에서 override 사용 시 오류
+    const std::string badLayer0 = "const int X = 1;\noverride const int X = 2;\n";
+    loom::StringPool s2;
+    if (loom::CompileSource(badLayer0, s2, host).module != nullptr) {
+        reason = "layer 0 에서의 override 가 막혀야 한다";
+        return false;
+    }
+    return true;
+}
+
+// 서로 다른 파일에서 심볼 이름이 겹칠 때 최초 정의 위치가 진단에 포함되는지 검증한다
+static bool TestDuplicateOriginDiag(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    const std::string a = "script Shared {\n    initial state Idle {}\n}\n";
+    const std::string b = "\nscript Shared {\n    initial state Idle {}\n}\n";
+    const std::vector<loom::SourceUnit> units{{"Mods/A/Scripts/One.loom", a, 1}, {"Mods/B/Scripts/Two.loom", b, 2}};
+    loom::StringPool strings;
+    loom::CompileResult res = loom::CompileUnits(units, strings, host);
+    if (res.module || res.diagnostics.empty()) {
+        reason = "중복 스크립트 오류가 나야 한다";
+        return false;
+    }
+    const std::string& msg = res.diagnostics[0].message;
+    if (msg.find("먼저 정의: Mods/A/Scripts/One.loom:1") == std::string::npos) {
+        reason = "최초 정의 파일과 줄 번호가 누락되었다: " + msg;
+        return false;
+    }
+    return true;
+}
+
+// OverlayByName 의 대소문자 자동 매칭과 CaseCollisionWarning 기록을 검증한다
+static bool TestOverlayCaseWarning(std::string& reason) {
+    struct Item {
+        std::string name;
+        int val = 0;
+    };
+    std::vector<std::vector<Item>> layers{
+        {{"Chips/ChipFrost.loom", 1}},
+        {{"Chips/chipfrost.loom", 2}},
+    };
+    std::vector<loom::CaseCollisionWarning> warnings;
+    const std::vector<Item> merged = loom::OverlayByName(std::move(layers), &warnings);
+    if (merged.size() != 1 || merged[0].name != "Chips/ChipFrost.loom" || merged[0].val != 2) {
+        reason = "대소문자만 다른 파일이 정규 경로로 덮어써져야 한다";
+        return false;
+    }
+    if (warnings.size() != 1 || warnings[0].canonicalName != "Chips/ChipFrost.loom" ||
+        warnings[0].incomingName != "Chips/chipfrost.loom" || warnings[0].incomingLayer != 1) {
+        reason = "CaseCollisionWarning 이 정확히 기록되어야 한다";
+        return false;
+    }
+    return true;
+}
+
+// 모드 3개 중 중간 모드만 충돌/오류가 날 때 1·3번 모드는 살아남고 2번만 격리되는지 검증한다
+static bool TestLoadDirectoryIsolation(std::string& reason) {
+    const fs::path root = fs::temp_directory_path() / "loom_isolation_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path base = root / "Scripts";
+    const fs::path mod1 = root / "Mods" / "M1" / "Scripts";
+    const fs::path mod2 = root / "Mods" / "M2" / "Scripts";
+    const fs::path mod3 = root / "Mods" / "M3" / "Scripts";
+    for (const fs::path& d : {base, mod1, mod2, mod3}) {
+        fs::create_directories(d, ec);
+    }
+    auto writeFile = [](const fs::path& p, std::string_view s) {
+        std::ofstream f(p, std::ios::binary | std::ios::trunc);
+        f.write(s.data(), static_cast<std::streamsize>(s.size()));
+    };
+    writeFile(base / "Core.loom", "script Core { initial state Idle {} }\n");
+    writeFile(mod1 / "Alpha.loom", "script Alpha { initial state Idle {} }\n");
+    writeFile(mod2 / "Clash.loom", "script Alpha { initial state Idle {} }\n");  // mod1 과 이름 충돌
+    writeFile(mod3 / "Gamma.loom", "script Gamma { initial state Idle {} }\n");
+
+    loom::ScriptRuntime rt;
+    loom::AddStandardLibrary(rt.Host());
+    loom::ScriptLoadReport rep;
+    const std::vector<fs::path> mods{mod1, mod2, mod3};
+    if (!rt.LoadDirectoryWithReport(base, mods, rep, 60, loom::ReadFolderFiles, true)) {
+        fs::remove_all(root, ec);
+        reason = "격리 로드가 실패했다: " + rep.error;
+        return false;
+    }
+    if (!rep.ok || !rep.anyModFailed || rep.mods.size() != 3 || !rep.mods[0].loaded || rep.mods[1].loaded ||
+        !rep.mods[2].loaded) {
+        fs::remove_all(root, ec);
+        reason = "M1·M3 만 로드되고 M2 만 격리되어야 한다";
+        return false;
+    }
+    if (rt.Module()->FindScript("Alpha") < 0 || rt.Module()->FindScript("Gamma") < 0) {
+        fs::remove_all(root, ec);
+        reason = "정상 모드의 스크립트가 모듈에 남아야 한다";
+        return false;
+    }
+    if (rep.mods[1].error.find("먼저 정의:") == std::string::npos) {
+        fs::remove_all(root, ec);
+        reason = "격리된 모드의 오류에 최초 정의 위치가 포함되어야 한다: " + rep.mods[1].error;
+        return false;
+    }
+    fs::remove_all(root, ec);
+    return true;
+}
+
 }  // namespace
 
 void RunCoreRuntimeTests(int& passed, int& failed) {
@@ -1501,6 +1782,11 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
     RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);
     RunTest("Api/load_directory_mods", TestLoadDirectoryMods, passed, failed);
+    RunTest("Api/namespace_and_private", TestNamespaceAndPrivate, passed, failed);
+    RunTest("Api/override_layers", TestOverrideLayers, passed, failed);
+    RunTest("Api/duplicate_origin_diag", TestDuplicateOriginDiag, passed, failed);
+    RunTest("Api/overlay_case_warning", TestOverlayCaseWarning, passed, failed);
+    RunTest("Api/load_directory_isolation", TestLoadDirectoryIsolation, passed, failed);
     RunTest("Api/runtime_error_sink", TestRuntimeErrorSink, passed, failed);
     RunTest("Scheduler/flush_inside_tick", TestFlushEventsInsideTick, passed, failed);
 }

@@ -1438,6 +1438,7 @@ void Project::Build(std::vector<FileInput> files, const Host& host, int tickRate
         auto f = std::make_unique<SourceFile>();
         f->path = std::move(files[i].path);
         f->text = std::move(files[i].text);
+        f->layer = files[i].layer;
         f->tokens = Lex(f->text, static_cast<int>(i));
         Parser parser(f->tokens, f->path);
         f->ast = parser.Program();
@@ -1554,7 +1555,7 @@ std::vector<Diagnostic> Project::Compile() const {
     std::vector<SourceUnit> units;
     units.reserve(files_.size());
     for (const auto& f : files_) {
-        units.push_back({f->path, f->text});
+        units.push_back({f->path, f->text, f->layer});
     }
     if (units.empty()) {
         return {};

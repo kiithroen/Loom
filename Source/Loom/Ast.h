@@ -79,6 +79,7 @@ enum class StmtKind {
     Emit,       // emit Arrived;   시그널을 켠다
     Watch,      // watch (c) { … } else …   c 가 참이 되면 몸통을 끊는다
     Defer,      // defer 문장;   둘러싼 블록을 나갈 때(끊길 때 포함) 돈다
+    Namespace,  // namespace 이름;   파일 단위 네임스페이스 선언(파일 맨 앞에 한 번)
 };
 
 // 함수의 인자 하나
@@ -86,6 +87,7 @@ struct Param {
     Token type;  // 타입 키워드(int float bool string var) 또는 record·enum 이름
     Token name;
     bool array = false;  // 타입 뒤에 [] 를 붙였다(상수 배열을 가리키는 표 참조, int[] offs)
+    Token typeQualifier{};  // 한정 타입(Ns.Type)의 네임스페이스 이름. 없으면 비어 있다
 };
 
 struct Stmt;
@@ -106,8 +108,12 @@ struct Stmt {
     std::vector<Param> params;  // Function 의 인자. token 은 반환 타입 키워드(void 포함)
     std::vector<ExprPtr> cases; // Case 섹션의 라벨 식 목록(nullptr 은 default)
     Token base{};               // Script 가 상속하는 스크립트 이름. 상속하지 않으면 text 가 비어 있다
+    Token baseQualifier{};      // Script 상속 대상이 한정 이름(Ns.Base)일 때의 네임스페이스 이름
+    Token typeQualifier{};      // Var·Const·ConstArray·Function 반환 타입이 한정 이름(Ns.Type)일 때의 네임스페이스 이름
     std::vector<Token> names;   // Ignore 의 이벤트 이름들
     bool arrayType = false;     // Var 의 타입·Function 의 반환 타입 뒤에 [] 를 붙였다(token 은 요소 타입)
+    bool isPrivate = false;     // 파일 비공개(private) 맨 바깥 선언
+    bool isOverride = false;    // 상위 레이어 덮어쓰기(override) 맨 바깥 선언
 };
 
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다

@@ -105,9 +105,9 @@ raylib 없이 돌아 `*_sim` 과 헤드리스 테스트도 쓸 수 있다.
 
 ## 모드
 
-- 모드는 게임 에셋 폴더의 `Mods/<모드>/Scripts/` 에 둔 `.loom` 이다. 기본 `Scripts/` 위에 모드를 모드 폴더 이름(UTF-8 바이트) 오름차순으로 얹어 한 모듈로 컴파일한다. 같은 상대 경로의 파일은 뒤에 얹은 것으로 바뀌고 새 경로의 파일은 더해진다(`framework::ModDirs(assetRoot, "Scripts")`, `ScriptRuntime::LoadDirectory` 의 `mods`, `loom::OverlayByName`)
-- 상대 경로는 바이트로 견주므로 대소문자가 다르면 다른 파일이다. 파일을 바꾸면 그 파일의 맨 바깥 선언이 통째로 바뀌고, 남은 파일과 이름이 겹치면 컴파일 오류다
-- 처음 읽을 때 모드를 얹은 읽기가 실패하면(컴파일 오류, `ModuleCheck` 거절) 모드를 빼고 기본 폴더만 읽고 모드 오류를 화면 오류 줄에 띄운다. 핫 리로드에서 실패하면 돌던 모듈을 그대로 둔다. 모드 파일 오류의 위치는 모드 폴더를 붙인 경로다
+- 모드는 게임 에셋 폴더의 `Mods/<모드>/Scripts/` 에 둔 `.loom` 이다. 기본 `Scripts/` 위에 모드를 순서대로 얹어 한 모듈로 컴파일한다. 같은 상대 경로의 파일은 뒤에 얹은 것으로 바뀌고 새 경로의 파일은 더해진다(`framework::ModDirs(assetRoot, "Scripts")`, `ScriptRuntime::LoadDirectory` / `LoadDirectoryWithReport`, `loom::OverlayByName`)
+- 앞선 레이어와 대소문자만 다른 상대 경로도 앞선 레이어의 정규 경로로 자동 매칭해 덮어쓰며 `CaseCollisionWarning` 경고를 남긴다. 파일을 통째로 바꾸지 않고 일부만 고칠 때는 상위 레이어에서 `override script`·`override const`·`override` 함수를 쓴다
+- 모드를 얹은 읽기가 실패하면(컴파일 오류, `ModuleCheck` 거절) 첫 로드 또는 `isolateOnReload = true` 일 때 모드를 순서대로 하나씩 얹어 정상 모드는 살리고 문제 모드만 격리하며 `ScriptLoadReport` 에 모드별 상태·오류·덮어쓴 파일·경고를 남긴다. 일반 핫 리로드(`isolateOnReload = false`)에서 실패하면 돌던 모듈을 그대로 둔다. 모드 파일 오류의 위치는 모드 폴더를 붙인 경로다
 - 데스크톱만 읽는다. 배포 묶음은 실행 파일 옆 `Mods/`, 개발 중에는 `Game/<게임>/Mods/` 이다. 웹·안드로이드는 에셋이 묶여 있어 읽지 않는다. 개발 구성의 핫 리로드는 `Mods/` 도 보고, 다시 읽을 때 모드 목록도 다시 만든다
 - 스크립트 밖의 파일은 게임이 같은 규칙으로 얹는다(`framework::ModDirs(assetRoot, "Data")` 와 `loom::OverlayByName`). 탑다운은 `Data/` 를 얹는다([`sample_topview.md`](sample_topview.md) "데이터 파일")
 - 모드가 쓰는 API 는 그 게임의 `host_manifest.json` 이다. 모드는 `loom check --host <매니페스트> --mod <모드 폴더> <Scripts 폴더>` 로 검사하고, 언어 서버는 모드 파일을 기본 `Scripts` 위에 그 모드를 얹은 프로젝트로 묶는다([`editor.md`](editor.md) "프로젝트 묶기")

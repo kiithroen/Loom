@@ -14,6 +14,7 @@
 
 #include "Loom/Compiler.h"
 #include "Loom/Diagnostic.h"
+#include "Loom/FolderList.h"
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
 #include "Loom/RuntimeTools.h"
@@ -21,6 +22,23 @@
 #include "Loom/Value.h"
 
 namespace loom {
+
+// 모드 폴더 하나에 대한 스크립트 로드 결과
+struct ModScriptLoadEntry {
+    std::filesystem::path modDir;
+    bool loaded = false;                             // 최종 모듈에 포함됐는가
+    std::string error;                               // 격리(실패)된 사유
+    std::vector<std::string> overriddenFiles;        // 앞선 레이어 파일을 덮어쓴 상대 경로들
+    std::vector<CaseCollisionWarning> caseWarnings;  // 대소문자만 달라 자동 매칭된 경로 경고들
+};
+
+// ScriptRuntime::LoadDirectoryWithReport 의 결과 리포트
+struct ScriptLoadReport {
+    bool ok = false;                     // 모듈 로드 성공 여부(베이스만 살아도 true)
+    bool anyModFailed = false;           // 격리된 모드가 하나라도 있는가
+    std::string error;                   // 요약 오류·경고 메시지
+    std::vector<ModScriptLoadEntry> mods;  // 입력 mods 와 1:1 순서
+};
 
 // Loom 모듈 컴파일/역직렬화와 스케줄러·오류 수집을 묶은 헤드리스 스크립트 런타임
 class LOOM_API ScriptRuntime {
@@ -36,9 +54,15 @@ public:
     // dir 와 하위 폴더의 *.loom 을 read 로 읽어 상대 경로 순서대로 합친다(ReadFolderFiles 계약).
     // mods 는 dir 위에 차례로 얹는 모드 스크립트 폴더다. 폴더마다 read 로 읽고 같은 상대 경로 파일은 뒤 폴더 것으로 바꾼다(OverlayByName).
     // 모드 파일의 유닛 이름은 모드 폴더 경로를 붙인 경로라 오류 위치에 어느 모드 파일인지 보인다.
-    // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) mods 없이 다시 읽고, 그것이 성공하면 true 를 돌려주되 error 에 모드 오류를 남긴다
+    // 모드를 얹은 읽기가 실패했는데 아직 모듈이 없으면(첫 로드) 정상 모드만 살리고 문제 모드만 격리해 읽은 뒤 error 에 사유를 남긴다
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = kDefaultTickRate,
                        FolderReader read = ReadFolderFiles, std::span<const std::filesystem::path> mods = {});
+    // 개별 모드 격리 로드와 모드별 상세 리포트를 돌려준다. isolateOnReload 가 참이면 이미 모듈이 있을 때도
+    // 실패한 모드만 격리하고 정상 모드를 살린 새 모듈로 교체한다
+    bool LoadDirectoryWithReport(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
+                                 ScriptLoadReport& report, int tickRate = kDefaultTickRate,
+                                 FolderReader read = ReadFolderFiles, bool isolateOnReload = false);
+    const ScriptLoadReport& LastLoadReport() const { return lastLoadReport_; }
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 
     // 같은 모듈로 스케줄러를 새로 만든다. 옛 스케줄러의 트랙은 끊는다(KillAll)
@@ -63,9 +87,13 @@ public:
 
 private:
     static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
-    // LoadDirectory 의 본체: 되돌아가기 없이 dir 위에 mods 를 얹어 한 번 읽는다
-    bool LoadLayeredDirectory(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
-                              std::string& error, int tickRate, FolderReader read);
+    // dir 위에 mods 를 얹어 컴파일과 ModuleCheck 만 수행한다(스케줄러는 바꾸지 않는다)
+    bool CompileLayeredCandidate(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
+                                 std::unique_ptr<loom::Module>& outModule,
+                                 std::unique_ptr<loom::StringPool>& outStrings,
+                                 std::vector<std::vector<std::string>>* outOverriddenPerMod,
+                                 std::vector<CaseCollisionWarning>* outCaseWarnings, std::string& error,
+                                 int tickRate, FolderReader read) const;
     bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::unique_ptr<loom::StringPool> nextStrings,
                         std::string& error);
 
@@ -77,6 +105,7 @@ private:
     std::vector<loom::Diagnostic> runtimeErrors_;
     loom::TraceHooks traceHooks_;
     std::function<void(const loom::Diagnostic&)> errorSink_;
+    ScriptLoadReport lastLoadReport_;
 };
 
 }  // namespace loom

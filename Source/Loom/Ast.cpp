@@ -126,6 +126,10 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Expr: Write(*s.value, out); return;
         case StmtKind::Var:
             out += "(";
+            if (!s.typeQualifier.text.empty()) {
+                out += s.typeQualifier.text;
+                out += ".";
+            }
             out += s.token.text;
             out += s.arrayType ? "[] " : " ";
             out += s.name.text;
@@ -136,7 +140,14 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             out += ")";
             return;
         case StmtKind::Const:
-            out += "(const ";
+            out += "(";
+            if (s.isPrivate) out += "private ";
+            if (s.isOverride) out += "override ";
+            out += "const ";
+            if (!s.typeQualifier.text.empty()) {
+                out += s.typeQualifier.text;
+                out += ".";
+            }
             out += s.token.text;
             out += " ";
             out += s.name.text;
@@ -145,7 +156,14 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             out += ")";
             return;
         case StmtKind::ConstArray:
-            out += "(const-array ";
+            out += "(";
+            if (s.isPrivate) out += "private ";
+            if (s.isOverride) out += "override ";
+            out += "const-array ";
+            if (!s.typeQualifier.text.empty()) {
+                out += s.typeQualifier.text;
+                out += ".";
+            }
             out += s.token.text;
             out += " ";
             out += s.name.text;
@@ -258,12 +276,23 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             return;
         case StmtKind::Function:
             // (func 반환타입 이름 (타입 인자) …) 다음 줄에 몸통
-            out += "(func ";
+            out += "(";
+            if (s.isPrivate) out += "private ";
+            if (s.isOverride) out += "override ";
+            out += "func ";
+            if (!s.typeQualifier.text.empty()) {
+                out += s.typeQualifier.text;
+                out += ".";
+            }
             out += s.token.text;
             out += s.arrayType ? "[] " : " ";
             out += s.name.text;
             for (const Param& param : s.params) {
                 out += " (";
+                if (!param.typeQualifier.text.empty()) {
+                    out += param.typeQualifier.text;
+                    out += ".";
+                }
                 out += param.type.text;
                 out += param.array ? "[] " : " ";
                 out += param.name.text;
@@ -274,7 +303,9 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             return;
         case StmtKind::Enum:
             out.append(indent, ' ');
-            out += "(enum " + std::string(s.name.text);
+            out += "(";
+            if (s.isPrivate) out += "private ";
+            out += "enum " + std::string(s.name.text);
             for (const StmtPtr& member : s.body) {
                 out += " (" + std::string(member->name.text);
                 if (member->value) {
@@ -285,10 +316,16 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             out += ")";
             return;
         case StmtKind::Record:
-            out += "(record ";
+            out += "(";
+            if (s.isPrivate) out += "private ";
+            out += "record ";
             out += s.name.text;
             for (const Param& field : s.params) {
                 out += " (";
+                if (!field.typeQualifier.text.empty()) {
+                    out += field.typeQualifier.text;
+                    out += ".";
+                }
                 out += field.type.text;
                 out += " ";
                 out += field.name.text;
@@ -297,15 +334,27 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             out += ")";
             return;
         case StmtKind::Script:
-            out += "(script ";
+            out += "(";
+            if (s.isPrivate) out += "private ";
+            if (s.isOverride) out += "override ";
+            out += "script ";
             out += s.name.text;
             if (!s.base.text.empty()) {
                 out += " : ";
+                if (!s.baseQualifier.text.empty()) {
+                    out += s.baseQualifier.text;
+                    out += ".";
+                }
                 out += s.base.text;
             }
             for (const StmtPtr& member : s.body) {
                 WriteChild(member.get(), out, indent);
             }
+            out += ")";
+            return;
+        case StmtKind::Namespace:
+            out += "(namespace ";
+            out += s.name.text;
             out += ")";
             return;
         case StmtKind::State:

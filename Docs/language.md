@@ -11,7 +11,7 @@
 
 - 주석은 `//` 와 `/* … */` 다. 이름은 영문자·`_` 로 시작하고 영문자·숫자·`_` 가 이어진다(한글은 문자열·주석 안에만)
 - 리터럴: 정수 `42`, 실수 `3.25`(점 뒤에 숫자가 있어야 한다. `7.` 은 정수와 점), 초 `0.5s`·`2s`, 문자열 `"…"`(한 줄, 이스케이프 `\n` `\t` `\"` `\\`), `true` `false` `nil` `self`. 숫자 뒤에 글자가 붙으면(`3sec`) 오류다
-- 키워드: `script` `enum` `record` `state` `initial` `enter` `update` `exit` `on` `ignore` `track` `signal` `emit` `wait` `until` `watch` `defer` `go` `const` `var` `int` `float` `bool` `string` `object` `vec2` `vec3` `vec4` `quat` `color` `void` `if` `else` `while` `for` `switch` `case` `default` `return` `break` `continue` `true` `false` `nil` `self`
+- 키워드: `namespace` `private` `override` `script` `enum` `record` `state` `initial` `enter` `update` `exit` `on` `ignore` `track` `signal` `emit` `wait` `until` `watch` `defer` `go` `const` `var` `int` `float` `bool` `string` `object` `vec2` `vec3` `vec4` `quat` `color` `void` `if` `else` `while` `for` `switch` `case` `default` `return` `break` `continue` `true` `false` `nil` `self`
 
 ## 타입과 값
 
@@ -87,7 +87,11 @@ int Total(Step[] steps) {
 
 ### 여러 파일
 
-여러 `.loom` 을 모듈 하나로 컴파일한다. 맨 바깥 함수·스크립트·enum·record·상수는 이름 공간 하나를 함께 써서 파일과 순서에 상관없이 부르고, 겹치면 오류다. 맨 바깥 문장은 입력 순서대로 이어 `main` 이 된다. 게임은 폴더의 파일을 이름 오름차순으로 넣는다(`ScriptRuntime::LoadDirectory`). 모드 폴더를 얹으면 같은 상대 경로의 파일은 모드 파일로 바뀐다([`framework.md`](framework.md) "모드").
+여러 `.loom` 을 모듈 하나로 컴파일한다. 맨 바깥 함수·스크립트·enum·record·상수는 기본적으로 전역 이름 공간을 함께 써서 파일과 순서에 상관없이 부르고, 겹치면 오류다(다른 명명된 파일과 겹치면 먼저 정의된 파일과 줄을 함께 보인다). 맨 바깥 문장은 입력 순서대로 이어 `main` 이 된다. 게임은 폴더의 파일을 이름 오름차순으로 넣는다(`ScriptRuntime::LoadDirectory`). 모드 폴더를 얹으면 같은 상대 경로의 파일은 모드 파일로 바뀐다([`framework.md`](framework.md) "모드").
+
+- **`namespace 이름;`**: 파일 맨 앞에서 한 번 선언한다. 그 파일의 공용 맨 바깥 선언은 `이름.심볼` 로 격리된다. 같은 네임스페이스 안에서는 접두사 없이 쓰고, 바깥 파일·호스트에서는 `이름.심볼`(`이름.Enum.Member`, `이름.Record` 타입, `script Child : 이름.Base`)로 참조한다.
+- **`private`**: 맨 바깥 선언(`script`·함수·`const`·`const[]`·`enum`·`record`) 앞에 붙이면 그 파일 안에서만 보인다. 다른 파일의 전역·`private` 선언과 이름이 겹쳐도 충돌하지 않는다.
+- **`override`**: 상위 레이어(모드, `SourceUnit::layer > 0`)의 맨 바깥 `script`·함수·`const`·`const[]` 앞에 붙여 하위 레이어의 같은 이름 선언을 파일 통째 교체 없이 패치한다. 함수·상수는 타입/시그니처가 같아야 하며, `override script` 는 기존 스크립트 위에 상속과 같은 규칙으로 필드·상수·함수·상태·핸들러를 덮어쓴다.
 
 ## 스크립트와 상태
 

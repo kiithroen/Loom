@@ -87,9 +87,20 @@ bool CollectSourceFiles(const std::vector<const char*>& inputs, std::vector<std:
     return true;
 }
 
+struct LayeredPath {
+    std::string path;
+    int layer = 0;
+};
+
 // 기본 스크립트 폴더 위에 모드 폴더를 차례로 얹은 파일 목록. 게임 런타임(ScriptRuntime::LoadDirectory 의 mods)과 같은 규칙이다
-bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods, std::vector<std::string>& outPaths) {
-    std::vector<std::vector<loom::FolderEntry>> layers;
+bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods, std::vector<LayeredPath>& outPaths,
+                         std::vector<loom::CaseCollisionWarning>& outWarnings) {
+    struct CliLayerEntry {
+        std::filesystem::path path;
+        std::string name;
+        int layer = 0;
+    };
+    std::vector<std::vector<CliLayerEntry>> layers;
     for (size_t i = 0; i <= mods.size(); i++) {
         const std::filesystem::path dir(i == 0 ? base : mods[i - 1]);
         std::error_code ec;
@@ -97,14 +108,20 @@ bool CollectLayeredFiles(const char* base, const std::vector<const char*>& mods,
             std::fprintf(stderr, "스크립트 폴더가 아니다: %s\n", dir.string().c_str());
             return false;
         }
+        std::vector<loom::FolderEntry> entries;
         std::string error;
-        if (!loom::ListFolderFiles(dir, ".loom", "스크립트", layers.emplace_back(), error)) {
+        if (!loom::ListFolderFiles(dir, ".loom", "스크립트", entries, error)) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return false;
         }
+        std::vector<CliLayerEntry>& dst = layers.emplace_back();
+        dst.reserve(entries.size());
+        for (loom::FolderEntry& e : entries) {
+            dst.push_back({std::move(e.path), std::move(e.name), static_cast<int>(i)});
+        }
     }
-    for (const loom::FolderEntry& f : loom::OverlayByName(std::move(layers))) {
-        outPaths.push_back(f.path.string());
+    for (const CliLayerEntry& f : loom::OverlayByName(std::move(layers), &outWarnings)) {
+        outPaths.push_back({f.path.string(), f.layer});
     }
     return true;
 }
@@ -180,17 +197,28 @@ int RunCheck(int argc, char** argv) {
         return Usage();
     }
 
-    std::vector<std::string> paths;
+    std::vector<LayeredPath> paths;
+    std::vector<loom::CaseCollisionWarning> caseWarnings;
     if (!mods.empty()) {
         if (inputs.size() != 1) {
             std::fputs("--mod 는 기본 스크립트 폴더 하나와 함께 쓴다\n", stderr);
             return 2;
         }
-        if (!CollectLayeredFiles(inputs[0], mods, paths)) {
+        if (!CollectLayeredFiles(inputs[0], mods, paths, caseWarnings)) {
             return 1;
         }
-    } else if (!CollectSourceFiles(inputs, paths)) {
-        return 1;
+        for (const loom::CaseCollisionWarning& w : caseWarnings) {
+            std::fprintf(stderr, "경고: 대소문자만 다른 모드 경로를 자동 매칭했다: %s -> %s\n",
+                         w.incomingName.c_str(), w.canonicalName.c_str());
+        }
+    } else {
+        std::vector<std::string> plainPaths;
+        if (!CollectSourceFiles(inputs, plainPaths)) {
+            return 1;
+        }
+        for (std::string& p : plainPaths) {
+            paths.push_back({std::move(p), 0});
+        }
     }
     if (paths.empty()) {
         std::fputs("검사할 .loom 파일이 없다\n", stderr);
@@ -201,11 +229,11 @@ int RunCheck(int argc, char** argv) {
     std::vector<loom::SourceUnit> units;
     units.reserve(paths.size());
     for (size_t i = 0; i < paths.size(); i++) {
-        if (!ReadSource(paths[i].c_str(), contents[i])) {
-            std::fprintf(stderr, "파일을 열 수 없다: %s\n", paths[i].c_str());
+        if (!ReadSource(paths[i].path.c_str(), contents[i])) {
+            std::fprintf(stderr, "파일을 열 수 없다: %s\n", paths[i].path.c_str());
             return 1;
         }
-        units.push_back({paths[i], contents[i]});
+        units.push_back({paths[i].path, contents[i], paths[i].layer});
     }
 
     loom::Host host;

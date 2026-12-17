@@ -19,8 +19,12 @@ void Compiler::CompileStatements(const std::vector<StmtPtr>& statements, const T
     for (const StmtPtr& stmt : statements) {
         if (skipDecls && (stmt->kind == StmtKind::Function || stmt->kind == StmtKind::Script ||
                           stmt->kind == StmtKind::Enum || stmt->kind == StmtKind::Record ||
+                          stmt->kind == StmtKind::Namespace ||
                           (skipTopConst && (stmt->kind == StmtKind::Const || stmt->kind == StmtKind::ConstArray)))) {
             continue;
+        }
+        if (skipTopConst) {
+            currentFile_ = stmt->token.file;
         }
         if (stmt->kind != StmtKind::Track && pendingJoin) {
             Emit(EncodeABC(Op::Join, 0, 0, 0), stmt->token);
@@ -91,6 +95,7 @@ void Compiler::StatementBody(const Stmt& s) {
         case StmtKind::Script:
         case StmtKind::Enum:
         case StmtKind::Record:
+        case StmtKind::Namespace:
         case StmtKind::State:
         case StmtKind::Handler:
         case StmtKind::Ignore: LOOM_UNREACHABLE("파서가 여기에 두지 않는다");
@@ -102,6 +107,7 @@ void Compiler::StatementBody(const Stmt& s) {
 // 따로 컴파일하는 본문(watch 조건·defer·트랙 블록)에 바깥의 지역 상수·상수 배열을 넘긴다.
 // 본문의 스코프는 0 부터 세므로 깊이를 0 으로 둔다. 그대로 두면 본문 안의 블록이 끝날 때 바깥 것까지 지운다
 void Compiler::ShareConsts(Compiler& body) const {
+    body.currentFile_ = currentFile_;
     body.consts_ = consts_;
     body.localArrays_ = localArrays_;
     for (auto& c : body.consts_) {
@@ -658,7 +664,7 @@ void Compiler::VarStatement(const Stmt& s) {
             return;
         }
     } else {
-        declared = ResolveType(s.token, false, s.arrayType);
+        declared = ResolveType(s.token, false, s.arrayType, s.typeQualifier);
         if (failed_) {
             return;
         }

@@ -104,6 +104,7 @@ struct Scope {
 struct SourceFile {
     std::string path;
     std::string text;
+    int layer = 0;
     std::vector<Token> tokens;  // text 를 가리킨다. 마지막은 Eof
     std::vector<StmtPtr> ast;
     std::vector<size_t> lineStarts;   // 줄마다 시작 바이트
@@ -182,6 +183,7 @@ public:
     struct FileInput {
         std::string path;
         std::string text;
+        int layer = 0;
     };
 
     // files 순서가 컴파일 순서다. host 는 Project 보다 오래 살아야 한다. tickRate 는 호스트 매니페스트의 틱 레이트로,

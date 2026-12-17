@@ -74,37 +74,31 @@ bool ScriptRuntime::LoadUnits(std::span<const loom::SourceUnit> units, std::stri
 
 bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate,
                                   FolderReader read, std::span<const std::filesystem::path> mods) {
-    if (!read) {
-        read = ReadFolderFiles;
-    }
-    if (!mods.empty()) {
-        const bool firstLoad = module_ == nullptr;
-        std::string modError;
-        if (LoadLayeredDirectory(dir, mods, modError, tickRate, read)) {
-            return true;
-        }
-        if (!firstLoad || !LoadLayeredDirectory(dir, {}, error, tickRate, read)) {
-            if (!firstLoad) {
-                error = std::move(modError);
-            }
-            return false;
-        }
-        error = "모드를 빼고 읽었다: " + modError;
-        return true;
-    }
-    return LoadLayeredDirectory(dir, {}, error, tickRate, read);
+    ScriptLoadReport report;
+    const bool ok = LoadDirectoryWithReport(dir, mods, report, tickRate, read, false);
+    error = report.error;
+    return ok;
 }
 
-bool ScriptRuntime::LoadLayeredDirectory(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
-                                         std::string& error, int tickRate, FolderReader read) {
-    // name 은 겹쳐 읽기 열쇠(층 폴더 기준 상대 경로)이고 unitName 은 오류 위치에 보일 유닛 이름이다
-    struct LayerFile {
+bool ScriptRuntime::CompileLayeredCandidate(const std::filesystem::path& dir,
+                                            std::span<const std::filesystem::path> mods,
+                                            std::unique_ptr<loom::Module>& outModule,
+                                            std::unique_ptr<loom::StringPool>& outStrings,
+                                            std::vector<std::vector<std::string>>* outOverriddenPerMod,
+                                            std::vector<CaseCollisionWarning>* outCaseWarnings, std::string& error,
+                                            int tickRate, FolderReader read) const {
+    struct RuntimeLayerFile {
         std::string name;
         std::string unitName;
         std::string text;
+        int layer = 0;
     };
-    std::vector<std::vector<LayerFile>> layers;
+    std::vector<std::vector<RuntimeLayerFile>> layers;
     layers.reserve(mods.size() + 1);
+    std::unordered_map<std::string, std::string> seenLower;
+    if (outOverriddenPerMod) {
+        outOverriddenPerMod->assign(mods.size(), {});
+    }
     for (size_t layer = 0; layer <= mods.size(); layer++) {
         std::vector<FolderFile> files;
         if (!read(layer == 0 ? dir : mods[layer - 1], ".loom", "스크립트", files, error)) {
@@ -116,20 +110,170 @@ bool ScriptRuntime::LoadLayeredDirectory(const std::filesystem::path& dir, std::
             prefix.assign(u8.begin(), u8.end());
             prefix += '/';
         }
-        std::vector<LayerFile>& out = layers.emplace_back();
+        std::vector<RuntimeLayerFile>& out = layers.emplace_back();
         out.reserve(files.size());
         for (FolderFile& file : files) {
-            out.push_back({file.name, prefix + file.name, std::move(file.text)});
+            const std::string low = AsciiLowerPath(file.name);
+            if (layer > 0 && outOverriddenPerMod) {
+                auto it = seenLower.find(low);
+                if (it != seenLower.end()) {
+                    (*outOverriddenPerMod)[layer - 1].push_back(it->second);
+                }
+            }
+            seenLower.try_emplace(low, file.name);
+            out.push_back({file.name, prefix + file.name, std::move(file.text), static_cast<int>(layer)});
         }
     }
-    const std::vector<LayerFile> files = OverlayByName(std::move(layers));
-    // 유닛은 files 의 원문을 빌려 쓴다. LoadUnits 가 끝날 때까지 files 가 살아 있다
+    std::vector<CaseCollisionWarning> warnings;
+    const std::vector<RuntimeLayerFile> files = OverlayByName(std::move(layers), &warnings);
+    if (outCaseWarnings) {
+        *outCaseWarnings = std::move(warnings);
+    }
     std::vector<loom::SourceUnit> units;
     units.reserve(files.size());
-    for (const LayerFile& file : files) {
-        units.push_back({file.unitName, file.text});
+    for (const RuntimeLayerFile& file : files) {
+        units.push_back({file.unitName, file.text, file.layer});
     }
-    return LoadUnits(units, error, tickRate);
+    loom::CompileOptions options;
+    options.tickRate = tickRate;
+    auto nextStrings = std::make_unique<loom::StringPool>();
+    loom::CompileResult compiled = loom::CompileUnits(units, *nextStrings, host_, options);
+    if (!compiled.module) {
+        error = FormatDiagnostics(compiled.diagnostics);
+        return false;
+    }
+    if (moduleCheck_) {
+        if (std::optional<std::string> rejected = moduleCheck_(*compiled.module)) {
+            error = std::move(*rejected);
+            return false;
+        }
+    }
+    outModule = std::move(compiled.module);
+    outStrings = std::move(nextStrings);
+    return true;
+}
+
+bool ScriptRuntime::LoadDirectoryWithReport(const std::filesystem::path& dir,
+                                            std::span<const std::filesystem::path> mods, ScriptLoadReport& report,
+                                            int tickRate, FolderReader read, bool isolateOnReload) {
+    if (!read) {
+        read = ReadFolderFiles;
+    }
+    report = {};
+    report.mods.resize(mods.size());
+    for (size_t i = 0; i < mods.size(); i++) {
+        report.mods[i].modDir = mods[i];
+    }
+
+    auto fillMeta = [&](const std::vector<size_t>& acceptedIndices,
+                        const std::vector<std::vector<std::string>>& overriddenPerAccepted,
+                        const std::vector<CaseCollisionWarning>& warnings) {
+        for (size_t k = 0; k < acceptedIndices.size(); k++) {
+            const size_t origIdx = acceptedIndices[k];
+            report.mods[origIdx].loaded = true;
+            if (k < overriddenPerAccepted.size()) {
+                report.mods[origIdx].overriddenFiles = overriddenPerAccepted[k];
+            }
+        }
+        for (const CaseCollisionWarning& w : warnings) {
+            if (w.incomingLayer > 0 && w.incomingLayer <= acceptedIndices.size()) {
+                report.mods[acceptedIndices[w.incomingLayer - 1]].caseWarnings.push_back(w);
+            }
+        }
+    };
+
+    // 1) 빠른 경로: 전체 mods 를 한 번에 컴파일·활성화한다
+    std::unique_ptr<loom::Module> modAll;
+    std::unique_ptr<loom::StringPool> strAll;
+    std::vector<std::vector<std::string>> overriddenAll;
+    std::vector<CaseCollisionWarning> warningsAll;
+    std::string allErr;
+    if (CompileLayeredCandidate(dir, mods, modAll, strAll, &overriddenAll, &warningsAll, allErr, tickRate, read)) {
+        std::string actErr;
+        if (ActivateModule(std::move(modAll), std::move(strAll), actErr)) {
+            std::vector<size_t> allIdx(mods.size());
+            for (size_t i = 0; i < mods.size(); i++) {
+                allIdx[i] = i;
+            }
+            fillMeta(allIdx, overriddenAll, warningsAll);
+            report.ok = true;
+            lastLoadReport_ = report;
+            return true;
+        }
+        allErr = std::move(actErr);
+    }
+
+    // 모드가 없거나, 기존 모듈이 살아 있는 핫 리로드(isolateOnReload == false)에서는 기존 모듈을 유지한다
+    const bool firstLoad = module_ == nullptr;
+    if (mods.empty() || (!firstLoad && !isolateOnReload)) {
+        report.ok = false;
+        report.anyModFailed = !mods.empty();
+        report.error = std::move(allErr);
+        lastLoadReport_ = report;
+        return false;
+    }
+
+    // 2) 개별 모드 격리 경로: 베이스부터 확인한 뒤 모드를 하나씩 얹어 정상 모드만 유지한다
+    std::unique_ptr<loom::Module> baseMod;
+    std::unique_ptr<loom::StringPool> baseStr;
+    std::string baseErr;
+    if (!CompileLayeredCandidate(dir, {}, baseMod, baseStr, nullptr, nullptr, baseErr, tickRate, read)) {
+        report.ok = false;
+        report.error = std::move(baseErr);
+        lastLoadReport_ = report;
+        return false;
+    }
+
+    std::vector<std::filesystem::path> acceptedDirs;
+    std::vector<size_t> acceptedIndices;
+    std::unique_ptr<loom::Module> bestMod = std::move(baseMod);
+    std::unique_ptr<loom::StringPool> bestStr = std::move(baseStr);
+    std::vector<std::vector<std::string>> bestOverridden;
+    std::vector<CaseCollisionWarning> bestWarnings;
+    std::string firstFailErr;
+
+    for (size_t i = 0; i < mods.size(); i++) {
+        acceptedDirs.push_back(mods[i]);
+        std::unique_ptr<loom::Module> candMod;
+        std::unique_ptr<loom::StringPool> candStr;
+        std::vector<std::vector<std::string>> candOverridden;
+        std::vector<CaseCollisionWarning> candWarnings;
+        std::string stepErr;
+        if (CompileLayeredCandidate(dir, acceptedDirs, candMod, candStr, &candOverridden, &candWarnings, stepErr,
+                                    tickRate, read)) {
+            acceptedIndices.push_back(i);
+            bestMod = std::move(candMod);
+            bestStr = std::move(candStr);
+            bestOverridden = std::move(candOverridden);
+            bestWarnings = std::move(candWarnings);
+        } else {
+            acceptedDirs.pop_back();
+            report.anyModFailed = true;
+            report.mods[i].loaded = false;
+            report.mods[i].error = stepErr;
+            if (firstFailErr.empty()) {
+                firstFailErr = std::move(stepErr);
+            }
+        }
+    }
+
+    std::string actErr;
+    if (!ActivateModule(std::move(bestMod), std::move(bestStr), actErr)) {
+        report.ok = false;
+        report.error = std::move(actErr);
+        lastLoadReport_ = report;
+        return false;
+    }
+
+    fillMeta(acceptedIndices, bestOverridden, bestWarnings);
+    report.ok = true;
+    if (report.anyModFailed) {
+        const std::string& detail = firstFailErr.empty() ? allErr : firstFailErr;
+        report.error = acceptedIndices.empty() ? ("모드를 빼고 읽었다: " + detail)
+                                               : ("일부 모드를 빼고 읽었다: " + detail);
+    }
+    lastLoadReport_ = report;
+    return true;
 }
 
 bool ScriptRuntime::LoadBytecode(std::span<const uint8_t> bytes, std::string& error) {
