@@ -1,0 +1,16 @@
+// private·namespace 를 잘못 쓴 자리마다 진단 하나를 남기고 뒤 선언은 살린다
+namespace A.B;
+private namespace Ns;
+namespace script;
+private const int HIDDEN = 1;
+enum Mode { private Calm, Angry }
+record Step { private int power; }
+script Mob {
+    private int hp = 3;
+    private void Heal() { hp += 1; }
+    initial state Idle {
+        private enter { }
+    }
+    private
+}
+ok;

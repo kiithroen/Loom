@@ -1,0 +1,22 @@
+오류 2:12 네임스페이스 이름에는 점을 쓸 수 없다(중첩 네임스페이스는 없다)
+오류 3:1 namespace 에는 private 를 붙일 수 없다
+(namespace Ns)
+오류 4:11 네임스페이스 이름이 와야 하는데 'script' 가 왔다
+(private const int HIDDEN 1)
+(enum Mode (Calm) (Angry))
+오류 6:13 private 는 맨 바깥 선언에만 쓸 수 있다
+(record Step (int power))
+오류 7:15 private 는 맨 바깥 선언에만 쓸 수 있다
+(script Mob
+  (int hp 3)
+  (func void Heal
+    (block
+      (+= hp 1)))
+  (state Idle initial
+    (enter
+      (block))))
+오류 9:5 private 는 맨 바깥 선언에만 쓸 수 있다
+오류 10:5 private 는 맨 바깥 선언에만 쓸 수 있다
+오류 12:9 private 는 맨 바깥 선언에만 쓸 수 있다
+오류 14:5 private 는 맨 바깥 선언에만 쓸 수 있다
+ok

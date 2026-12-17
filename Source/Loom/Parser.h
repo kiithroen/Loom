@@ -70,6 +70,7 @@ private:
     void ParseTypeRef(Token& outQualifier, Token& outType);
     StmtPtr ParseNamespace(bool topLevel);
     StmtPtr ParsePrivate(bool topLevel);
+    bool SkipMemberPrivate();  // 멤버 자리(스크립트·상태·enum·record)의 private 를 진단하고 건너뛴다
     StmtPtr ParseConst();
     StmtPtr ParseEnum(bool topLevel);
     StmtPtr ParseRecord(bool topLevel);

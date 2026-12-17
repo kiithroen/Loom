@@ -394,8 +394,18 @@ StmtPtr Parser::ParseNamespace(bool topLevel) {
         Fail(keyword, "namespace 는 맨 바깥에서만 선언할 수 있다");
         return nullptr;
     }
+    // 이름 자리의 키워드나 점(Ns.Inner)에서는 그 줄의 ';' 까지 버린다. 복구가 키워드 앞에 멈춰 엉뚱한 오류가 잇따르지 않게 한다
+    const bool dotted = Check(TokenKind::Identifier) && Peek(1).kind == TokenKind::Dot;
+    if (!Check(TokenKind::Identifier) || dotted) {
+        Fail(dotted ? Peek(1) : Peek(), dotted ? std::string("네임스페이스 이름에는 점을 쓸 수 없다(중첩 네임스페이스는 없다)")
+                                          : std::format("네임스페이스 이름이 와야 하는데 {}", Found(Peek())));
+        while (!AtEnd() && Peek().line == keyword.line && !Match(TokenKind::Semicolon)) {
+            Advance();
+        }
+        return nullptr;
+    }
     StmtPtr stmt = MakeStmt(StmtKind::Namespace, keyword);
-    stmt->name = Expect(TokenKind::Identifier, "네임스페이스 이름이");
+    stmt->name = Advance();
     Expect(TokenKind::Semicolon, "';' 가");
     return stmt;
 }
@@ -426,6 +436,7 @@ StmtPtr Parser::ParsePrivate(bool topLevel) {
         case TokenKind::KwVoid:
             decl = ParseVar(true);
             break;
+        case TokenKind::KwNamespace: Fail(mod, "namespace 에는 private 를 붙일 수 없다"); return nullptr;
         default:
             if (StartsUserTypeDeclaration()) {
                 decl = ParseVar(true);
@@ -443,6 +454,16 @@ StmtPtr Parser::ParsePrivate(bool topLevel) {
     }
     decl->isPrivate = true;
     return decl;
+}
+
+// 멤버 자리의 private 는 오류로 남기되 실패로 표시하지 않고 그 토큰만 버린다. 뒤의 멤버는 그대로 읽혀 오류가 하나로 끝난다
+bool Parser::SkipMemberPrivate() {
+    if (!Check(TokenKind::KwPrivate)) {
+        return false;
+    }
+    const Token& mod = Advance();
+    diagnostics_.push_back({mod.line, mod.column, "private 는 맨 바깥 선언에만 쓸 수 있다", {}, {}, file_});
+    return true;
 }
 
 // 타입과 이름 뒤: [= 초기값] ;
@@ -597,6 +618,7 @@ StmtPtr Parser::ParseEnum(bool topLevel) {
         return nullptr;
     }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        SkipMemberPrivate();
         const Token& memberName = Expect(TokenKind::Identifier, "enum 멤버 이름이");
         StmtPtr member = MakeStmt(StmtKind::Const, memberName);
         member->name = memberName;
@@ -632,6 +654,7 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
         return nullptr;
     }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        SkipMemberPrivate();
         const Token& first = Peek();
         if (!IsValueTypeKeyword(first.kind) && first.kind != TokenKind::Identifier) {
             Fail(first, std::format("필드 타입이 와야 하는데 {}", Found(first)));
@@ -673,6 +696,10 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     }
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        // private 는 멤버 복구(Recover) 밖에서 건너뛴다. 안에서 먹으면 복구가 뒤 토큰에서 제자리 걸음을 못 알아봐 같은 오류가 두 번 난다
+        if (SkipMemberPrivate()) {
+            continue;
+        }
         if (StmtPtr member = Recover(&Parser::ParseScriptMember)) {
             script->body.push_back(std::move(member));
         }
@@ -745,6 +772,9 @@ StmtPtr Parser::ParseState() {
     state->name = Expect(TokenKind::Identifier, "상태 이름이");
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        if (SkipMemberPrivate()) {
+            continue;
+        }
         if (StmtPtr handler = Recover(&Parser::ParseHandler)) {
             state->body.push_back(std::move(handler));
         }
