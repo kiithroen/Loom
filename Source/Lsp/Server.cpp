@@ -874,8 +874,10 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
     }
     entry.dirty = false;
     std::vector<std::string> paths;
+    std::vector<int> pathLayers;
     if (!entry.singleFile.empty()) {
         paths.push_back(entry.singleFile);
+        pathLayers.push_back(0);
     } else {
         // 게임 런타임(ScriptRuntime::LoadDirectory)과 같이 층(기본 뿌리, 모드 폴더)마다 하위 폴더까지 나열하고, 같은 상대 경로는
         // 위 층 것으로 바꿔 상대 경로 순서로 컴파일한다. 디스크에 아직 없는 열린 문서도 층 폴더 아래면 넣는다
@@ -916,40 +918,23 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
                 dst.push_back({std::move(f.path), std::move(f.name), layerNum});
             }
         }
-        std::vector<int> pathLayers;
         for (const LspLayerEntry& item : OverlayByName(std::move(layers))) {
             paths.push_back(FromFsPath(item.path));
             pathLayers.push_back(item.layer);
         }
-        std::vector<Project::FileInput> inputs;
-        for (size_t i = 0; i < paths.size(); i++) {
-            Project::FileInput input{paths[i], {}, pathLayers[i]};
-            auto doc = docs_.find(PathKey(paths[i]));
-            if (doc != docs_.end()) {
-                input.text = doc->second.text;
-            } else if (!ReadFileText(paths[i], input.text)) {
-                continue;
-            }
-            inputs.push_back(std::move(input));
-        }
-        entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
-        goto post_build;
     }
-    {
-        std::vector<Project::FileInput> inputs;
-        for (const std::string& path : paths) {
-            Project::FileInput input{path, {}, 0};
-            auto doc = docs_.find(PathKey(path));
-            if (doc != docs_.end()) {
-                input.text = doc->second.text;
-            } else if (!ReadFileText(path, input.text)) {
-                continue;
-            }
-            inputs.push_back(std::move(input));
+    std::vector<Project::FileInput> inputs;
+    for (size_t i = 0; i < paths.size(); i++) {
+        Project::FileInput input{paths[i], {}, pathLayers[i]};
+        auto doc = docs_.find(PathKey(paths[i]));
+        if (doc != docs_.end()) {
+            input.text = doc->second.text;
+        } else if (!ReadFileText(paths[i], input.text)) {
+            continue;
         }
-        entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
+        inputs.push_back(std::move(input));
     }
-post_build:
+    entry.project.Build(std::move(inputs), *entry.host, entry.tickRate);
     // 호스트 함수의 설명은 C++ 등록 자리 위의 주석에서 가져온다
     if (!entry.manifestPath.empty()) {
         for (int i = 0; i < entry.project.SymbolCount(); i++) {

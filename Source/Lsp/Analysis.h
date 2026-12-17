@@ -35,22 +35,26 @@ struct Range {
 
 enum class TypeKind : uint8_t {
     Unknown, Void, Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Any,
-    Record,      // 레코드 값(name 은 레코드 이름)
-    Enum,        // enum 값(name 은 enum 이름)
-    EnumName,    // enum 이름 자체. 점 뒤에 멤버가 온다
-    ConstArray,  // 상수 배열 이름과 그것을 가리키는 표 참조(int[] 변수·인자·반환값). 첨자와 .Length 만 된다(element·name 이 원소 타입)
+    Record,         // 레코드 값(name 은 레코드 이름)
+    Enum,           // enum 값(name 은 enum 이름)
+    EnumName,       // enum 이름 자체. 점 뒤에 멤버가 온다
+    NamespaceName,  // 네임스페이스 이름 자체. 점 뒤에 그 네임스페이스의 공용 선언이 온다
+    ConstArray,     // 상수 배열 이름과 그것을 가리키는 표 참조(int[] 변수·인자·반환값). 첨자와 .Length 만 된다(element·name 이 원소 타입)
 };
 
 struct TypeRef {
     TypeKind kind = TypeKind::Unknown;
     std::string name;
     TypeKind element = TypeKind::Unknown;
+    int symbol = -1;          // Record·Enum·EnumName·NamespaceName·배열 원소 타입이 가리키는 심볼 번호
+    std::string qualifier;    // 한정 타입(Ns.Type)의 네임스페이스 이름
 };
 
 // 사람이 읽는 타입 이름(int, vec2, Wave, Wave[] …). 모르면 "?"
 std::string TypeName(const TypeRef& type);
 
 enum class SymbolKind : uint8_t {
+    Namespace,
     Script, State, Signal, Field, Function, Method, Handler, Param, Local, Const, ConstArray,
     Enum, EnumMember, Record, RecordField, Event,
     HostFunction, HostProperty, HostEnum, HostEnumMember,
@@ -81,6 +85,9 @@ struct Symbol {
     int formatParam = -1;
     std::string valueText;      // 상수·필드 초기값 원문, 상수 배열은 원소 수
     std::string doc;            // 선언 바로 위(또는 같은 줄 끝)의 // 주석
+    std::string ns;             // 소속 네임스페이스(전역·비공개면 비어 있다)
+    bool isPrivate = false;     // 파일 비공개(private) 맨 바깥 선언
+    bool isOverride = false;    // 상위 레이어 덮어쓰기(override) 맨 바깥 선언
 };
 
 // 이름 토큰 하나가 가리키는 선언
@@ -105,6 +112,7 @@ struct SourceFile {
     std::string path;
     std::string text;
     int layer = 0;
+    std::string ns;             // 파일 맨 앞의 namespace 이름(없으면 비어 있다)
     std::vector<Token> tokens;  // text 를 가리킨다. 마지막은 Eof
     std::vector<StmtPtr> ast;
     std::vector<size_t> lineStarts;   // 줄마다 시작 바이트
@@ -237,7 +245,12 @@ private:
     std::vector<std::unique_ptr<SourceFile>> files_;
     std::vector<Symbol> symbols_;
 
-    std::map<std::string, int, std::less<>> globals_;      // 맨 바깥 함수·상수·상수 배열·enum·record·스크립트
+    std::map<std::string, int, std::less<>> globals_;      // 전역 맨 바깥 함수·상수·상수 배열·enum·record·스크립트
+    std::map<std::string, std::map<std::string, int, std::less<>>, std::less<>> nsGlobals_;  // 네임스페이스별 공용 선언
+    std::map<int, std::map<std::string, int, std::less<>>> filePrivates_;                     // 파일별 private 선언
+    std::map<std::string, int, std::less<>> namespaces_;                                      // 네임스페이스 이름 → 심볼
+    std::map<int, int> overrideTarget_;                                                       // override 심볼 → 대상 심볼
+    std::map<int, std::vector<int>> scriptOverrides_;                                         // 기본 script → override script 들
     std::map<std::string, int, std::less<>> hostGlobal_;   // object 멤버가 아닌 호스트 함수·속성·enum
     std::map<std::string, int, std::less<>> hostObject_;   // object 멤버
     std::map<std::string, int, std::less<>> builtins_;     // TickRate, Seconds

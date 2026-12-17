@@ -71,6 +71,17 @@
     "declarations": {
       "patterns": [
         {
+          "match": "\\b(namespace)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.namespace.loom"
+            },
+            "2": {
+              "name": "entity.name.namespace.loom"
+            }
+          }
+        },
+        {
           "match": "\\b(script|enum|record)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
@@ -135,11 +146,11 @@
         },
         {
           "name": "storage.modifier.loom",
-          "match": "\\b(const|var)\\b"
+          "match": "\\b(private|override|const|var)\\b"
         },
         {
           "name": "storage.type.declaration.loom",
-          "match": "\\b(script|enum|record)\\b"
+          "match": "\\b(namespace|script|enum|record)\\b"
         }
       ]
     },

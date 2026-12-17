@@ -14,7 +14,7 @@ namespace {
 
 
 bool IsKeyword(TokenKind kind) {
-    return kind >= TokenKind::KwScript && kind <= TokenKind::KwSelf;
+    return kind >= TokenKind::KwNamespace && kind <= TokenKind::KwSelf;
 }
 
 bool IsTypeKeyword(TokenKind kind) {
@@ -52,6 +52,9 @@ std::string ScriptName(const Project& p, int id) {
 // 키워드 호버 글(Docs/language.md 의 요약)
 const char* KeywordDoc(TokenKind kind) {
     switch (kind) {
+        case TokenKind::KwNamespace: return "파일 단위 네임스페이스 선언. 파일 맨 앞에서 한 번 선언하며, 이 파일의 공용 선언을 `이름.심볼` 로 격리한다.";
+        case TokenKind::KwPrivate: return "맨 바깥 선언을 이 파일 안에서만 보이게 비공개로 둔다. 다른 파일과 이름이 겹쳐도 충돌하지 않는다.";
+        case TokenKind::KwOverride: return "상위 레이어(모드)에서 하위 레이어의 같은 이름 `script`·함수·`const`·`const[]` 를 파일 통째 교체 없이 덮어쓴다.";
         case TokenKind::KwScript: return "게임 오브젝트 하나에 붙는 단위. 변수·상태·함수를 가진다. `script 이름 : 조상` 으로 상속한다.";
         case TokenKind::KwState: return "상태. 한 번에 하나만 활성이고 핸들러 블록을 가진다. 식에서는 `state == 이름` 으로 지금 상태를 본다.";
         case TokenKind::KwInitial: return "스크립트가 시작할 상태에 붙인다.";
@@ -79,6 +82,7 @@ const char* KeywordDoc(TokenKind kind) {
 
 CompletionKind CompletionKindOf(const Symbol& s) {
     switch (s.kind) {
+        case SymbolKind::Namespace: return CompletionKind::Class;
         case SymbolKind::Script: return CompletionKind::Class;
         case SymbolKind::State: return CompletionKind::EnumMember;
         case SymbolKind::Signal:
@@ -146,8 +150,15 @@ public:
 
     std::string Declaration(int id) const {
         const Symbol& s = p_.Sym(id);
+        std::string prefix;
+        if (s.isPrivate) {
+            prefix = "private ";
+        } else if (s.isOverride) {
+            prefix = "override ";
+        }
         switch (s.kind) {
-            case SymbolKind::Script: return "script " + s.name + (s.valueText.empty() ? "" : " : " + s.valueText);
+            case SymbolKind::Namespace: return "namespace " + s.name;
+            case SymbolKind::Script: return prefix + "script " + s.name + (s.valueText.empty() ? "" : " : " + s.valueText);
             case SymbolKind::State: return std::string(s.initial ? "initial " : "") + "state " + s.name;
             case SymbolKind::Signal: return "signal " + s.name;
             case SymbolKind::Field:
@@ -155,9 +166,9 @@ public:
                 return TypeName(s.type) + " " + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
             case SymbolKind::Param: return TypeName(s.type) + " " + s.name;
             case SymbolKind::Const:
-                return "const " + TypeName(s.type) + " " + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
-            case SymbolKind::ConstArray: return "const " + TypeName(s.type) + " " + s.name;
-            case SymbolKind::Function:
+                return prefix + "const " + TypeName(s.type) + " " + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
+            case SymbolKind::ConstArray: return prefix + "const " + TypeName(s.type) + " " + s.name;
+            case SymbolKind::Function: return prefix + CallLabel(id, nullptr);
             case SymbolKind::Method: return CallLabel(id, nullptr);
             case SymbolKind::Handler: {
                 if (s.name.starts_with("on ")) {
@@ -170,7 +181,7 @@ public:
                 }
                 return s.name;
             }
-            case SymbolKind::Enum:
+            case SymbolKind::Enum: return prefix + "enum " + s.name;
             case SymbolKind::HostEnum: return "enum " + s.name;
             case SymbolKind::EnumMember:
             case SymbolKind::HostEnumMember: {
@@ -181,7 +192,7 @@ public:
                 return owner + s.name + (s.valueText.empty() ? "" : " = " + s.valueText);
             }
             case SymbolKind::Record: {
-                std::string label = "record " + s.name + " {";
+                std::string label = prefix + "record " + s.name + " {";
                 for (size_t i = 0; i < s.paramTypes.size(); i++) {
                     label += " " + TypeName(s.paramTypes[i]) + " " + s.paramNames[i] + ";";
                 }
@@ -204,6 +215,15 @@ public:
 
     std::string Origin(int id) const {
         const Symbol& s = p_.Sym(id);
+        std::string scopePrefix;
+        if (s.isPrivate) {
+            scopePrefix += "파일 비공개 · ";
+        } else if (s.isOverride) {
+            scopePrefix += "모드 덮어쓰기 · ";
+        }
+        if (!s.ns.empty()) {
+            scopePrefix += "네임스페이스 " + s.ns + " · ";
+        }
         auto ofScript = [&](const char* what) {
             int owner = s.parent;
             while (owner >= 0 && p_.Sym(owner).kind != SymbolKind::Script) {
@@ -212,12 +232,14 @@ public:
             return owner >= 0 ? "스크립트 " + p_.Sym(owner).name + " 의 " + what : std::string(what);
         };
         switch (s.kind) {
-            case SymbolKind::Script: return s.valueText.empty() ? "스크립트" : "스크립트 · 조상 " + s.valueText;
+            case SymbolKind::Namespace: return "네임스페이스";
+            case SymbolKind::Script:
+                return scopePrefix + (s.valueText.empty() ? "스크립트" : "스크립트 · 조상 " + s.valueText);
             case SymbolKind::State: return ofScript(s.initial ? "처음 상태" : "상태");
             case SymbolKind::Signal: return ofScript("시그널");
             case SymbolKind::Field: return ofScript("필드");
             case SymbolKind::Method: return ofScript("함수");
-            case SymbolKind::Function: return "함수";
+            case SymbolKind::Function: return scopePrefix + "함수";
             case SymbolKind::Handler: return ofScript("핸들러");
             case SymbolKind::Param: return "인자";
             case SymbolKind::Local: return s.inferred ? "지역 변수 · var 로 추론한 타입" : "지역 변수";
@@ -227,11 +249,11 @@ public:
                 if (s.parent >= 0 && p_.Sym(s.parent).kind == SymbolKind::Script) {
                     return ofScript(what.c_str());
                 }
-                return s.parent >= 0 ? "지역 " + what : what;
+                return s.parent >= 0 ? "지역 " + what : scopePrefix + what;
             }
-            case SymbolKind::Enum: return "enum";
+            case SymbolKind::Enum: return scopePrefix + "enum";
             case SymbolKind::EnumMember: return "enum " + ScriptName(p_, s.parent) + " 의 멤버";
-            case SymbolKind::Record: return "record";
+            case SymbolKind::Record: return scopePrefix + "record";
             case SymbolKind::RecordField: return "record " + ScriptName(p_, s.parent) + " 의 필드";
             case SymbolKind::Event: return "이벤트";
             case SymbolKind::HostFunction: {
@@ -387,7 +409,7 @@ public:
         return f.text.substr(begin, end - begin);
     }
 
-    std::vector<CompletionItem> MemberItems(const TypeRef& receiver) const {
+    std::vector<CompletionItem> MemberItems(const TypeRef& receiver, const Binder& binder) const {
         std::vector<CompletionItem> items;
         auto addMembers = [&](int owner) {
             auto members = p_.members_.find(owner);
@@ -398,10 +420,20 @@ public:
                 items.push_back(ItemFor(id, "1"));
             }
         };
-        Binder binder(const_cast<Project&>(p_));
         switch (receiver.kind) {
+            case TypeKind::NamespaceName: {
+                auto nsIt = p_.nsGlobals_.find(receiver.name);
+                if (nsIt != p_.nsGlobals_.end()) {
+                    for (const auto& [name, id] : nsIt->second) {
+                        items.push_back(ItemFor(id, "1"));
+                    }
+                }
+                break;
+            }
             case TypeKind::EnumName:
-            case TypeKind::Record: addMembers(binder.LookupType(receiver.name)); break;
+            case TypeKind::Record:
+                addMembers(receiver.symbol >= 0 ? receiver.symbol : binder.LookupType(receiver.name, receiver.qualifier));
+                break;
             case TypeKind::ConstArray: items.push_back(ItemFor(p_.lengthSymbol_, "1")); break;
             case TypeKind::Vec2:
             case TypeKind::Vec3:
@@ -452,7 +484,7 @@ public:
             if (receiver.empty()) {
                 return items;
             }
-            return MemberItems(binder.TypeOfSource(receiver));
+            return MemberItems(binder.TypeOfSource(receiver), binder);
         }
         if (ctxKind == TokenKind::KwGo) {
             std::set<std::string> seen;
@@ -516,17 +548,34 @@ public:
             return items;
         }
         if (ctxKind == TokenKind::Colon && ctx >= 2 && f.tokens[ctx - 2].kind == TokenKind::KwScript) {
-            for (const auto& [name, id] : p_.globals_) {
-                if (p_.Sym(id).kind == SymbolKind::Script && name != f.tokens[ctx - 1].text) {
+            std::set<std::string> seenScripts;
+            auto addScript = [&](const std::string& name, int id) {
+                if (p_.Sym(id).kind == SymbolKind::Script && name != f.tokens[ctx - 1].text &&
+                    seenScripts.insert(name).second) {
                     items.push_back(ItemFor(id, "0"));
+                }
+            };
+            if (auto priv = p_.filePrivates_.find(file); priv != p_.filePrivates_.end()) {
+                for (const auto& [name, id] : priv->second) addScript(name, id);
+            }
+            if (!f.ns.empty()) {
+                if (auto nsIt = p_.nsGlobals_.find(f.ns); nsIt != p_.nsGlobals_.end()) {
+                    for (const auto& [name, id] : nsIt->second) addScript(name, id);
+                }
+            }
+            for (const auto& [name, id] : p_.globals_) addScript(name, id);
+            for (const auto& [name, id] : p_.namespaces_) {
+                if (seenScripts.insert(name).second) {
+                    items.push_back(ItemFor(id, "1"));
                 }
             }
             return items;
         }
         // 새 이름을 짓는 자리(선언 이름)에는 제안하지 않는다
-        bool declaringName = ctxKind == TokenKind::Identifier || ctxKind == TokenKind::KwScript ||
-                             ctxKind == TokenKind::KwSignal || ctxKind == TokenKind::KwEnum ||
-                             ctxKind == TokenKind::KwRecord || IsTypeKeyword(ctxKind) ||
+        bool declaringName = ctxKind == TokenKind::Identifier || ctxKind == TokenKind::KwNamespace ||
+                             ctxKind == TokenKind::KwScript || ctxKind == TokenKind::KwSignal ||
+                             ctxKind == TokenKind::KwEnum || ctxKind == TokenKind::KwRecord ||
+                             IsTypeKeyword(ctxKind) ||
                              (ctxKind == TokenKind::KwState && level != ScopeKind::Body &&
                               level != ScopeKind::Block) ||
                              (ctxKind == TokenKind::RightBracket && ctx >= 1 &&
@@ -554,15 +603,37 @@ public:
             }
         };
         auto addTypes = [&]() {
-            for (const auto& [name, id] : p_.globals_) {
-                SymbolKind kind = p_.Sym(id).kind;
-                if (kind == SymbolKind::Record || kind == SymbolKind::Enum) {
-                    add(id, "2");
+            auto addFrom = [&](const std::map<std::string, int, std::less<>>& tbl) {
+                for (const auto& [name, id] : tbl) {
+                    SymbolKind kind = p_.Sym(id).kind;
+                    if (kind == SymbolKind::Record || kind == SymbolKind::Enum) {
+                        add(id, "2");
+                    }
                 }
+            };
+            if (auto priv = p_.filePrivates_.find(file); priv != p_.filePrivates_.end()) addFrom(priv->second);
+            if (!f.ns.empty()) {
+                if (auto nsIt = p_.nsGlobals_.find(f.ns); nsIt != p_.nsGlobals_.end()) addFrom(nsIt->second);
+            }
+            addFrom(p_.globals_);
+            for (const auto& [name, id] : p_.namespaces_) {
+                add(id, "3");
             }
         };
 
         if (ctxKind == TokenKind::KwConst) {
+            types();
+            addTypes();
+            return items;
+        }
+        if (ctxKind == TokenKind::KwPrivate) {
+            keywords({"script", "enum", "record", "const", "void"});
+            types();
+            addTypes();
+            return items;
+        }
+        if (ctxKind == TokenKind::KwOverride) {
+            keywords({"script", "const", "void"});
             types();
             addTypes();
             return items;
@@ -578,7 +649,7 @@ public:
             return items;
         }
 
-        // 식·문장 자리: 지역 → 스크립트 멤버 → 맨 바깥 → 호스트 → 내장 순으로 가까운 것이 이긴다
+        // 식·문장 자리: 지역 → 스크립트 멤버 → 파일 private·네임스페이스·전역 → 호스트 → 내장 → 네임스페이스 이름
         for (int id : binder.VisibleLocals()) {
             add(id, "0");
         }
@@ -591,19 +662,29 @@ public:
                 add(id, "1");
             }
         }
-        for (const auto& [name, id] : p_.globals_) {
-            if (p_.Sym(id).kind != SymbolKind::Script) {
-                add(id, "2");
+        auto addTopValues = [&](const std::map<std::string, int, std::less<>>& tbl) {
+            for (const auto& [name, id] : tbl) {
+                if (p_.Sym(id).kind != SymbolKind::Script) {
+                    add(id, "2");
+                }
             }
+        };
+        if (auto priv = p_.filePrivates_.find(file); priv != p_.filePrivates_.end()) addTopValues(priv->second);
+        if (!f.ns.empty()) {
+            if (auto nsIt = p_.nsGlobals_.find(f.ns); nsIt != p_.nsGlobals_.end()) addTopValues(nsIt->second);
         }
+        addTopValues(p_.globals_);
         for (const auto& [name, id] : p_.hostGlobal_) {
             add(id, "3");
         }
         for (const auto& [name, id] : p_.builtins_) {
             add(id, "3");
         }
+        for (const auto& [name, id] : p_.namespaces_) {
+            add(id, "4");
+        }
         if (level == ScopeKind::File) {
-            keywords({"script", "enum", "record", "const", "void", "var"});
+            keywords({"namespace", "private", "override", "script", "enum", "record", "const", "void", "var"});
             types();
         } else {
             keywords({"if", "else", "while", "for", "switch", "case", "default", "return", "break", "continue", "wait",
@@ -806,6 +887,7 @@ public:
             int type = -1;
             int mods = o.declaration ? kSemDeclaration : 0;
             switch (s.kind) {
+                case SymbolKind::Namespace: type = kSemType; break;
                 case SymbolKind::Script: type = kSemClass; break;
                 case SymbolKind::Record: type = kSemStruct; break;
                 case SymbolKind::Enum: type = kSemEnum; break;

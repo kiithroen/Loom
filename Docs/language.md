@@ -91,7 +91,7 @@ int Total(Step[] steps) {
 
 - **`namespace 이름;`**: 파일 맨 앞에서 한 번 선언한다. 그 파일의 공용 맨 바깥 선언은 `이름.심볼` 로 격리된다. 같은 네임스페이스 안에서는 접두사 없이 쓰고, 바깥 파일·호스트에서는 `이름.심볼`(`이름.Enum.Member`, `이름.Record` 타입, `script Child : 이름.Base`)로 참조한다.
 - **`private`**: 맨 바깥 선언(`script`·함수·`const`·`const[]`·`enum`·`record`) 앞에 붙이면 그 파일 안에서만 보인다. 다른 파일의 전역·`private` 선언과 이름이 겹쳐도 충돌하지 않는다.
-- **`override`**: 상위 레이어(모드, `SourceUnit::layer > 0`)의 맨 바깥 `script`·함수·`const`·`const[]` 앞에 붙여 하위 레이어의 같은 이름 선언을 파일 통째 교체 없이 패치한다. 함수·상수는 타입/시그니처가 같아야 하며, `override script` 는 기존 스크립트 위에 상속과 같은 규칙으로 필드·상수·함수·상태·핸들러를 덮어쓴다.
+- **`override`**: 상위 레이어(모드, `SourceUnit::layer > 0`)의 맨 바깥 `script`·함수·`const`·`const[]` 앞에 붙여 하위 레이어의 같은 이름 선언을 파일 통째 교체 없이 패치한다. 함수·상수는 타입/시그니처가 같아야 하며, `override script` 는 기존 스크립트 위에 상속과 같은 규칙으로 필드·상수·함수·상태·핸들러를 덮어쓴다. 네임스페이스 안의 심볼을 `override` 하려면 오버라이드 파일에도 같은 `namespace 이름;` 을 선언해야 하고, `override const`·`override const[]` 는 최종 선언으로 반영되어 이를 참조하는 다른 전역 상수에도 새 값이 적용된다.
 
 ## 스크립트와 상태
 

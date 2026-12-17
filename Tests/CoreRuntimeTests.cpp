@@ -1764,6 +1764,177 @@ static bool TestLoadDirectoryIsolation(std::string& reason) {
     return true;
 }
 
+// 네임스페이스·override·격리 로드의 세부 엣지케이스(효과 섀도잉, 해석 타입 비교, 종속 상수 재평가, 리포트 인덱스/플래그)를 검증한다
+static bool TestModEdgeCases(std::string& reason) {
+    // 1) 네임스페이스 이름과 같은 object 인자/지역 변수의 Wait* 호스트 메서드 호출이 update 에서 막혀야 한다
+    {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        loom::HostFunction waitObj;
+        waitObj.name = "WaitObj";
+        waitObj.params = {loom::HostType::Object};
+        waitObj.objectMember = true;
+        waitObj.waits = true;
+        waitObj.callback = [](loom::HostCall&, std::string&) { return true; };
+        host.Add(std::move(waitObj));
+
+        const std::string nsSrc = "namespace Target;\nvoid Ping() {}\n";
+        const std::string callerSrc = R"(
+void RunWait(object Target) { Target.WaitObj(); }
+script S {
+    initial state Idle {
+        update { RunWait(self); }
+    }
+}
+)";
+        loom::StringPool strings;
+        const std::vector<loom::SourceUnit> units{{"Ns.loom", nsSrc, 0}, {"Caller.loom", callerSrc, 0}};
+        if (loom::CompileUnits(units, strings, host).module != nullptr) {
+            reason = "네임스페이스와 동명인 object 변수의 Wait* 메서드 호출이 update 에서 막혀야 한다";
+            return false;
+        }
+    }
+
+    // 2) 네임스페이스 안(Stat)과 바깥(ModA.Stat)의 같은 타입 상속/오버라이드는 허용하고, 다른 네임스페이스의 동명 타입은 거부해야 한다
+    {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        const std::string modA = R"(
+namespace ModA;
+record Stat { int dmg; }
+const Stat DEF = { dmg = 5 };
+script Base {
+    Stat s = DEF;
+    void Use(Stat x) {}
+    initial state Idle {}
+}
+)";
+        const std::string modB = R"(
+namespace ModB;
+record Stat { int dmg; }
+const Stat DEF_B = { dmg = 9 };
+script BadSub : ModA.Base {
+    Stat s = DEF_B;
+    initial state Idle {}
+}
+)";
+        const std::string goodSub = R"(
+script GoodSub : ModA.Base {
+    ModA.Stat s = ModA.DEF;
+    void Use(ModA.Stat x) {}
+    initial state Idle {}
+}
+)";
+        loom::StringPool s1;
+        if (!loom::CompileUnits(std::vector<loom::SourceUnit>{{"A.loom", modA, 0}, {"G.loom", goodSub, 0}}, s1, host)
+                 .module) {
+            reason = "네임스페이스 내부 타입 Stat 을 외부 자식에서 ModA.Stat 으로 오버라이드할 수 있어야 한다";
+            return false;
+        }
+        loom::StringPool s2;
+        if (loom::CompileUnits(std::vector<loom::SourceUnit>{{"A.loom", modA, 0}, {"B.loom", modB, 0}}, s2, host)
+                .module != nullptr) {
+            reason = "다른 네임스페이스의 동명 타입 Stat 으로 필드를 덮어쓰면 거부되어야 한다";
+            return false;
+        }
+    }
+
+    // 3) 전역 const override 시 종속 상수가 새 값으로 재평가되고, override const 가 상위 레이어 상수도 참조할 수 있어야 한다
+    {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        int64_t outVal = 0;
+        host.Bind("Emit(v)", [&](int64_t v) { outVal = v; });
+        const std::string baseSrc = R"(
+const int A = 10;
+const int B = A * 2;
+script Runner {
+    initial state Go { enter { Emit(B); } }
+}
+)";
+        const std::string modSrc = R"(
+const int MOD_BASE = 20;
+override const int A = MOD_BASE + 5;
+)";
+        loom::StringPool strings;
+        loom::CompileResult res =
+            loom::CompileUnits(std::vector<loom::SourceUnit>{{"Base.loom", baseSrc, 0}, {"Mod.loom", modSrc, 1}},
+                               strings, host);
+        if (!res.module) {
+            reason = "종속 상수 override 컴파일 실패: " + (res.diagnostics.empty() ? "" : res.diagnostics[0].message);
+            return false;
+        }
+        auto sched = loom::Scheduler::Create(*res.module, host, strings);
+        sched->SpawnScript("Runner");
+        sched->Tick();
+        if (outVal != 50) {
+            reason = "override const A=25 가 종속 상수 B=A*2 에 반영되어야 한다(실제: " + std::to_string(outVal) + ")";
+            return false;
+        }
+    }
+
+    // 4) ScriptRuntime 격리 경로의 CaseCollisionWarning::incomingLayer 보존, 같은 레이어 대소문자 중복, 핫 리로드 베이스 오류 anyModFailed
+    {
+        static bool gBreakBase = false;
+        gBreakBase = false;
+        auto fakeRead = [](const fs::path& dir, std::string_view, std::string_view, std::vector<loom::FolderFile>& out,
+                           std::string&) -> bool {
+            const std::string key = dir.generic_string();
+            if (key == "base") {
+                out.push_back(
+                    {"Core.loom", gBreakBase ? "script Core { ??? }" : "script Core { initial state Idle {} }\n"});
+                return true;
+            }
+            if (key == "mod1") {
+                out.push_back({"Bad.loom", "script Bad { ??? }\n"});
+                return true;
+            }
+            if (key == "mod2") {
+                // base 의 Core.loom 과 대소문자만 다르고, 같은 레이어 안에도 대소문자만 다른 두 파일이 있다
+                out.push_back({"core.loom", "script Core { initial state Idle {} }\n"});
+                out.push_back({"Extra.loom", "script ExtraA { initial state Idle {} }\n"});
+                out.push_back({"extra.loom", "script ExtraB { initial state Idle {} }\n"});
+                return true;
+            }
+            return false;
+        };
+
+        loom::ScriptRuntime rt;
+        loom::AddStandardLibrary(rt.Host());
+        loom::ScriptLoadReport rep;
+        const std::vector<fs::path> mods{"mod1", "mod2"};
+        if (!rt.LoadDirectoryWithReport("base", mods, rep, 60, +fakeRead, true)) {
+            reason = "가짜 리더 격리 로드가 실패했다: " + rep.error;
+            return false;
+        }
+        if (rep.mods[0].loaded || !rep.mods[1].loaded) {
+            reason = "mod1 은 격리되고 mod2 는 로드되어야 한다";
+            return false;
+        }
+        if (rep.mods[1].caseWarnings.size() != 1 || rep.mods[1].caseWarnings[0].incomingLayer != 2) {
+            reason = "mod1 탈락 후에도 mod2 의 CaseCollisionWarning::incomingLayer 는 원래 1-based 인덱스(2)여야 한다";
+            return false;
+        }
+        if (rep.mods[1].overriddenFiles.size() != 1 || rep.mods[1].overriddenFiles[0] != "Core.loom") {
+            reason = "같은 레이어 내 대소문자 중복(extra.loom)은 overriddenFiles 에 포함되면 안 된다";
+            return false;
+        }
+
+        // 핫 리로드(isolateOnReload=false)에서 베이스 오류가 나면 anyModFailed 는 false 여야 한다
+        gBreakBase = true;
+        loom::ScriptLoadReport reloadRep;
+        if (rt.LoadDirectoryWithReport("base", mods, reloadRep, 60, +fakeRead, false)) {
+            reason = "베이스 문법 오류 핫 리로드는 실패해야 한다";
+            return false;
+        }
+        if (reloadRep.anyModFailed) {
+            reason = "베이스 오류로 실패한 핫 리로드에서는 anyModFailed 가 false 여야 한다";
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunCoreRuntimeTests(int& passed, int& failed) {
@@ -1787,6 +1958,7 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Api/duplicate_origin_diag", TestDuplicateOriginDiag, passed, failed);
     RunTest("Api/overlay_case_warning", TestOverlayCaseWarning, passed, failed);
     RunTest("Api/load_directory_isolation", TestLoadDirectoryIsolation, passed, failed);
+    RunTest("Api/mod_edge_cases", TestModEdgeCases, passed, failed);
     RunTest("Api/runtime_error_sink", TestRuntimeErrorSink, passed, failed);
     RunTest("Scheduler/flush_inside_tick", TestFlushEventsInsideTick, passed, failed);
 }

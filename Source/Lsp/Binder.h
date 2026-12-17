@@ -35,9 +35,12 @@ public:
     int LookupLocal(std::string_view name) const;
     int LookupScriptMember(std::string_view name) const;
     int LookupState(std::string_view name) const;
+    int LookupTopLevel(std::string_view name, std::string_view qualifier = {}) const;
+    int LookupNamespace(std::string_view name) const;
     int LookupName(std::string_view name) const;
     int LookupCallee(std::string_view name) const;
-    int LookupType(std::string_view name) const;
+    int LookupType(std::string_view name, std::string_view qualifier = {}) const;
+    int LookupScript(std::string_view name, std::string_view qualifier = {}) const;
     int LookupMember(const TypeRef& receiver, std::string_view name) const;
     // 스크립트와 조상(가까운 것부터). 순환을 막으려고 깊이를 자른다
     std::vector<int> ScriptChain() const;
@@ -54,13 +57,15 @@ private:
     std::vector<int> scopeStack_;              // f_->scopes 번호
     std::vector<std::vector<int>> localStack_; // 범위마다 지금까지 보이는 지역
     std::map<const Stmt*, int> declOf_;        // 선언 문장 → 심볼(Declare 가 채우고 Bind 가 읽는다)
+    std::map<int, const Stmt*> scriptStmtOf_;  // script 심볼 → 선언 AST(ResolveTypes 에서 조상 상속을 풀 때 쓴다)
 
     int NewSymbol(SymbolKind kind, const Token& name, int parent);
+    void RegisterTopLevel(int id, const Stmt& stmt);
     void Occ(const Token& token, int symbol, bool declaration = false);
     int EventSymbol(const Token& name);
     // 적은 타입. array 면 그 타입을 요소로 하는 표 참조(int[])다
-    TypeRef TypeFromToken(const Token& token, bool array = false) const;
-    TypeRef TypeOcc(const Token& token, bool array = false);
+    TypeRef TypeFromToken(const Token& token, bool array = false, const Token& qualifier = {}) const;
+    TypeRef TypeOcc(const Token& token, bool array = false, const Token& qualifier = {});
     void FixType(TypeRef& type) const;
     int DeclareLocal(SymbolKind kind, const Token& name, TypeRef type, const Stmt* decl);
     int DeclareFunction(const Stmt& stmt, SymbolKind kind, int parent);

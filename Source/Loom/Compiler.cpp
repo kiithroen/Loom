@@ -623,7 +623,40 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
                                      stmt->isPrivate});
     }
 
-    // 전역 상수, 상수 배열을 레이어·선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
+    // 전역 상수·상수 배열은 먼저 최종 선언(override 반영)을 확정한 뒤 평가해, override 된 상수를 참조하는 종속 상수도 새 값을 보게 한다
+    struct GlobalConstEntry {
+        const Stmt* decl = nullptr;
+        std::string_view fullName{};
+        std::string_view shortName{};
+        std::string_view ns{};
+        int baseFile = -1;
+        int baseLine = 0;
+        int declFile = -1;
+        int declLine = 0;
+        int declLayer = 0;
+        bool isPrivate = false;
+        bool isArray = false;
+        bool overridden = false;
+        Type declaredType{};
+        int evalState = 0;  // 0: 미평가, 1: 평가 중(순환 방지), 2: 완료
+    };
+    auto resolveConstType = [&](const Stmt& s, int file) -> Type {
+        if (s.token.kind == TokenKind::Identifier) {
+            if (!s.typeQualifier.text.empty() && !context.HasNamespace(s.typeQualifier.text)) {
+                return StaticType::Int;
+            }
+            if (int recIdx = context.FindRecordIndex(s.token.text, file, s.typeQualifier.text); recIdx >= 0) {
+                return {StaticType::Record, recIdx};
+            }
+            if (int enumIdx = context.FindEnumIndex(s.token.text, file, s.typeQualifier.text); enumIdx >= 0) {
+                return {StaticType::Enum, enumIdx};
+            }
+            return StaticType::Int;
+        }
+        return DeclaredType(s.token.kind);
+    };
+
+    std::vector<GlobalConstEntry> constEntries;
     for (const Stmt* stmt : orderedStmts) {
         if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::ConstArray) {
             continue;
@@ -631,70 +664,40 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         const Token& name = stmt->name;
         const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
         const int curLayer = context.FileLayer(name.file);
+        const bool isArray = stmt->kind == StmtKind::ConstArray;
 
         if (stmt->isOverride) {
             if (curLayer <= 0) {
                 context.AddError(name, std::format("override 는 상위 레이어(모드)에서만 쓸 수 있다: {}", name.text));
                 continue;
             }
-            if (stmt->kind == StmtKind::ConstArray) {
-                ConstArrayInfo* target = nullptr;
-                for (ConstArrayInfo& a : context.arrays) {
-                    if (!a.isPrivate && a.ns == ns &&
-                        (a.shortName.empty() ? a.name : a.shortName) == name.text) {
-                        target = &a;
-                        break;
-                    }
-                }
-                if (!target) {
-                    context.AddError(name, std::format("덮어쓸 상수 배열이 없다: {}", name.text));
-                    continue;
-                }
-                if (target->declLayer >= curLayer) {
-                    context.AddError(name, std::format("같은 레이어에서 중복 override 할 수 없다: {}", name.text));
-                    continue;
-                }
-                ConstArrayInfo next = Compiler(context, nullptr).EvalConstArray(*stmt, 0);
-                if (!next.invalid && !target->invalid &&
-                    (next.elementType != target->elementType || next.recordIndex != target->recordIndex)) {
-                    context.AddError(name, std::format("상수 배열 {} 의 타입이 덮어쓰는 대상과 다르다", name.text));
-                    continue;
-                }
-                target->arrayIndex = next.arrayIndex;
-                target->length = next.length;
-                target->rowStart = next.rowStart;
-                target->invalid = next.invalid;
-                target->declFile = name.file;
-                target->declLine = name.line;
-                target->declLayer = curLayer;
-                continue;
-            }
-            ConstInfo* target = nullptr;
-            for (ConstInfo& c : context.constants) {
-                if (!c.isPrivate && c.ns == ns &&
-                    (c.shortName.empty() ? c.name : c.shortName) == name.text) {
-                    target = &c;
+            GlobalConstEntry* target = nullptr;
+            for (GlobalConstEntry& e : constEntries) {
+                if (!e.isPrivate && e.isArray == isArray && e.ns == ns && e.shortName == name.text) {
+                    target = &e;
                     break;
                 }
             }
             if (!target) {
-                context.AddError(name, std::format("덮어쓸 상수가 없다: {}", name.text));
+                context.AddError(name, isArray ? std::format("덮어쓸 상수 배열이 없다: {}", name.text)
+                                               : std::format("덮어쓸 상수가 없다: {}", name.text));
                 continue;
             }
             if (target->declLayer >= curLayer) {
                 context.AddError(name, std::format("같은 레이어에서 중복 override 할 수 없다: {}", name.text));
                 continue;
             }
-            Type constType;
-            Value val = Compiler(context, nullptr).EvalConst(*stmt, nullptr, &constType);
-            if (constType != target->type) {
-                context.AddError(name, std::format("상수 {} 의 타입이 덮어쓰는 대상과 다르다", name.text));
+            const Type nextType = resolveConstType(*stmt, name.file);
+            if (nextType != target->declaredType) {
+                context.AddError(name, isArray ? std::format("상수 배열 {} 의 타입이 덮어쓰는 대상과 다르다", name.text)
+                                               : std::format("상수 {} 의 타입이 덮어쓰는 대상과 다르다", name.text));
                 continue;
             }
-            target->value = val;
+            target->decl = stmt;
             target->declFile = name.file;
             target->declLine = name.line;
             target->declLayer = curLayer;
+            target->overridden = true;
             continue;
         }
 
@@ -724,12 +727,11 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
             }
         }
         if (!duplicate) {
-            for (const ConstArrayInfo& a : context.arrays) {
-                const std::string_view oShort = a.shortName.empty() ? a.name : a.shortName;
-                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, a.isPrivate, a.ns, a.declFile, oShort)) {
+            for (const GlobalConstEntry& e : constEntries) {
+                if (collidesWith(stmt->isPrivate, ns, name.file, name.text, e.isPrivate, e.ns, e.baseFile, e.shortName)) {
                     duplicate = true;
-                    prevFile = a.declFile;
-                    prevLine = a.declLine;
+                    prevFile = e.baseFile;
+                    prevLine = e.baseLine;
                     break;
                 }
             }
@@ -761,22 +763,98 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
             continue;
         }
         const std::string_view fullName = context.MakeSymbolName(ns, name.text, stmt->isPrivate, name.file);
-        if (stmt->kind == StmtKind::ConstArray) {
-            ConstArrayInfo arr = Compiler(context, nullptr).EvalConstArray(*stmt, 0);
-            arr.name = fullName;
-            arr.shortName = name.text;
-            arr.ns = ns;
-            arr.declFile = name.file;
-            arr.declLine = name.line;
-            arr.declLayer = curLayer;
-            arr.isPrivate = stmt->isPrivate;
+        constEntries.push_back({stmt, fullName, name.text, ns, name.file, name.line, name.file, name.line, curLayer,
+                                stmt->isPrivate, isArray, false, resolveConstType(*stmt, name.file), 0});
+    }
+
+    auto findConstEntry = [&](std::string_view symName, int fromFile, std::string_view qualifier) -> int {
+        if (!qualifier.empty()) {
+            for (size_t i = 0; i < constEntries.size(); i++) {
+                if (!constEntries[i].isPrivate && constEntries[i].ns == qualifier && constEntries[i].shortName == symName) {
+                    return static_cast<int>(i);
+                }
+            }
+            return -1;
+        }
+        for (size_t i = 0; i < constEntries.size(); i++) {
+            if (constEntries[i].isPrivate && constEntries[i].baseFile == fromFile && constEntries[i].shortName == symName) {
+                return static_cast<int>(i);
+            }
+        }
+        const std::string_view curNs = context.FileNamespace(fromFile);
+        if (!curNs.empty()) {
+            for (size_t i = 0; i < constEntries.size(); i++) {
+                if (!constEntries[i].isPrivate && constEntries[i].ns == curNs && constEntries[i].shortName == symName) {
+                    return static_cast<int>(i);
+                }
+            }
+        }
+        for (size_t i = 0; i < constEntries.size(); i++) {
+            if (!constEntries[i].isPrivate && constEntries[i].ns.empty() && constEntries[i].shortName == symName) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    };
+
+    auto evalEntry = [&](auto&& self, size_t idx) -> void {
+        GlobalConstEntry& e = constEntries[idx];
+        if (e.evalState != 0) {
+            return;
+        }
+        e.evalState = 1;
+        // override 된 상수가 상위 레이어에서 새로 선언된 상수를 참조할 수 있으므로, override 항목에 한해 선행 의존을 먼저 평가한다
+        if (e.overridden) {
+            auto preEvalExpr = [&](auto&& walk, const Expr* expr) -> void {
+                if (!expr) return;
+                if (expr->kind == ExprKind::Name) {
+                    if (int dep = findConstEntry(expr->token.text, e.declFile, {});
+                        dep >= 0 && constEntries[dep].evalState == 0 && constEntries[dep].declLayer <= e.declLayer) {
+                        self(self, static_cast<size_t>(dep));
+                    }
+                } else if (expr->kind == ExprKind::Member && expr->left && expr->left->kind == ExprKind::Name &&
+                           context.HasNamespace(expr->left->token.text)) {
+                    if (int dep = findConstEntry(expr->token.text, e.declFile, expr->left->token.text);
+                        dep >= 0 && constEntries[dep].evalState == 0 && constEntries[dep].declLayer <= e.declLayer) {
+                        self(self, static_cast<size_t>(dep));
+                    }
+                }
+                walk(walk, expr->left.get());
+                walk(walk, expr->right.get());
+                walk(walk, expr->third.get());
+                for (const ExprPtr& arg : expr->args) {
+                    walk(walk, arg.get());
+                }
+            };
+            if (e.isArray) {
+                for (const ExprPtr& item : e.decl->cases) {
+                    preEvalExpr(preEvalExpr, item.get());
+                }
+            } else {
+                preEvalExpr(preEvalExpr, e.decl->value.get());
+            }
+        }
+        if (e.isArray) {
+            ConstArrayInfo arr = Compiler(context, nullptr).EvalConstArray(*e.decl, 0);
+            arr.name = e.fullName;
+            arr.shortName = e.shortName;
+            arr.ns = e.ns;
+            arr.declFile = e.declFile;
+            arr.declLine = e.declLine;
+            arr.declLayer = e.declLayer;
+            arr.isPrivate = e.isPrivate;
             context.arrays.push_back(std::move(arr));
         } else {
             Type constType;
-            Value val = Compiler(context, nullptr).EvalConst(*stmt, nullptr, &constType);
-            context.constants.push_back({fullName, constType, val, 0, name.text, ns, name.file, name.line, curLayer,
-                                         stmt->isPrivate});
+            Value val = Compiler(context, nullptr).EvalConst(*e.decl, nullptr, &constType);
+            context.constants.push_back({e.fullName, constType, val, 0, e.shortName, e.ns, e.declFile, e.declLine,
+                                         e.declLayer, e.isPrivate});
         }
+        e.evalState = 2;
+    };
+
+    for (size_t i = 0; i < constEntries.size(); i++) {
+        evalEntry(evalEntry, i);
     }
 
     // 스크립트도 먼저 모은다. 기본 선언 뒤에 상위 레이어 override script 패치를 붙여 둔다

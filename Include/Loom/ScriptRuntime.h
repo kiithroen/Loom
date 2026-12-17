@@ -87,15 +87,11 @@ public:
 
 private:
     static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
-    // dir 위에 mods 를 얹어 컴파일과 ModuleCheck 만 수행한다(스케줄러는 바꾸지 않는다)
-    bool CompileLayeredCandidate(const std::filesystem::path& dir, std::span<const std::filesystem::path> mods,
-                                 std::unique_ptr<loom::Module>& outModule,
-                                 std::unique_ptr<loom::StringPool>& outStrings,
-                                 std::vector<std::vector<std::string>>* outOverriddenPerMod,
-                                 std::vector<CaseCollisionWarning>* outCaseWarnings, std::string& error,
-                                 int tickRate, FolderReader read) const;
     bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::unique_ptr<loom::StringPool> nextStrings,
                         std::string& error);
+    // 검증이 끝난 새 모듈·문자열 풀·스케줄러로 기존 스케줄러를 끊고 교체한다
+    void CommitModule(std::unique_ptr<loom::Module> nextModule, std::unique_ptr<loom::StringPool> nextStrings,
+                      std::unique_ptr<loom::Scheduler> nextScheduler);
 
     ModuleCheck moduleCheck_;
     loom::Host host_;

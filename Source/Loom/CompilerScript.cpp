@@ -25,8 +25,37 @@ std::string EffectPath(const FunctionInfo& fn, bool wait) {
 
 namespace {
 
+// 함수 안에서 이름 name 이 지역 변수·인자·스크립트 멤버·상수·enum 에 가려지지 않은 네임스페이스인가
+bool IsVisibleNamespaceInEffects(const ModuleContext& context, const FunctionInfo& fn,
+                                 const std::vector<std::string_view>& shadowed, std::string_view name) {
+    if (!context.HasNamespace(name)) {
+        return false;
+    }
+    if (std::find(shadowed.begin(), shadowed.end(), name) != shadowed.end()) {
+        return false;
+    }
+    if (fn.script >= 0 && fn.script < static_cast<int>(context.scripts.size())) {
+        const ScriptContext& sc = context.scripts[fn.script];
+        for (const FieldContext& f : sc.fields) {
+            if (f.name == name) return false;
+        }
+        for (const ConstInfo& c : sc.constants) {
+            if (c.name == name) return false;
+        }
+        for (const ConstArrayInfo& a : sc.arrays) {
+            if (a.name == name) return false;
+        }
+    }
+    if (context.FindGlobalConst(name, fn.declFile) || context.FindGlobalConstArray(name, fn.declFile) ||
+        context.FindEnum(name, fn.declFile)) {
+        return false;
+    }
+    return true;
+}
+
 // 함수 본문을 훑어 직접 효과(wait, go, 멈추는 호스트 함수)와 부르는 스크립트 함수를 모은다
-void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* e) {
+void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* e,
+                    const std::vector<std::string_view>& shadowed) {
     if (!e) {
         return;
     }
@@ -43,7 +72,8 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
             fn.waitCause = host->name;
         }
     } else if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Member) {
-        if (e->left->left->kind == ExprKind::Name && context.HasNamespace(e->left->left->token.text)) {
+        if (e->left->left->kind == ExprKind::Name &&
+            IsVisibleNamespaceInEffects(context, fn, shadowed, e->left->left->token.text)) {
             if (const FunctionInfo* callee =
                     LookupFunction(context, e->left->token.text, -1, fn.declFile, e->left->left->token.text)) {
                 fn.callees.push_back(callee);
@@ -54,15 +84,16 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
             fn.waitCause = host->name;
         }
     }
-    CollectEffects(context, fn, e->left.get());
-    CollectEffects(context, fn, e->right.get());
-    CollectEffects(context, fn, e->third.get());
+    CollectEffects(context, fn, e->left.get(), shadowed);
+    CollectEffects(context, fn, e->right.get(), shadowed);
+    CollectEffects(context, fn, e->third.get(), shadowed);
     for (const ExprPtr& arg : e->args) {
-        CollectEffects(context, fn, arg.get());
+        CollectEffects(context, fn, arg.get(), shadowed);
     }
 }
 
-void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* s) {
+void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* s,
+                    std::vector<std::string_view>& shadowed) {
     if (!s) {
         return;
     }
@@ -73,15 +104,26 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* 
     if (s->kind == StmtKind::Go) {
         fn.mayGo = true;
     }
-    CollectEffects(context, fn, s->target.get());
-    CollectEffects(context, fn, s->value.get());
-    for (const StmtPtr& child : s->body) {
-        CollectEffects(context, fn, child.get());
+    const bool scoped = s->kind == StmtKind::Block || s->kind == StmtKind::For || s->kind == StmtKind::Switch;
+    const size_t mark = shadowed.size();
+    CollectEffects(context, fn, s->init.get(), shadowed);
+    CollectEffects(context, fn, s->target.get(), shadowed);
+    CollectEffects(context, fn, s->value.get(), shadowed);
+    for (const ExprPtr& item : s->cases) {
+        CollectEffects(context, fn, item.get(), shadowed);
     }
-    CollectEffects(context, fn, s->branch.get());
-    CollectEffects(context, fn, s->elseBranch.get());
-    CollectEffects(context, fn, s->init.get());
-    CollectEffects(context, fn, s->step.get());
+    if (s->kind == StmtKind::Var || s->kind == StmtKind::Const || s->kind == StmtKind::ConstArray) {
+        shadowed.push_back(s->name.text);
+    }
+    for (const StmtPtr& child : s->body) {
+        CollectEffects(context, fn, child.get(), shadowed);
+    }
+    CollectEffects(context, fn, s->branch.get(), shadowed);
+    CollectEffects(context, fn, s->elseBranch.get(), shadowed);
+    CollectEffects(context, fn, s->step.get(), shadowed);
+    if (scoped) {
+        shadowed.resize(mark);
+    }
 }
 
 }  // namespace
@@ -90,7 +132,12 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* 
 // 재귀가 있어도 끝난다: 성질은 거짓에서 참으로만 바뀌고 함수 수가 유한하다. 함수 순서대로 돌므로 결과와 까닭의 길이 결정적이다
 void InferEffects(ModuleContext& context) {
     for (FunctionInfo& fn : context.functions) {
-        CollectEffects(context, fn, fn.decl->branch.get());
+        std::vector<std::string_view> shadowed;
+        shadowed.reserve(fn.decl->params.size());
+        for (const Param& param : fn.decl->params) {
+            shadowed.push_back(param.name.text);
+        }
+        CollectEffects(context, fn, fn.decl->branch.get(), shadowed);
     }
     bool changed = true;
     while (changed) {
@@ -136,23 +183,56 @@ static bool SameSlot(const Stmt& a, const Stmt& b, bool allowConstOverride = fal
     }
 }
 
-// 적은 타입이 같은가. 표 참조([])인지와 한정 네임스페이스도 같아야 한다
-static bool SameTypeToken(const Token& a, bool aArray, const Token& aQual, const Token& b, bool bArray,
-                          const Token& bQual) {
+// 진단 부작용 없이 멤버 타입 토큰을 실제 Type 으로 푼다. 선언되지 않은 사용자 타입이면 nullopt
+static std::optional<Type> ResolveMemberType(const ModuleContext& context, const Token& tok, bool isArray,
+                                             const Token& qual, int file, bool allowVoid) {
+    if (tok.kind == TokenKind::KwVoid) {
+        if (allowVoid && !isArray) {
+            return Type{StaticType::Nil};
+        }
+        return std::nullopt;
+    }
+    Type base;
+    if (tok.kind == TokenKind::Identifier) {
+        if (!qual.text.empty() && !context.HasNamespace(qual.text)) {
+            return std::nullopt;
+        }
+        if (int recIdx = context.FindRecordIndex(tok.text, file, qual.text); recIdx >= 0) {
+            base = {StaticType::Record, recIdx};
+        } else if (int enumIdx = context.FindEnumIndex(tok.text, file, qual.text); enumIdx >= 0) {
+            base = {StaticType::Enum, enumIdx};
+        } else {
+            return std::nullopt;
+        }
+    } else {
+        base = DeclaredType(tok.kind);
+    }
+    return isArray ? ArrayOf(base) : base;
+}
+
+// 해석된 타입이 같은가. 네임스페이스 안(Stat)과 바깥(ModA.Stat)의 같은 타입은 같고, 다른 스코프의 동명 타입은 다르다
+static bool SameResolvedType(const ModuleContext& context, const Token& a, bool aArray, const Token& aQual, int aFile,
+                             const Token& b, bool bArray, const Token& bQual, int bFile, bool allowVoid = false) {
+    std::optional<Type> ta = ResolveMemberType(context, a, aArray, aQual, aFile, allowVoid);
+    std::optional<Type> tb = ResolveMemberType(context, b, bArray, bQual, bFile, allowVoid);
+    if (ta && tb) {
+        return *ta == *tb;
+    }
     if (a.kind != b.kind || aArray != bArray || aQual.text != bQual.text) {
         return false;
     }
     return a.kind != TokenKind::Identifier || a.text == b.text;
 }
 
-static bool SameSignature(const Stmt& a, const Stmt& b) {
-    if (!SameTypeToken(a.token, a.arrayType, a.typeQualifier, b.token, b.arrayType, b.typeQualifier) ||
+static bool SameSignature(const ModuleContext& context, const Stmt& a, const Stmt& b) {
+    if (!SameResolvedType(context, a.token, a.arrayType, a.typeQualifier, a.name.file, b.token, b.arrayType,
+                          b.typeQualifier, b.name.file, true) ||
         a.params.size() != b.params.size()) {
         return false;
     }
     for (size_t i = 0; i < a.params.size(); i++) {
-        if (!SameTypeToken(a.params[i].type, a.params[i].array, a.params[i].typeQualifier, b.params[i].type,
-                           b.params[i].array, b.params[i].typeQualifier)) {
+        if (!SameResolvedType(context, a.params[i].type, a.params[i].array, a.params[i].typeQualifier, a.name.file,
+                              b.params[i].type, b.params[i].array, b.params[i].typeQualifier, b.name.file, false)) {
             return false;
         }
     }
@@ -257,12 +337,22 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
             const Stmt& inherited = *merged.members[slot];
             if ((member->kind == StmtKind::Var || member->kind == StmtKind::Const ||
                  member->kind == StmtKind::ConstArray) &&
-                !SameTypeToken(inherited.token, inherited.arrayType, inherited.typeQualifier, member->token,
-                               member->arrayType, member->typeQualifier)) {
-                context.AddError(member->name, std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
+                !SameResolvedType(context, inherited.token, inherited.arrayType, inherited.typeQualifier,
+                                  inherited.name.file, member->token, member->arrayType, member->typeQualifier,
+                                  member->name.file)) {
+                if (member->kind == StmtKind::Var) {
+                    context.AddError(member->name,
+                                     std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
+                } else if (member->kind == StmtKind::Const) {
+                    context.AddError(member->name,
+                                     std::format("상수 {} 의 타입이 덮어쓰는 대상과 다르다", member->name.text));
+                } else {
+                    context.AddError(member->name,
+                                     std::format("상수 배열 {} 의 타입이 덮어쓰는 대상과 다르다", member->name.text));
+                }
                 continue;
             }
-            if (member->kind == StmtKind::Function && !SameSignature(inherited, *member)) {
+            if (member->kind == StmtKind::Function && !SameSignature(context, inherited, *member)) {
                 context.AddError(member->name,
                                  std::format("함수 {} 의 인자·반환 타입이 상속한 것과 다르다", member->name.text));
                 continue;

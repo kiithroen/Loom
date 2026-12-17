@@ -881,6 +881,108 @@ bool RunLspSkipDirsTest(std::string& reason) {
            Expect(symbols.find("Ignored") == std::string::npos, reason, "건너뛴 폴더 심볼 제외: " + symbols);
 }
 
+// namespace·private·override 키워드 호버, 한정 이름 정의 이동·완성·인자 도움말, override script 상속 연동을 확인한다
+bool RunLspNamespacePrivateOverrideTest(std::string& reason) {
+    loom::FakeWorld world;
+    loom::Host host = MakeLspHost(world);
+    const std::string baseSrc = R"(private const int SECRET = 100;
+script Boss {
+    int hp = 100;
+    int armor = 5;
+    initial state Idle {}
+}
+)";
+    const std::string modASrc = R"(namespace ModA;
+enum Kind { Fast = 3, Heavy = 7 }
+record Stat { int dmg; }
+const int BONUS = 5;
+private const int SECRET = 1;
+int Compute(Kind k) { return BONUS + SECRET + k; }
+script Laser : Boss {
+    initial state Ready {}
+}
+)";
+    const std::string userSrc = R"(const ModA.Stat DEF_STAT = { dmg = ModA.BONUS };
+override script Boss {
+    int hp = 200;
+    state Rage {
+        enter {
+            armor = ModA.Compute(ModA.Kind.Heavy) + ModA.BONUS;
+            go Idle;
+        }
+    }
+}
+script Sub : ModA.Laser {
+    initial state Go {
+        enter {
+            ModA.Stat s = DEF_STAT;
+            print(s.dmg);
+        }
+    }
+}
+)";
+    Project project;
+    project.Build({{"base.loom", baseSrc, 0}, {"mod_a.loom", modASrc, 1}, {"user.loom", userSrc, 1}}, host);
+
+    auto at = [&](int file, std::string_view text, std::string_view needle, int offset = 0) -> Position {
+        size_t pos = text.find(needle);
+        return pos == std::string::npos ? Position{} : project.PositionOf(file, pos + static_cast<size_t>(offset));
+    };
+
+    // 1) 새 키워드 호버 설명(IsKeyword·KeywordDoc)
+    auto hNs = project.Hover(1, at(1, modASrc, "namespace"));
+    auto hPriv = project.Hover(0, at(0, baseSrc, "private"));
+    auto hOv = project.Hover(2, at(2, userSrc, "override"));
+    if (!Expect(hNs && hNs->markdown.find("네임스페이스") != std::string::npos, reason, "namespace 키워드 호버") ||
+        !Expect(hPriv && hPriv->markdown.find("비공개") != std::string::npos, reason, "private 키워드 호버") ||
+        !Expect(hOv && hOv->markdown.find("덮어쓴다") != std::string::npos, reason, "override 키워드 호버")) {
+        return false;
+    }
+
+    // 2) 한정 이름 정의 이동(ModA.Compute, ModA.Kind.Heavy, ModA.Stat, ModA.Laser)
+    int computeId = project.SymbolAt(2, at(2, userSrc, "ModA.Compute", 5));
+    int heavyId = project.SymbolAt(2, at(2, userSrc, "ModA.Kind.Heavy", 10));
+    int statId = project.SymbolAt(2, at(2, userSrc, "ModA.Stat", 5));
+    int laserId = project.SymbolAt(2, at(2, userSrc, "ModA.Laser", 5));
+    if (!Expect(computeId >= 0 && project.Sym(computeId).file == 1 && project.Sym(computeId).name == "Compute", reason,
+                "ModA.Compute 정의 이동") ||
+        !Expect(heavyId >= 0 && project.Sym(heavyId).file == 1 && project.Sym(heavyId).name == "Heavy", reason,
+                "ModA.Kind.Heavy 정의 이동") ||
+        !Expect(statId >= 0 && project.Sym(statId).file == 1 && project.Sym(statId).name == "Stat", reason,
+                "ModA.Stat 타입 정의 이동") ||
+        !Expect(laserId >= 0 && project.Sym(laserId).file == 1 && project.Sym(laserId).name == "Laser", reason,
+                "ModA.Laser 상속 정의 이동")) {
+        return false;
+    }
+
+    // 3) private 심볼은 자기 파일의 선언을 가리켜야 한다
+    int privUse = project.SymbolAt(1, at(1, modASrc, "+ SECRET", 2));
+    if (!Expect(privUse >= 0 && project.Sym(privUse).file == 1 && project.Sym(privUse).isPrivate, reason,
+                "mod_a.loom 의 SECRET 는 자기 파일의 private SECRET 를 가리켜야 한다")) {
+        return false;
+    }
+
+    // 4) override script Boss 안에서 베이스 Boss 의 필드(armor)와 상태(Idle) 정의 이동
+    int armorId = project.SymbolAt(2, at(2, userSrc, "armor ="));
+    int idleId = project.SymbolAt(2, at(2, userSrc, "go Idle", 3));
+    if (!Expect(armorId >= 0 && project.Sym(armorId).file == 0 && project.Sym(armorId).name == "armor", reason,
+                "override script 안에서 베이스 필드 armor 정의 이동") ||
+        !Expect(idleId >= 0 && project.Sym(idleId).file == 0 && project.Sym(idleId).name == "Idle", reason,
+                "override script 안에서 베이스 상태 Idle 정의 이동")) {
+        return false;
+    }
+
+    // 5) ModA. 및 ModA.Kind. 멤버 완성 + ModA.Compute( 인자 도움말
+    auto nsComp = project.Complete(2, at(2, userSrc, "ModA.Compute", 5));
+    bool hasCompute = std::any_of(nsComp.begin(), nsComp.end(), [](const CompletionItem& c) { return c.label == "Compute"; });
+    auto enumComp = project.Complete(2, at(2, userSrc, "ModA.Kind.Heavy", 10));
+    bool hasHeavy = std::any_of(enumComp.begin(), enumComp.end(), [](const CompletionItem& c) { return c.label == "Heavy"; });
+    auto sig = project.Signature(2, at(2, userSrc, "ModA.Compute(ModA.Kind.Heavy", 13));
+    return Expect(hasCompute, reason, "ModA. 완성에 Compute 포함") &&
+           Expect(hasHeavy, reason, "ModA.Kind. 완성에 Heavy 포함") &&
+           Expect(sig && sig->label.find("Compute(") != std::string::npos, reason, "ModA.Compute 인자 도움말");
+}
+
 }  // namespace
 
 void RunLspTests(int& passed, int& failed) {
@@ -899,4 +1001,5 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
+    RunTest("Lsp/namespace_private_override", RunLspNamespacePrivateOverrideTest, passed, failed);
 }
