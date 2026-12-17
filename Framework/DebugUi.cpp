@@ -88,7 +88,7 @@ void DrawTrackGroup(const loom::Scheduler& scheduler, const std::vector<loom::Tr
         }
         std::snprintf(label, sizeof(label), "Free tracks (%zu)", count);
     } else {
-        const std::string_view script = scheduler.ScriptNameOf(inst);
+        const std::string script = loom::DisplaySymbolName(scheduler.ScriptNameOf(inst));
         const std::string_view state = scheduler.StateNameOf(inst);
         std::snprintf(label, sizeof(label), "#%d %.*s : %.*s (%zu)", inst, static_cast<int>(script.size()),
                       script.empty() ? "" : script.data(), static_cast<int>(state.size()),

@@ -43,7 +43,7 @@ struct SpawnResult {
 struct TraceHooks {
     std::function<void(int64_t tick, int instance, std::string_view script, std::string_view fromState,
                        std::string_view toState)>
-        onTransition;
+        onTransition;  // script 는 표시 이름(DisplaySymbolName)
     std::function<void(int64_t tick, int instance, std::string_view event, bool handled)> onEvent;
     std::function<void(int64_t tick, int instance, std::string_view signal)> onEmit;  // signal 은 표시 이름(MemberDisplayName)
 };
@@ -110,6 +110,7 @@ public:
     int StateOf(int instance) const;
     std::string_view StateNameOf(int instance) const;
     std::string_view StateNameOf(ObjectHandle handle) const;
+    // 내부 이름이다(맨 바깥 private 스크립트는 "__private#..."). 다시 찾을 때 쓰고, 화면에는 DisplaySymbolName 을 씌운다
     std::string_view ScriptNameOf(int instance) const;
     std::string_view ScriptNameOf(ObjectHandle handle) const;
 

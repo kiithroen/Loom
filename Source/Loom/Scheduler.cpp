@@ -139,7 +139,7 @@ bool Scheduler::SetField(int instance, std::string_view name, Value value, std::
     int fi = info.FindField(name);
     if (fi < 0) {
         if (error) {
-            *error = std::format("{} 스크립트에 없는 필드다: {}", info.name, name);
+            *error = std::format("{} 스크립트에 없는 필드다: {}", DisplaySymbolName(info.name), name);
         }
         return false;
     }
@@ -303,10 +303,10 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
         for (const FieldInit& init : fields) {
             int fi = info.FindField(init.name);
             if (fi < 0) {
-                return {-1, std::format("{} 스크립트에 없는 필드다: {}", info.name, init.name)};
+                return {-1, std::format("{} 스크립트에 없는 필드다: {}", DisplaySymbolName(info.name), init.name)};
             }
             if (assigned[fi]) {
-                return {-1, std::format("{} 스크립트의 필드를 중복 지정했다: {}", info.name, init.name)};
+                return {-1, std::format("{} 스크립트의 필드를 중복 지정했다: {}", DisplaySymbolName(info.name), init.name)};
             }
             Value val;
             std::string err;
@@ -477,7 +477,7 @@ void Scheduler::Transition(int instance, int target) {
         const ScriptInfo& script = module_.scripts[in.script];
         std::string_view fromName = fromState >= 0 ? std::string_view(script.states[fromState].name) : std::string_view{};
         std::string_view toName = target >= 0 ? std::string_view(script.states[target].name) : std::string_view{};
-        traceHooks_.onTransition(now_, instance, script.name, fromName, toName);
+        traceHooks_.onTransition(now_, instance, DisplaySymbolName(script.name), fromName, toName);
     }
     EnterState(instance);
 }
@@ -773,8 +773,8 @@ void Scheduler::Report(Diagnostic error, int instance) {
         const Instance& in = *instances_[instance].instance;
         const ScriptInfo& script = module_.scripts[in.script];
         error.where = in.state >= 0
-                          ? std::format("인스턴스 {} ({}, 상태 {})", instance, script.name, script.states[in.state].name)
-                          : std::format("인스턴스 {} ({})", instance, script.name);
+                          ? std::format("인스턴스 {} ({}, 상태 {})", instance, DisplaySymbolName(script.name), script.states[in.state].name)
+                          : std::format("인스턴스 {} ({})", instance, DisplaySymbolName(script.name));
     }
     errors_.push_back(std::move(error));
 }

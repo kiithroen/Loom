@@ -229,6 +229,72 @@ script Sleeper {
     return true;
 }
 
+// 맨 바깥 private 스크립트의 인스턴스는 상태 전환 트레이스·런타임 오류 위치·필드 오류에 소스에 쓴 이름으로 보인다
+static bool TestPrivateScriptDisplayName(std::string& reason) {
+    const char* src = R"(
+private const int[] TABLE = { 1 };
+private script Helper {
+    int hp = 1;
+    initial state Idle {
+        enter {
+            go Boom;
+        }
+    }
+    state Boom {
+        enter {
+            int i = 3;
+            int x = TABLE[i];
+        }
+    }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(src, strings, host);
+    if (!cr.module || cr.module->scripts.size() != 1) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*cr.module, host, strings);
+    std::vector<std::string> transitions;
+    loom::TraceHooks hooks;
+    hooks.onTransition = [&](int64_t, int, std::string_view script, std::string_view, std::string_view) {
+        transitions.emplace_back(script);
+    };
+    sched.SetTraceHooks(std::move(hooks));
+    const loom::FieldInit unknown{"nope", loom::Value::Int(1)};
+    const loom::SpawnResult bad = sched.SpawnScript(0, std::span<const loom::FieldInit>(&unknown, 1));
+    if (bad.Ok() || bad.error != "Helper 스크립트에 없는 필드다: nope") {
+        reason = "없는 필드 오류가 표시 이름을 보이지 않는다: " + bad.error;
+        return false;
+    }
+    const loom::FieldInit twice[] = {{"hp", loom::Value::Int(2)}, {"hp", loom::Value::Int(3)}};
+    const loom::SpawnResult dup = sched.SpawnScript(0, twice);
+    if (dup.Ok() || dup.error != "Helper 스크립트의 필드를 중복 지정했다: hp") {
+        reason = "필드 중복 지정 오류가 표시 이름을 보이지 않는다: " + dup.error;
+        return false;
+    }
+    const int inst = sched.SpawnScript(0);
+    std::string setError;
+    if (sched.SetField(inst, "nope", loom::Value::Int(1), &setError) || setError != "Helper 스크립트에 없는 필드다: nope") {
+        reason = "SetField 의 없는 필드 오류가 표시 이름을 보이지 않는다: " + setError;
+        return false;
+    }
+    sched.Tick();
+    const std::vector<loom::Diagnostic> errors = sched.TakeErrors();
+    if (transitions.empty() || transitions.back() != "Helper") {
+        reason = "상태 전환 트레이스가 표시 이름 Helper 를 보이지 않는다: " + (transitions.empty() ? std::string("(없음)") : transitions.back());
+        return false;
+    }
+    const std::string where = std::format("인스턴스 {} (Helper, 상태 Boom)", inst);
+    if (errors.size() != 1 || errors[0].where != where) {
+        reason = "런타임 오류 위치가 표시 이름을 보이지 않는다: " + (errors.empty() ? std::string("(오류 없음)") : errors[0].where);
+        return false;
+    }
+    return true;
+}
+
 // 스크립트 멤버 private 는 호스트가 소스의 이름으로 찾지 못한다(필드·상수, 생성할 때 필드 지정 포함). 인스펙터·트레이스는
 // 함수·시그널의 표시 이름을 보인다. 내부 이름은 파일 순서와 상관없고, 바이트코드 왕복 뒤에도 조상 코드는 자기 private 멤버를 가리킨다
 static bool TestPrivateScriptMembers(std::string& reason) {
@@ -2363,6 +2429,7 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/host_manifest", TestCoreHostManifest, passed, failed);
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
     RunTest("Core/inspector_private_name", TestInspectorPrivateName, passed, failed);
+    RunTest("Core/private_script_display_name", TestPrivateScriptDisplayName, passed, failed);
     RunTest("Core/private_script_members", TestPrivateScriptMembers, passed, failed);
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);

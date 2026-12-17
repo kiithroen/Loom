@@ -273,7 +273,8 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   }
                   if (result.status == loom::SendStatus::Ignored) {
                       error = std::format("{} 스크립트는 받지 않는 이벤트다: {}",
-                                          world->scheduler->ScriptNameOf(target), call.strings.Get(call.args[1].stringId));
+                                          loom::DisplaySymbolName(world->scheduler->ScriptNameOf(target)),
+                                          call.strings.Get(call.args[1].stringId));
                       return false;
                   }
                   return true;
