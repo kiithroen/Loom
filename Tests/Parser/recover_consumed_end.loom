@@ -1,0 +1,15 @@
+// 문장 끝(';', '}')까지 먹은 오류 뒤에서 다음 문장을 버리지 않는다. 멤버 자리의 private 가 끝이나 겹쳐 와도 진단 하나다
+namespace A.B;
+first;
+namespace script;
+Wave Make() { return 1; }
+enum Empty { }
+second;
+record Hollow { }
+third;
+enum Mode { Calm, private }
+enum Tone { private private Soft }
+record Step { int a; private }
+record Pace { private private int b; }
+enum Lonely { private }
+last;

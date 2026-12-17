@@ -174,11 +174,16 @@ void Parser::Fail(const Token& at, std::string message) {
     if (failed_) {
         return;
     }
+    Report(at, std::move(message));
+    failed_ = true;
+}
+
+// 진단만 남긴다. 실패로 표시하지 않으므로 Recover 가 문장 경계를 다시 찾지 않는다. 이미 먹은 문장 끝 뒤의 다음 문장을 버리지 않게 한다
+void Parser::Report(const Token& at, std::string message) {
     if (at.kind == TokenKind::Error) {
         message = std::string(at.text);
     }
     diagnostics_.push_back({at.line, at.column, std::move(message), {}, {}, file_});
-    failed_ = true;
 }
 
 // 공황 모드 복구: 문장 경계까지 토큰을 버린다. 한 오류가 뒤따르는 엉뚱한 오류를 줄줄이 만들지 않게 한다.
@@ -394,10 +399,11 @@ StmtPtr Parser::ParseNamespace(bool topLevel) {
         Fail(keyword, "namespace 는 맨 바깥에서만 선언할 수 있다");
         return nullptr;
     }
-    // 이름 자리의 키워드나 점(Ns.Inner)에서는 그 줄의 ';' 까지 버린다. 복구가 키워드 앞에 멈춰 엉뚱한 오류가 잇따르지 않게 한다
+    // 이름 자리의 키워드나 점(Ns.Inner)에서는 그 줄의 ';' 까지 버린다. 복구가 키워드 앞에 멈춰 엉뚱한 오류가 잇따르지 않게 한다.
+    // 문장 끝을 직접 먹었으므로 Report 로 남긴다(Fail 이면 복구가 다음 문장까지 버린다)
     const bool dotted = Check(TokenKind::Identifier) && Peek(1).kind == TokenKind::Dot;
     if (!Check(TokenKind::Identifier) || dotted) {
-        Fail(dotted ? Peek(1) : Peek(), dotted ? std::string("네임스페이스 이름에는 점을 쓸 수 없다(중첩 네임스페이스는 없다)")
+        Report(dotted ? Peek(1) : Peek(), dotted ? std::string("네임스페이스 이름에는 점을 쓸 수 없다(중첩 네임스페이스는 없다)")
                                           : std::format("네임스페이스 이름이 와야 하는데 {}", Found(Peek())));
         while (!AtEnd() && Peek().line == keyword.line && !Match(TokenKind::Semicolon)) {
             Advance();
@@ -461,8 +467,7 @@ bool Parser::SkipMemberPrivate() {
     if (!Check(TokenKind::KwPrivate)) {
         return false;
     }
-    const Token& mod = Advance();
-    diagnostics_.push_back({mod.line, mod.column, "private 는 맨 바깥 선언에만 쓸 수 있다", {}, {}, file_});
+    Report(Advance(), "private 는 맨 바깥 선언에만 쓸 수 있다");
     return true;
 }
 
@@ -612,13 +617,10 @@ StmtPtr Parser::ParseEnum(bool topLevel) {
     StmtPtr e = MakeStmt(StmtKind::Enum, keyword);
     e->name = Expect(TokenKind::Identifier, "enum 이름이");
     Expect(TokenKind::LeftBrace, "'{' 가");
-    if (Check(TokenKind::RightBrace)) {
-        Fail(Peek(), "enum 에는 멤버가 하나 이상 있어야 한다");
-        Advance();
-        return nullptr;
-    }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        SkipMemberPrivate();
+        if (SkipMemberPrivate()) {
+            continue;
+        }
         const Token& memberName = Expect(TokenKind::Identifier, "enum 멤버 이름이");
         StmtPtr member = MakeStmt(StmtKind::Const, memberName);
         member->name = memberName;
@@ -630,7 +632,13 @@ StmtPtr Parser::ParseEnum(bool topLevel) {
             break;
         }
     }
+    // 빈 본문은 '}' 까지 먹은 뒤 Report 로 남긴다(복구가 다음 문장을 버리지 않게)
+    const Token& close = Peek();
     Expect(TokenKind::RightBrace, "'}' 가");
+    if (e->body.empty() && !failed_) {
+        Report(close, "enum 에는 멤버가 하나 이상 있어야 한다");
+        return nullptr;
+    }
     return e;
 }
 
@@ -648,13 +656,10 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
     if (failed_) {
         return nullptr;
     }
-    if (Check(TokenKind::RightBrace)) {
-        Fail(Peek(), "record 에는 필드가 하나 이상 있어야 한다");
-        Advance();
-        return nullptr;
-    }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        SkipMemberPrivate();
+        if (SkipMemberPrivate()) {
+            continue;
+        }
         const Token& first = Peek();
         if (!IsValueTypeKeyword(first.kind) && first.kind != TokenKind::Identifier) {
             Fail(first, std::format("필드 타입이 와야 하는데 {}", Found(first)));
@@ -674,7 +679,12 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
         SkipBlockFrom(open);
         return nullptr;
     }
+    const Token& close = Peek();
     Expect(TokenKind::RightBrace, "'}' 가");
+    if (rec->params.empty() && !failed_) {
+        Report(close, "record 에는 필드가 하나 이상 있어야 한다");
+        return nullptr;
+    }
     return rec;
 }
 

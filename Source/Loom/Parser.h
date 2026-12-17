@@ -55,6 +55,7 @@ private:
     bool Match(TokenKind kind);
     const Token& Expect(TokenKind kind, std::string_view what);
     void Fail(const Token& at, std::string message);
+    void Report(const Token& at, std::string message);  // 진단만 남기고 복구하지 않는다(오류 자리를 이미 문장 끝까지 먹었을 때)
     void Synchronize();
     void SkipBlock();
     void SkipBlockFrom(size_t open);
