@@ -1,9 +1,9 @@
 // 한 번의 패턴 동작 종류
-enum Move { Melee, Spread, Dash }
+private enum Move { Melee, Spread, Dash }
 
 // 패턴 한 단계의 데이터. rangeOrSpread 는 Melee 면 사거리(px), Spread 면 부채꼴 각도(도)다.
 // chaseTicks 는 예고 전에 쫓아가는 시간, recoveryTicks 는 동작 뒤 후딜이다. 속도·피해는 보스 필드와 self.Damage 를 쓴다(RunStep)
-record Step {
+private record Step {
     Move move;
     int chaseTicks;
     int telegraphTicks;
@@ -13,7 +13,7 @@ record Step {
 }
 
 // 1페이즈 패턴표: [0] 근접, [1] 부채꼴 탄, [2] 돌진
-const Step[] PHASE1 = {
+private const Step[] PHASE1 = {
     { move = Move.Melee,  chaseTicks = 0.4s, telegraphTicks = 0.55s, rangeOrSpread = 36.8, count = 0, recoveryTicks = 0.4s  },
     { move = Move.Spread, chaseTicks = 0,    telegraphTicks = 0.5s,  rangeOrSpread = 22.0, count = 3, recoveryTicks = 0.45s },
     { move = Move.Dash,   chaseTicks = 0,    telegraphTicks = 0.5s,  rangeOrSpread = 0.0,  count = 0, recoveryTicks = 0.5s  },

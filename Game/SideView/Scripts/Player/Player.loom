@@ -242,7 +242,7 @@ script Player
 }
 
 // 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다
-void JumpOrDrop()
+private void JumpOrDrop()
 {
     if (!(HoldingDown() && DropThrough()))
     {

@@ -1,6 +1,6 @@
 // 회전 칼날. 칼날 여러 개가 정해진 시간 동안 플레이어 둘레를 돌고 사라졌다가 쉰 뒤 다시 돈다
 
-record OrbitLevel
+private record OrbitLevel
 {
     int damage;
     int blades;

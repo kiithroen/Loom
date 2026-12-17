@@ -118,7 +118,7 @@ script Boss
 }
 
 // ticks 동안 바라보는 쪽으로 speed 로 걷고 선다. 끊겨도 선다
-void WalkFor(float speed, int ticks)
+private void WalkFor(float speed, int ticks)
 {
     Walk(speed);
     defer Walk(0.0);
@@ -126,7 +126,7 @@ void WalkFor(float speed, int ticks)
 }
 
 // 착지해 있을 때 플레이어 쪽으로 뛰어들고, 다시 착지하면 멈춘다. 끊겨도 공중 가로 속도를 버린다
-void HopAtPlayer(float speed, float run)
+private void HopAtPlayer(float speed, float run)
 {
     wait until IsGrounded();
     FacePlayer();

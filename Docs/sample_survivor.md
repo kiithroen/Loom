@@ -121,8 +121,8 @@
 | `Firebomb` | 멈추는 호스트 함수 `WaitHitboxEnd` 를 스크립트 함수 안에서 기다리는 사슬 |
 | 패시브 | 상속(`script Might : Passive`)과 필드 초기값 덮어쓰기, 인스턴스별 보정치 |
 | `HolyBolt`·`SoulAura` | 상속한 진화: 필드 덮어쓰기, `on Killed` 더하기 |
-| `Progression` | 레코드 표 순회, 레코드를 돌려주는 함수(`EvolutionOf`), 표준 난수, 문자열 잇기 |
-| `Director` | `track` 병렬, 레코드 상수를 받는 함수 `Wave`, 절대 시각 `wait until RunTicks >= next`(다시 띄워도 시간표가 맞는다) |
+| `Progression` | 레코드 표 순회, 레코드를 돌려주는 함수(`EvolutionOf`), 표준 난수, 문자열 잇기, 파일 안에서만 쓰는 표·함수의 `private` |
+| `Director` | `track` 병렬, 레코드 상수를 받는 `private` 함수 `Wave`, 절대 시각 `wait until RunTicks >= next`(다시 띄워도 시간표가 맞는다) |
 | `Encircle` | 무리 스크립트는 상태와 `wait` 로 단계만 바꾼다 |
 | `Charger` | 개체 상태 머신, `update` 추적, `wait until` 거리 조건 |
 | `Lich` | `watch (self.Hp * 2 < self.MaxHp)` 페이즈 끊기, 병렬 `track`, 적 탄 |

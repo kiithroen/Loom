@@ -2,9 +2,9 @@
 // 상자는 묻지 않고 진화나 가진 스킬 하나의 레벨업을 준다.
 // 후보 번호는 SKILLS 와 EVOLUTIONS 를 이어 센다: SKILLS.Length 보다 작으면 스킬, 아니면 진화다
 
-enum SkillKind { Attack, Passive }
+private enum SkillKind { Attack, Passive }
 
-record SkillEntry
+private record SkillEntry
 {
     string id;    // 스킬 스크립트 이름
     string name;  // 화면 이름
@@ -13,7 +13,7 @@ record SkillEntry
     int maxLevel;
 }
 
-const SkillEntry[] SKILLS = {
+private const SkillEntry[] SKILLS = {
     { "Bolt", "Magic Bolt", "Shoots the nearest enemy", SkillKind.Attack, 5 },
     { "Orbit", "Orbit Blades", "Blades circle around you", SkillKind.Attack, 5 },
     { "Aura", "Ward Aura", "Hurts enemies near you", SkillKind.Attack, 5 },
@@ -28,7 +28,7 @@ const SkillEntry[] SKILLS = {
 };
 
 // 진화. from 이 최대 레벨이고 with 를 가졌으면 후보 맨 앞에 나오고, 고르면 from 을 to 로 갈아 끼운다(레벨은 그대로)
-record Evolution
+private record Evolution
 {
     string from;
     string with;
@@ -37,19 +37,19 @@ record Evolution
     string desc;
 }
 
-const Evolution[] EVOLUTIONS = {
+private const Evolution[] EVOLUTIONS = {
     { "Bolt", "Might", "HolyBolt", "Holy Bolt", "Bolts burst on kill" },
     { "Aura", "Vigor", "SoulAura", "Soul Aura", "Kills heal you" }
 };
 
-const string START_SKILL = "Bolt";
-const int MAX_ATTACK = 4;
-const int MAX_PASSIVE = 4;
+private const string START_SKILL = "Bolt";
+private const int MAX_ATTACK = 4;
+private const int MAX_PASSIVE = 4;
 // 줄 수 있는 스킬이 없을 때 대신 채우는 체력
-const int FALLBACK_HEAL = 20;
-const int CHEST_BANNER = 2.5s;
+private const int FALLBACK_HEAL = 20;
+private const int CHEST_BANNER = 2.5s;
 
-int MaxLevelOf(string id)
+private int MaxLevelOf(string id)
 {
     for (int i = 0; i < SKILLS.Length; i++)
     {
@@ -62,7 +62,7 @@ int MaxLevelOf(string id)
 }
 
 // id 스킬을 진화시켜 갈아 끼웠는지
-bool Evolved(string id)
+private bool Evolved(string id)
 {
     for (int e = 0; e < EVOLUTIONS.Length; e++)
     {
@@ -75,7 +75,7 @@ bool Evolved(string id)
 }
 
 // 가진 스킬 수. 진화한 스킬은 공격 칸을 그대로 차지한다
-int OwnedCount(int kind)
+private int OwnedCount(int kind)
 {
     int count = 0;
     for (int i = 0; i < SKILLS.Length; i++)
@@ -88,7 +88,7 @@ int OwnedCount(int kind)
     return count;
 }
 
-bool EvolutionReady(int e)
+private bool EvolutionReady(int e)
 {
     string from = EVOLUTIONS[e].from;
     return SkillLevel(from) >= MaxLevelOf(from) && SkillLevel(EVOLUTIONS[e].with) > 0 &&
@@ -96,19 +96,19 @@ bool EvolutionReady(int e)
 }
 
 // 후보 번호가 진화인지. 진화는 SKILLS 번호 뒤에 EVOLUTIONS 번호를 이어 센다
-bool IsEvolution(int option)
+private bool IsEvolution(int option)
 {
     return option >= SKILLS.Length;
 }
 
 // 진화 후보 번호의 EVOLUTIONS 행
-Evolution EvolutionOf(int option)
+private Evolution EvolutionOf(int option)
 {
     return EVOLUTIONS[option - SKILLS.Length];
 }
 
 // 조건이 맞은 첫 진화의 후보 번호. 없으면 -1
-int PickEvolution()
+private int PickEvolution()
 {
     for (int e = 0; e < EVOLUTIONS.Length; e++)
     {
@@ -120,7 +120,7 @@ int PickEvolution()
     return -1;
 }
 
-bool Eligible(int i)
+private bool Eligible(int i)
 {
     if (Evolved(SKILLS[i].id))
     {
@@ -140,13 +140,13 @@ bool Eligible(int i)
 }
 
 // i 가 skipA·skipB 가 아니고 줄 수 있는 스킬인지. ownedOnly 면 가진 스킬만 본다
-bool Pickable(int i, int skipA, int skipB, bool ownedOnly)
+private bool Pickable(int i, int skipA, int skipB, bool ownedOnly)
 {
     return i != skipA && i != skipB && (!ownedOnly || SkillLevel(SKILLS[i].id) > 0) && Eligible(i);
 }
 
 // Pickable 한 스킬 가운데 하나를 고르게 뽑는다. 하나라도 있을 때만 난수를 하나 쓴다. 없으면 -1
-int PickEligible(int skipA, int skipB, bool ownedOnly)
+private int PickEligible(int skipA, int skipB, bool ownedOnly)
 {
     int count = 0;
     for (int i = 0; i < SKILLS.Length; i++)
@@ -176,7 +176,7 @@ int PickEligible(int skipA, int skipB, bool ownedOnly)
 }
 
 // 첫 후보: 조건이 맞은 진화가 있으면 그것, 없으면 뽑은 스킬(ownedOnly 면 가진 스킬 가운데). 없으면 -1
-int PickFirst(bool ownedOnly)
+private int PickFirst(bool ownedOnly)
 {
     int evolution = PickEvolution();
     if (evolution >= 0)
@@ -187,7 +187,7 @@ int PickFirst(bool ownedOnly)
 }
 
 // 후보를 준다. 진화면 원래 스킬을 갈아 끼우고, 스킬이면 주거나 올린다
-void Apply(int option)
+private void Apply(int option)
 {
     if (IsEvolution(option))
     {
@@ -201,7 +201,7 @@ void Apply(int option)
 }
 
 // 상자 하나를 연다. 조건이 맞은 진화가 있으면 진화, 없으면 가진 스킬 하나를 올리고, 그것도 없으면 체력을 채운다
-void OpenChest()
+private void OpenChest()
 {
     int option = PickFirst(true);
     if (option < 0)
@@ -222,7 +222,7 @@ void OpenChest()
 }
 
 // 선택지 글. 줄바꿈 앞은 제목, 뒤는 설명이다. 후보가 없으면 빈 문자열(숨긴 선택지)
-string Label(int option)
+private string Label(int option)
 {
     if (option < 0)
     {
@@ -240,7 +240,7 @@ string Label(int option)
 
 // 후보 셋을 묻고 고른 것을 준다. 조건이 맞은 진화가 있으면 첫 칸이다.
 // 줄 것이 없으면 체력을 채운다. 답을 받지 못하고 화면이 닫혔으면 거짓
-bool Offer()
+private bool Offer()
 {
     int a = PickFirst(false);
     if (a < 0)

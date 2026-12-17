@@ -1,6 +1,6 @@
 // 마법탄. 가장 가까운 적에게 레벨의 발 수만큼 잇달아 쏜다. 적이 범위에 없으면 생길 때까지 기다린다
 
-record BoltLevel
+private record BoltLevel
 {
     int damage;
     int count;     // 한 번에 쏘는 발 수

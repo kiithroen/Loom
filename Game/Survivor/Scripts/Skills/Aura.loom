@@ -1,6 +1,6 @@
 // 수호 오라. 플레이어를 따라다니는 원이 안의 적을 주기적으로 때린다
 
-record AuraLevel
+private record AuraLevel
 {
     int damage;
     float radius;

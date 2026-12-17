@@ -1,6 +1,6 @@
 // 베기. 바라보는 쪽을 주기적으로 베고, 레벨이 오르면 반대쪽도 반 박자 엇갈려 벤다. 두 쪽은 병렬 트랙 둘이 맡는다
 
-record SlashLevel
+private record SlashLevel
 {
     int damage;
     float size;  // 베는 원의 반지름
