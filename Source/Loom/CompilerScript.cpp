@@ -11,11 +11,11 @@ namespace loom::detail {
 
 // "Deep → Sleep → wait" 처럼 멈추는(wait 가 거짓이면 go 하는) 까닭까지 가는 길. 부른 함수를 따라가 직접 까닭에서 끝난다
 std::string EffectPath(const FunctionInfo& fn, bool wait) {
-    std::string path(fn.name);
+    std::string path = DisplaySymbolName(fn.name);
     const FunctionInfo* current = &fn;
     while (const FunctionInfo* via = wait ? current->waitVia : current->goVia) {
         path += " → ";
-        path += via->name;
+        path += DisplaySymbolName(via->name);
         current = via;
     }
     path += " → ";
@@ -104,7 +104,9 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* 
     if (s->kind == StmtKind::Go) {
         fn.mayGo = true;
     }
-    const bool scoped = s->kind == StmtKind::Block || s->kind == StmtKind::For || s->kind == StmtKind::Switch;
+    // 컴파일러가 스코프를 여는 자리와 같아야 한다(블록, for, switch 와 그 case 섹션마다)
+    const bool scoped = s->kind == StmtKind::Block || s->kind == StmtKind::For || s->kind == StmtKind::Switch ||
+                        s->kind == StmtKind::Case;
     const size_t mark = shadowed.size();
     CollectEffects(context, fn, s->init.get(), shadowed);
     CollectEffects(context, fn, s->target.get(), shadowed);
@@ -118,8 +120,12 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* 
     for (const StmtPtr& child : s->body) {
         CollectEffects(context, fn, child.get(), shadowed);
     }
-    CollectEffects(context, fn, s->branch.get(), shadowed);
-    CollectEffects(context, fn, s->elseBranch.get(), shadowed);
+    // if·while·for·watch 의 몸통은 블록이 아니어도 컴파일러가 제 스코프를 연다(ScopedStatement). defer·트랙 본문은 따로 컴파일한다
+    for (const Stmt* child : {s->branch.get(), s->elseBranch.get()}) {
+        const size_t childMark = shadowed.size();
+        CollectEffects(context, fn, child, shadowed);
+        shadowed.resize(childMark);
+    }
     CollectEffects(context, fn, s->step.get(), shadowed);
     if (scoped) {
         shadowed.resize(mark);
@@ -663,7 +669,7 @@ void CompileScripts(ModuleContext& context, Module& module) {
             }
         }
         if (!info.states.empty() && info.initial < 0) {
-            error(script.decl->name, std::format("initial 상태가 없다: {}", script.name));
+            error(script.decl->name, std::format("initial 상태가 없다: {}", DisplaySymbolName(script.name)));
         }
         info.constants = ExportConstants(script.constants, script.arrays);
         module.scripts.push_back(std::move(info));

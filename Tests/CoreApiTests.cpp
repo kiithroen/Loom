@@ -1670,6 +1670,242 @@ return c0 > 600 && c0 < 800;
     return true;
 }
 
+// 선언 순서·레이어 회귀 테스트가 함께 쓰는 도우미. Runner 스크립트의 enter 가 Emit 한 값을 돌려준다.
+// 컴파일에 실패하면 nullopt 이고 diag 에 첫 진단을 넣는다
+static std::optional<int64_t> CompileAndEmit(const std::vector<loom::SourceUnit>& units, std::string& diag) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    int64_t out = 0;
+    host.Bind("Emit(v)", [&](int64_t v) { out = v; });
+    loom::StringPool strings;
+    loom::CompileResult res = loom::CompileUnits(units, strings, host);
+    if (!res.module) {
+        diag = res.diagnostics.empty() ? std::string("(진단 없음)") : loom::FormatDiagnostic(res.diagnostics[0]);
+        return std::nullopt;
+    }
+    auto sched = loom::Scheduler::Create(*res.module, host, strings);
+    sched->SpawnScript("Runner");
+    sched->Tick();
+    return out;
+}
+
+// 모드가 기본 파일을 같은 경로로 통째로 바꿔(상위 레이어) 이름 순서보다 뒤에 모여도, 다른 기본 파일이 그 파일의 상수·enum 을 쓸 수 있다
+static bool TestReplacedFileDeclOrder(std::string& reason) {
+    const std::string common = R"(
+const int MAX_HP = 100;
+enum Team { Red, Blue }
+)";
+    const std::string grunt = R"(
+const int HALF = MAX_HP / 2;
+record Unit { Team team; int hp; }
+const Unit GRUNT = { team = Team.Blue, hp = HALF };
+script Runner {
+    initial state Go { enter { Emit(GRUNT.hp + (GRUNT.team == Team.Blue ? 1000 : 0)); } }
+}
+)";
+    std::string diag;
+    const std::optional<int64_t> got =
+        CompileAndEmit({{"Common.loom", common, 1}, {"Grunt.loom", grunt, 0}}, diag);
+    if (!got) {
+        reason = "모드가 바꾼 기본 파일의 선언을 다른 기본 파일에서 찾지 못했다: " + diag;
+        return false;
+    }
+    if (*got != 100 / 2 + 1000) {
+        reason = std::format("바꾼 파일의 상수·enum 으로 만든 값이 다르다: {}", *got);
+        return false;
+    }
+    return true;
+}
+
+// 전역 상수는 선언 순서와 상관없이 참조하고, override 상수가 끌어온 상수의 의존도 먼저 평가하며, 순환은 한 번만 알린다.
+// 요소에 오류가 있는 상수 배열도 길이만큼 요소를 가진다
+static bool TestConstOrderIndependence(std::string& reason) {
+    std::string diag;
+    const std::string forward = R"(
+const int A = B + 1;
+const int B = 2;
+const int[] ARR = { N, N + 1 };
+const int N = 5;
+script Runner {
+    initial state Go { enter { Emit(A * 100 + ARR[1]); } }
+}
+)";
+    if (const auto got = CompileAndEmit({{"F.loom", forward, 0}}, diag); !got || *got != 3 * 100 + 6) {
+        reason = got ? std::format("뒤에 선언한 상수를 참조한 값이 다르다: {}", *got) : "뒤에 선언한 상수를 참조하지 못했다: " + diag;
+        return false;
+    }
+
+    const std::string base = R"(
+const int A = 1;
+const int C = 3;
+const int D = C + 1;
+script Runner {
+    initial state Go { enter { Emit(A); } }
+}
+)";
+    const std::string mod = "override const int A = D;\n";
+    if (const auto got = CompileAndEmit({{"Base.loom", base, 0}, {"Mod.loom", mod, 1}}, diag); !got || *got != 3 + 1) {
+        reason = got ? std::format("override 가 끌어온 상수의 값이 다르다: {}", *got)
+                     : "override 가 끌어온 상수의 의존을 먼저 평가하지 않았다: " + diag;
+        return false;
+    }
+
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    const loom::CompileResult cyc = loom::CompileSource("const int A = B;\nconst int B = A;\n", strings, host);
+    if (cyc.module || cyc.diagnostics.size() != 1 || cyc.diagnostics[0].message.find("순환") == std::string::npos) {
+        reason = "상수 순환은 순환 진단 하나로 알려야 한다: " +
+                 (cyc.diagnostics.empty() ? std::string("(진단 없음)") : cyc.diagnostics[0].message);
+        return false;
+    }
+
+    // 요소에 오류가 있는 상수 배열을 첨자로 읽어도 컴파일러가 범위 밖을 읽지 않고 진단만 낸다
+    loom::StringPool strings2;
+    const loom::CompileResult bad = loom::CompileSource(
+        "const int[] ARR = { NOPE, 2 };\nconst int Y = ARR[1];\nvoid F() { int x = ARR[0]; }\n", strings2, host);
+    if (bad.module || bad.diagnostics.empty() || bad.diagnostics[0].message.find("NOPE") == std::string::npos) {
+        reason = "오류 난 상수 배열 요소를 첨자로 읽을 때 진단이 다르다: " +
+                 (bad.diagnostics.empty() ? std::string("(진단 없음)") : bad.diagnostics[0].message);
+        return false;
+    }
+    return true;
+}
+
+// 효과 추론이 컴파일러와 같은 스코프를 본다. case 섹션·if 몸통에서 선언한 지역은 다른 섹션·바깥의 네임스페이스 호출을 가리지 않는다
+static bool TestEffectScopeMatchesCompiler(std::string& reason) {
+    const std::string ns = "namespace ModA;\nvoid Slow() { wait 1; }\n";
+    const std::string viaSwitch = R"(
+void F(int k) {
+    switch (k) {
+        case 1:
+            int ModA = 1;
+            break;
+        case 2:
+            ModA.Slow();
+            break;
+    }
+}
+script Runner {
+    initial state Go { update { F(2); } }
+}
+)";
+    const std::string viaIf = R"(
+void F(bool c) {
+    if (c) int ModA = 1;
+    ModA.Slow();
+}
+script Runner {
+    initial state Go { update { F(true); } }
+}
+)";
+    for (const std::string* src : {&viaSwitch, &viaIf}) {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        loom::StringPool strings;
+        const loom::CompileResult res =
+            loom::CompileUnits(std::vector<loom::SourceUnit>{{"A.loom", ns, 0}, {"B.loom", *src, 0}}, strings, host);
+        if (res.module || res.diagnostics.empty() || res.diagnostics[0].message.find("멈출 수 있는") == std::string::npos) {
+            reason += std::string(reason.empty() ? "" : " / ") + (src == &viaSwitch ? "다른 case" : "if 몸통") +
+                      "의 지역 변수가 네임스페이스 호출의 효과를 가렸다: " +
+                      (res.diagnostics.empty() ? std::string("(진단 없음)") : res.diagnostics[0].message);
+        }
+    }
+    return reason.empty();
+}
+
+// 호스트 enum 이름은 private·네임스페이스 안의 enum·record·상수로도 쓸 수 없다(함수와 같은 규칙)
+static bool TestHostEnumReservedInNamespace(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    std::string err;
+    if (!host.Enum("Mode", {{"Idle", 0}, {"Alert", 1}}, &err)) {
+        reason = "호스트 enum 등록 실패: " + err;
+        return false;
+    }
+    const std::vector<std::string> rejected = {
+        "private enum Mode { X }\n",
+        "namespace ModA;\nenum Mode { X }\n",
+        "private record Mode { int a; }\n",
+        "namespace ModA;\nconst int Mode = 1;\n",
+        "private const int Mode = 1;\n",
+    };
+    for (const std::string& src : rejected) {
+        // 파일 이름이 있어야 private 선언이 파일 번호를 가져 호스트 enum(파일 없음)과 다른 파일로 갈린다
+        loom::StringPool strings;
+        if (loom::CompileUnits(std::vector<loom::SourceUnit>{{"A.loom", src, 0}}, strings, host).module) {
+            reason = "호스트 enum 이름과 같은 선언이 통과했다: " + src;
+            return false;
+        }
+    }
+    loom::StringPool strings;
+    if (!loom::CompileSource("namespace ModA;\nenum Other { X }\n", strings, host).module) {
+        reason = "호스트 enum 과 다른 이름의 네임스페이스 enum 은 통과해야 한다";
+        return false;
+    }
+    return true;
+}
+
+// private 선언의 내부 이름(__private#파일#이름)이 컴파일 진단·효과 경로·런타임 호출 스택에 보이지 않는다
+static bool TestPrivateDisplayName(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    auto firstMessage = [](const loom::CompileResult& res) {
+        return res.diagnostics.empty() ? std::string() : res.diagnostics[0].message;
+    };
+    {
+        loom::StringPool strings;
+        const std::string msg =
+            firstMessage(loom::CompileSource("private enum Dir { Up }\nvoid F() { Dir d = Dir.Left; }\n", strings, host));
+        if (msg.find("Dir 에 없는 멤버다") == std::string::npos || msg.find("__private") != std::string::npos) {
+            reason = "private enum 진단에 표시 이름을 써야 한다: " + msg;
+            return false;
+        }
+    }
+    {
+        loom::StringPool strings;
+        const std::string msg = firstMessage(loom::CompileSource(
+            "private void Nap() { wait 1; }\nscript Runner { initial state Go { update { Nap(); } } }\n", strings, host));
+        if (msg.find("Nap") == std::string::npos || msg.find("__private") != std::string::npos) {
+            reason = "private 함수의 효과 경로에 표시 이름을 써야 한다: " + msg;
+            return false;
+        }
+    }
+    loom::StringPool strings;
+    const loom::CompileResult res = loom::CompileSource(R"(
+private int Down(int n) { return Down(n + 1); }
+script Runner {
+    initial state Go { enter { int x = Down(0); } }
+}
+)",
+                                                        strings, host);
+    if (!res.module) {
+        reason = "private 재귀 스크립트 컴파일 실패: " + firstMessage(res);
+        return false;
+    }
+    auto sched = loom::Scheduler::Create(*res.module, host, strings);
+    sched->SpawnScript("Runner");
+    sched->Tick();
+    const std::vector<loom::Diagnostic> errors = sched->TakeErrors();
+    if (errors.empty()) {
+        reason = "끝나지 않는 재귀가 런타임 오류를 내지 않았다";
+        return false;
+    }
+    bool sawDown = false;
+    for (const loom::StackFrame& frame : errors[0].stack) {
+        if (frame.function.find("__private") != std::string::npos) {
+            reason = "호출 스택에 private 내부 이름이 보인다: " + frame.function;
+            return false;
+        }
+        sawDown |= frame.function == "Down";
+    }
+    if (!sawDown) {
+        reason = "호출 스택에 private 함수의 표시 이름(Down)이 없다";
+        return false;
+    }
+    return true;
+}
+
 void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_and_scheduler", TestHostAndSchedulerApi, passed, failed);
     RunTest("Api/multi_file", TestMultiFileCompilation, passed, failed);
@@ -1688,4 +1924,9 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/exported_constants", TestExportedConstants, passed, failed);
     RunTest("Api/stdlib_bitflags", TestStdlibBitflags, passed, failed);
     RunTest("Api/stdlib_math_and_weighted", TestStdlibMathAndWeighted, passed, failed);
+    RunTest("Api/replaced_file_decl_order", TestReplacedFileDeclOrder, passed, failed);
+    RunTest("Api/const_order_independence", TestConstOrderIndependence, passed, failed);
+    RunTest("Api/effect_scope_matches_compiler", TestEffectScopeMatchesCompiler, passed, failed);
+    RunTest("Api/host_enum_reserved_in_namespace", TestHostEnumReservedInNamespace, passed, failed);
+    RunTest("Api/private_display_name", TestPrivateDisplayName, passed, failed);
 }

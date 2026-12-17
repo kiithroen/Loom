@@ -169,7 +169,7 @@ std::vector<Value> Compiler::EvalRecordInitRow(const RecordInfo& rec, const Expr
     std::vector<Value> row(fieldCount, Value::Nil());
     if (init.fieldNames.empty()) {
         if (init.args.size() != fieldCount) {
-            Fail(init.token, std::format("{} 필드는 {}개인데 {}개가 왔다", rec.name, fieldCount, init.args.size()));
+            Fail(init.token, std::format("{} 필드는 {}개인데 {}개가 왔다", DisplaySymbolName(rec.name), fieldCount, init.args.size()));
         }
         for (size_t f = 0; f < fieldCount; f++) {
             if (f < init.args.size()) {
@@ -178,7 +178,7 @@ std::vector<Value> Compiler::EvalRecordInitRow(const RecordInfo& rec, const Expr
                 Type actual = TypeOf(arg);
                 Type expected = rec.fields[f].type;
                 if (!failed_ && !Assignable(actual, expected)) {
-                    Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", rec.name,
+                    Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", DisplaySymbolName(rec.name),
                                                 rec.fields[f].name, TypeName(actual)));
                 }
                 std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(arg);
@@ -196,7 +196,7 @@ std::vector<Value> Compiler::EvalRecordInitRow(const RecordInfo& rec, const Expr
             const Token& fname = init.fieldNames[i];
             int fi = rec.FindField(fname.text);
             if (fi < 0) {
-                Fail(fname, std::format("{} 에 없는 필드다: {}", rec.name, fname.text));
+                Fail(fname, std::format("{} 에 없는 필드다: {}", DisplaySymbolName(rec.name), fname.text));
                 failed_ = false;
                 continue;
             }
@@ -211,7 +211,7 @@ std::vector<Value> Compiler::EvalRecordInitRow(const RecordInfo& rec, const Expr
             Type actual = TypeOf(arg);
             Type expected = rec.fields[fi].type;
             if (!failed_ && !Assignable(actual, expected)) {
-                Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", rec.name,
+                Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", DisplaySymbolName(rec.name),
                                             rec.fields[fi].name, TypeName(actual)));
             }
             std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(arg);
@@ -224,7 +224,7 @@ std::vector<Value> Compiler::EvalRecordInitRow(const RecordInfo& rec, const Expr
         }
         for (size_t f = 0; f < fieldCount; f++) {
             if (!seen[f]) {
-                Fail(init.token, std::format("{} 필드 '{}' 가 빠졌다", rec.name, rec.fields[f].name));
+                Fail(init.token, std::format("{} 필드 '{}' 가 빠졌다", DisplaySymbolName(rec.name), rec.fields[f].name));
                 failed_ = false;
             }
         }
@@ -305,9 +305,8 @@ ConstArrayInfo Compiler::EvalConstArray(const Stmt& decl, int depth, const Scrip
         if (!failed_ && !constant) {
             Fail(item->token, "상수 배열 요소는 상수여야 한다");
         }
-        if (!failed_ && constant) {
-            elems.push_back(ConvertConstant(*constant, elemType));
-        }
+        // 오류 난 요소도 기본값으로 자리를 채워 요소 수를 길이와 맞춘다. 이름[i] 접기·LOADELEM 은 길이 안의 첨자가 요소에 있다고 믿는다
+        elems.push_back(!failed_ && constant ? ConvertConstant(*constant, elemType) : DefaultConstant(elemType));
     }
     int idx = static_cast<int>(module_.moduleArrays.size());
     module_.moduleArrays.push_back({std::string(decl.name.text), ToValueType(elemType), std::move(elems)});

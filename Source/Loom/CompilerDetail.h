@@ -455,7 +455,7 @@ struct ModuleContext {
 
     std::string_view MakeSymbolName(std::string_view ns, std::string_view shortName, bool isPrivate, int declFile) {
         if (isPrivate) {
-            return InternName(std::format("__private#{}#{}", declFile, shortName));
+            return InternName(std::format("{}{}#{}", kPrivateSymbolPrefix, declFile, shortName));
         }
         if (!ns.empty()) {
             return InternName(std::format("{}.{}", ns, shortName));

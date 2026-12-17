@@ -10,6 +10,39 @@
 
 namespace loom {
 
+// private 선언의 내부 이름 접두사. 내부 이름은 "__private#<파일 번호>#<이름>" 이라 파일이 달라도 겹치지 않는다
+inline constexpr std::string_view kPrivateSymbolPrefix = "__private#";
+
+// 오류·호출 스택에 보일 이름. 내부 이름에서 private 접두사("__private#<파일 번호>#")를 지운다.
+// 트랙 블록 이름처럼 다른 이름을 감싼 경우도 있어 이름 안의 모든 접두사를 지운다
+inline std::string DisplaySymbolName(std::string_view name) {
+    std::string out;
+    out.reserve(name.size());
+    size_t pos = 0;
+    while (pos < name.size()) {
+        const size_t at = name.find(kPrivateSymbolPrefix, pos);
+        if (at == std::string_view::npos) {
+            out.append(name.substr(pos));
+            break;
+        }
+        out.append(name.substr(pos, at - pos));
+        size_t cur = at + kPrivateSymbolPrefix.size();
+        if (cur < name.size() && name[cur] == '-') {
+            cur++;  // 파일 없이 컴파일한 원문(CompileSource)의 파일 번호는 -1 이다
+        }
+        while (cur < name.size() && name[cur] >= '0' && name[cur] <= '9') {
+            cur++;
+        }
+        if (cur < name.size() && name[cur] == '#') {
+            pos = cur + 1;
+        } else {
+            out.append(name.substr(at, cur - at));
+            pos = cur;
+        }
+    }
+    return out;
+}
+
 struct SourcePos {
     int line;
     int column;

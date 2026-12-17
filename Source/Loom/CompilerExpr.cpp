@@ -348,7 +348,7 @@ Type Compiler::ComputeType(const Expr& e) {
             }
             Callee callee = CheckedCall(e);
             if (callee.isVoid) {
-                Fail(e.token, std::format("void 함수는 값을 돌려주지 않는다: {}", callee.name));
+                Fail(e.token, std::format("void 함수는 값을 돌려주지 않는다: {}", DisplaySymbolName(callee.name)));
             }
             return callee.returns;
         }
@@ -416,7 +416,7 @@ Type Compiler::ComputeType(const Expr& e) {
                 }
                 if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
                     if (!en->FindMember(e.token.text)) {
-                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", en->name, e.token.text));
+                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", DisplaySymbolName(en->name), e.token.text));
                     }
                     return {StaticType::Enum, module_.FindEnumIndex(e.left->token.text, currentFile_)};
                 }
@@ -431,7 +431,7 @@ Type Compiler::ComputeType(const Expr& e) {
                 const std::string_view ns = e.left->left->token.text;
                 if (const EnumInfo* en = module_.FindEnum(e.left->token.text, currentFile_, ns)) {
                     if (!en->FindMember(e.token.text)) {
-                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", en->name, e.token.text));
+                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", DisplaySymbolName(en->name), e.token.text));
                     }
                     return {StaticType::Enum, module_.FindEnumIndex(e.left->token.text, currentFile_, ns)};
                 }
@@ -454,7 +454,7 @@ Type Compiler::ComputeType(const Expr& e) {
                 const RecordInfo& rec = module_.records[obj.index];
                 int fi = rec.FindField(m);
                 if (fi < 0) {
-                    Fail(e.token, std::format("{} 에 없는 필드다: {}", rec.name, m));
+                    Fail(e.token, std::format("{} 에 없는 필드다: {}", DisplaySymbolName(rec.name), m));
                     return StaticType::Int;
                 }
                 return rec.fields[fi].type;

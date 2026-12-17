@@ -106,13 +106,13 @@ std::string FileNameOf(const Module& module, int file) {
     return {};
 }
 
-// 호출 스택에 찍을 함수 이름. 이름이 없는 트랙 블록·watch 조건은 자리로 부른다
+// 호출 스택에 찍을 함수 이름. 이름이 없는 트랙 블록·watch 조건은 자리로 부른다. private 내부 접두사는 뺀다
 std::string FrameName(const Proto& proto) {
     switch (proto.kind) {
-        case ProtoKind::Track: return "track 블록(" + proto.name + ")";
-        case ProtoKind::Condition: return "watch 조건(" + proto.name + ")";
-        case ProtoKind::Defer: return "defer(" + proto.name + ")";
-        default: return proto.name;
+        case ProtoKind::Track: return "track 블록(" + DisplaySymbolName(proto.name) + ")";
+        case ProtoKind::Condition: return "watch 조건(" + DisplaySymbolName(proto.name) + ")";
+        case ProtoKind::Defer: return "defer(" + DisplaySymbolName(proto.name) + ")";
+        default: return DisplaySymbolName(proto.name);
     }
 }
 

@@ -70,16 +70,16 @@ std::unique_ptr<Proto> Compiler::CompileHandler(const ScriptContext& script, con
     return std::move(proto_);
 }
 
-// 오류에 쓰는 타입 이름. enum·record 는 선언 이름, 표는 요소 이름 뒤에 [] 를 붙인다(int[], Wave[])
+// 오류에 쓰는 타입 이름. enum·record 는 선언 이름(private 접두사는 뺀다), 표는 요소 이름 뒤에 [] 를 붙인다(int[], Wave[])
 std::string Compiler::TypeName(Type type) const {
     if (type.Is(StaticType::Array)) {
         return TypeName(ElementOf(type)) + "[]";
     }
     if (type.Is(StaticType::Enum) && type.index >= 0 && type.index < static_cast<int>(module_.enums.size())) {
-        return std::string(module_.enums[type.index].name);
+        return DisplaySymbolName(module_.enums[type.index].name);
     }
     if (type.Is(StaticType::Record) && type.index >= 0 && type.index < static_cast<int>(module_.records.size())) {
-        return std::string(module_.records[type.index].name);
+        return DisplaySymbolName(module_.records[type.index].name);
     }
     return StaticTypeName(type.kind);
 }
@@ -307,11 +307,12 @@ const EnumInfo* Compiler::FindEnumVisible(std::string_view name) const {
     return module_.FindEnum(name, currentFile_);
 }
 
+// 멤버 접근·메서드 호출마다 불리므로 네임스페이스 이름인지부터 본다(네임스페이스가 없는 프로젝트는 바로 끝난다)
 bool Compiler::IsVisibleNamespace(std::string_view name) const {
-    if (FindLocal(name) || FindField(name) || FindConst(name) || FindConstArray(name) || FindEnumVisible(name)) {
+    if (!module_.HasNamespace(name)) {
         return false;
     }
-    return module_.HasNamespace(name);
+    return !(FindLocal(name) || FindField(name) || FindConst(name) || FindConstArray(name) || FindEnumVisible(name));
 }
 
 const Compiler::Local& Compiler::Resolve(const Token& name) {
@@ -467,14 +468,21 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         return ns == otherNs;
     };
 
-    // 1단계: 전역 enum, record 를 먼저 모은다 (함수의 인자·반환 타입에서 쓸 수 있다)
-    for (const Stmt* stmt : orderedStmts) {
-        if (stmt->kind != StmtKind::Enum && stmt->kind != StmtKind::Record) {
-            continue;
+    // 1단계: 전역 enum, record 를 먼저 모은다 (함수의 인자·반환 타입에서 쓸 수 있다).
+    // record 필드 타입은 모을 때 바로 푼다. 모드가 바꾼 파일은 레이어 순서로 뒤에 오므로, enum 을 모두 모은 뒤 record 를 모아 파일 순서에 기대지 않는다
+    std::vector<const Stmt*> typeDecls;
+    for (const StmtKind kind : {StmtKind::Enum, StmtKind::Record}) {
+        for (const Stmt* stmt : orderedStmts) {
+            if (stmt->kind == kind) {
+                typeDecls.push_back(stmt);
+            }
         }
+    }
+    for (const Stmt* stmt : typeDecls) {
         const Token& name = stmt->name;
         const std::string_view ns = stmt->isPrivate ? std::string_view{} : context.FileNamespace(name.file);
-        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr ||
+        // 호스트 enum 이름은 private·네임스페이스 안에서도 쓸 수 없다(함수·상수와 같은 규칙)
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr || host.FindEnum(name.text) != nullptr ||
                          (!stmt->isPrivate && ns.empty() && context.HasNamespace(name.text));
         int prevFile = -1;
         int prevLine = 0;
@@ -636,7 +644,6 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         int declLayer = 0;
         bool isPrivate = false;
         bool isArray = false;
-        bool overridden = false;
         Type declaredType{};
         int evalState = 0;  // 0: 미평가, 1: 평가 중(순환 방지), 2: 완료
     };
@@ -697,11 +704,10 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
             target->declFile = name.file;
             target->declLine = name.line;
             target->declLayer = curLayer;
-            target->overridden = true;
             continue;
         }
 
-        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr ||
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr || host.FindEnum(name.text) != nullptr ||
                          (!stmt->isPrivate && ns.empty() && context.HasNamespace(name.text));
         int prevFile = -1;
         int prevLine = 0;
@@ -764,7 +770,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         }
         const std::string_view fullName = context.MakeSymbolName(ns, name.text, stmt->isPrivate, name.file);
         constEntries.push_back({stmt, fullName, name.text, ns, name.file, name.line, name.file, name.line, curLayer,
-                                stmt->isPrivate, isArray, false, resolveConstType(*stmt, name.file), 0});
+                                stmt->isPrivate, isArray, resolveConstType(*stmt, name.file), 0});
     }
 
     auto findConstEntry = [&](std::string_view symName, int fromFile, std::string_view qualifier) -> int {
@@ -797,44 +803,70 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         return -1;
     };
 
+    // 전역 상수는 선언 순서와 상관없이 서로 참조할 수 있다. 식이 참조하는 상수를 먼저 평가한다(깊이 우선).
+    // 모드가 바꾼 파일은 레이어 순서로 뒤에 오고, override 된 상수는 뒤에 선언된 상수를 참조할 수 있어서 선언 순서로는 평가할 수 없다.
+    // 평가 중인 상수를 다시 만나면 순환이다. 그 상수는 평가하지 않고 자리만 채워 연쇄 오류를 막는다
     auto evalEntry = [&](auto&& self, size_t idx) -> void {
         GlobalConstEntry& e = constEntries[idx];
         if (e.evalState != 0) {
             return;
         }
         e.evalState = 1;
-        // override 된 상수가 상위 레이어에서 새로 선언된 상수를 참조할 수 있으므로, override 항목에 한해 선행 의존을 먼저 평가한다
-        if (e.overridden) {
-            auto preEvalExpr = [&](auto&& walk, const Expr* expr) -> void {
-                if (!expr) return;
-                if (expr->kind == ExprKind::Name) {
-                    if (int dep = findConstEntry(expr->token.text, e.declFile, {});
-                        dep >= 0 && constEntries[dep].evalState == 0 && constEntries[dep].declLayer <= e.declLayer) {
-                        self(self, static_cast<size_t>(dep));
-                    }
-                } else if (expr->kind == ExprKind::Member && expr->left && expr->left->kind == ExprKind::Name &&
-                           context.HasNamespace(expr->left->token.text)) {
-                    if (int dep = findConstEntry(expr->token.text, e.declFile, expr->left->token.text);
-                        dep >= 0 && constEntries[dep].evalState == 0 && constEntries[dep].declLayer <= e.declLayer) {
-                        self(self, static_cast<size_t>(dep));
-                    }
-                }
-                walk(walk, expr->left.get());
-                walk(walk, expr->right.get());
-                walk(walk, expr->third.get());
-                for (const ExprPtr& arg : expr->args) {
-                    walk(walk, arg.get());
-                }
-            };
-            if (e.isArray) {
-                for (const ExprPtr& item : e.decl->cases) {
-                    preEvalExpr(preEvalExpr, item.get());
-                }
-            } else {
-                preEvalExpr(preEvalExpr, e.decl->value.get());
+        bool cyclic = false;
+        auto visitDep = [&](int dep, const Token& at) {
+            if (dep < 0) {
+                return;
             }
-        }
+            if (constEntries[dep].evalState == 1) {
+                if (!cyclic) {
+                    context.AddError(at, std::format("상수 정의가 순환한다: {}", at.text));
+                }
+                cyclic = true;
+                return;
+            }
+            self(self, static_cast<size_t>(dep));
+        };
+        auto preEvalExpr = [&](auto&& walk, const Expr* expr) -> void {
+            if (!expr) return;
+            if (expr->kind == ExprKind::Name) {
+                visitDep(findConstEntry(expr->token.text, e.declFile, {}), expr->token);
+            } else if (expr->kind == ExprKind::Member && expr->left && expr->left->kind == ExprKind::Name &&
+                       context.HasNamespace(expr->left->token.text)) {
+                visitDep(findConstEntry(expr->token.text, e.declFile, expr->left->token.text), expr->token);
+            }
+            walk(walk, expr->left.get());
+            walk(walk, expr->right.get());
+            walk(walk, expr->third.get());
+            for (const ExprPtr& arg : expr->args) {
+                walk(walk, arg.get());
+            }
+        };
         if (e.isArray) {
+            for (const ExprPtr& item : e.decl->cases) {
+                preEvalExpr(preEvalExpr, item.get());
+            }
+        } else {
+            preEvalExpr(preEvalExpr, e.decl->value.get());
+        }
+        if (cyclic) {
+            if (e.isArray) {
+                ConstArrayInfo arr;
+                arr.name = e.fullName;
+                arr.elementType = e.declaredType;
+                arr.invalid = true;
+                arr.shortName = e.shortName;
+                arr.ns = e.ns;
+                arr.declFile = e.declFile;
+                arr.declLine = e.declLine;
+                arr.declLayer = e.declLayer;
+                arr.isPrivate = e.isPrivate;
+                context.arrays.push_back(std::move(arr));
+            } else {
+                const Value placeholder = e.declaredType.Is(StaticType::Float) ? Value::Float(0) : Value::Int(0);
+                context.constants.push_back({e.fullName, e.declaredType, placeholder, 0, e.shortName, e.ns, e.declFile,
+                                             e.declLine, e.declLayer, e.isPrivate});
+            }
+        } else if (e.isArray) {
             ConstArrayInfo arr = Compiler(context, nullptr).EvalConstArray(*e.decl, 0);
             arr.name = e.fullName;
             arr.shortName = e.shortName;

@@ -3,7 +3,7 @@
 `.loom` 원문을 `Module`(바이트코드)로 바꾸는 렉서·파서·컴파일러의 구현 규칙이다. 언어의 겉 의미는 [`language.md`](language.md), 실행은 [`vm.md`](vm.md), 호스트 바인딩은 [`host.md`](host.md) 가 맡는다.
 
 코드: `Source/Loom/Lexer.cpp`, `Source/Loom/Parser.cpp`, `Source/Loom/Ast.h`, `Source/Loom/Compiler*.cpp`, `Source/Loom/CompilerDetail.h`, `Include/Loom/Compiler.h`, `Include/Loom/Proto.h`
-테스트: `Tests/Lexer/`, `Tests/Parser/`, `Tests/Compiler/`(골든, `Tests/GoldenTests.cpp`), `Tests/CoreApiTests.cpp`(`Api/multi_file`)
+테스트: `Tests/Lexer/`, `Tests/Parser/`, `Tests/Compiler/`(골든, `Tests/GoldenTests.cpp`), `Tests/CoreApiTests.cpp`(`Api/multi_file`, 선언 순서·레이어·private 표시 이름)
 
 ## 파이프라인
 
@@ -11,7 +11,7 @@
 원문 ─Lex→ Token[] ─Parser→ AST ─CompileProgramWithFiles→ Module ─SerializeModule→ 바이트코드
 ```
 
-- 진입점은 `CompileSource`(원문 하나)와 `CompileUnits`(여러 파일)다. `CompileUnits` 는 모든 파일의 파싱 오류를 파일 순서대로 모으고, 하나라도 있으면 컴파일하지 않는다. 없으면 맨 바깥 문장을 파일 순서대로 이어 붙여 한 프로그램(이름 공간 하나, main 하나)으로 컴파일한다
+- 진입점은 `CompileSource`(원문 하나)와 `CompileUnits`(여러 파일)다. `CompileUnits` 는 모든 파일의 파싱 오류를 파일 순서대로 모으고, 하나라도 있으면 컴파일하지 않는다. 없으면 맨 바깥 문장을 파일 순서대로 이어 붙여 한 프로그램(main 하나)으로 컴파일한다. 파일마다 `SourceUnit::layer`(0 기본, 1 이상 모드 레이어)를 `ModuleContext::fileLayers` 에 둔다
 - 명령마다 만든 토큰의 줄·열·파일(`Token::file`)을 `Proto::positions` 에 넣는다. 이항 연산은 연산자 토큰이라 런타임 오류가 연산자를 가리킨다
 - 명령 목록과 형식은 `Include/Loom/Opcode.h` 의 `LOOM_OPCODES` 가 원본이다
 - CLI(`Source/Cli/Main.cpp`): `loom tokens|ast|dis|run|ticks [--no-fold] <파일>...` 은 단계별 덤프·실행, `loom check` 는 검사만(`--mod` 로 모드 폴더를 얹는다), `loom build -o <출력>` 은 바이트코드를 쓴다
@@ -43,11 +43,18 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 
 `CompileProgramWithFiles` 는 선언을 모두 모은 뒤 코드를 낸다. 그래서 선언보다 앞에서 부르거나 서로 부를 수 있다.
 
-1. 호스트 enum, 내장 상수 `TickRate`, 전역 `enum`·`record`, 함수 시그니처(`FunctionInfo`), 전역 상수·상수 배열을 모은다. 이름 중복(`IsBuiltinName`, 호스트 함수 포함)은 여기서 잡는다
-2. 스크립트를 모은다(`CollectScript`, 상속은 `MergeScript`). 스크립트 함수도 `FunctionInfo` 에 들어간다
-3. `InferEffects` 로 함수마다 멈출 수 있는지·`go` 할 수 있는지 정한다
-4. main, 함수, 핸들러(`CompileScripts`)를 컴파일한다. 함수마다 `Compiler` 를 새로 만든다
-5. 진단을 파일 → 줄 → 열로 정렬하고 같은 자리·같은 메시지는 하나만 남긴다(상속한 핸들러는 자손마다 다시 컴파일된다). 진단이 있으면 `Module` 을 내지 않는다
+1. 파일마다 `namespace` 선언을 모은다(`fileNamespaces`)
+2. 호스트 enum, 내장 상수 `TickRate`, 전역 `enum` 전부, 그다음 `record`, 함수 시그니처(`FunctionInfo`), 전역 상수·상수 배열을 모은다. 이름 중복(`IsBuiltinName`, 호스트 함수·enum 포함)은 여기서 잡는다
+3. 스크립트를 모은다(`CollectScript`, 상속은 `MergeScript`). 스크립트 함수도 `FunctionInfo` 에 들어간다
+4. `InferEffects` 로 함수마다 멈출 수 있는지·`go` 할 수 있는지 정한다
+5. main, 함수, 핸들러(`CompileScripts`)를 컴파일한다. 함수마다 `Compiler` 를 새로 만든다
+6. 진단을 파일 → 줄 → 열로 정렬하고 같은 자리·같은 메시지는 하나만 남긴다(상속한 핸들러는 자손마다 다시 컴파일된다). 진단이 있으면 `Module` 을 내지 않는다
+
+**선언 수집 순서**는 (레이어 오름차순, 파일 순서)다(`orderedStmts`). `override` 는 앞서 모은 아래 레이어의 같은 이름(같은 네임스페이스, private 제외)을 찾아 그 자리를 바꾸므로 대상이 늘 먼저 와야 한다. 모드가 같은 경로로 바꾼 기본 파일도 모드 레이어라 뒤로 간다. 그래서 아래 단계는 수집 순서에 기대지 않는다.
+
+- record 필드 타입은 모을 때 바로 풀므로 enum 을 모두 모은 뒤 record 를 모은다
+- 전역 상수는 선언 순서와 상관없이 서로 참조한다. 모은 뒤 `evalEntry` 가 식이 참조하는 상수(`findConstEntry`, 이름 찾기와 같은 순서)를 먼저 평가한다(깊이 우선). 평가 중인 상수를 다시 만나면 "상수 정의가 순환한다" 오류 하나를 내고 그 상수는 자리만 채운다. `override const` 는 수집 때 선언을 바꿔 두므로 그것을 참조하는 상수도 새 값으로 평가된다
+- 이름: 네임스페이스 선언은 `Ns.이름`, private 선언은 `__private#<파일 번호>#이름`(`MakeSymbolName`, `kPrivateSymbolPrefix`)이 모듈 안 이름이라 파일끼리 겹치지 않는다. 진단·호출 스택에 보일 때는 `DisplaySymbolName` 으로 접두사를 뺀다(`Include/Loom/Proto.h`). 역어셈블은 내부 이름 그대로다
 
 **함수 번호**는 main 0, `FunctionInfo` 순서 1..F, 그 뒤가 트랙 블록·핸들러·watch 조건·defer 본문을 만든 순서다(`ModuleContext::AddProto`). 함수는 값이 아니라 모든 호출 대상이 컴파일 타임에 정해진다.
 
@@ -123,7 +130,7 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 - 이벤트 표(`ScriptInfo::events`)는 처음 나온 순서이고 같은 이벤트는 모든 상태에서 인자가 같아야 한다(`EventIndex`). 상태마다 이벤트별 핸들러 칸(`StateInfo::on`: 없으면 -1, `ignore` 면 `kIgnoredHandler`)을 두고, 스크립트 바로 아래 것은 `ScriptInfo::any` 다
 - `const` 는 인라인하고, 맨 바깥·스크립트 상수는 호스트가 읽을 사본(`ConstantInfo`)도 남긴다
 
-**효과 추론**: `update`·`exit` 에서 멈추는 것, `exit`·조건·defer 본문에서 `go` 하는 것은 함수를 거쳐도 막아야 한다. `InferEffects` 는 `CollectEffects` 가 모은 직접 효과(`wait` 문장, `wait … until`, 멈추는 호스트 함수, `go`)를 부르는 쪽으로 퍼뜨려 함수마다 `mayWait`·`mayGo` 를 정한다. 바뀌는 것이 없을 때까지 되풀이하고(고정점) 성질은 거짓에서 참으로만 바뀌어 재귀가 있어도 끝난다. 부른 함수 때문이면 `waitVia`·`goVia` 에 적어 오류가 `Deep → Sleep → wait` 처럼 까닭의 길을 보인다. 구조만 보는 보수적 분석이고(`if (false) wait 1;` 도 멈출 수 있다), 역직렬화 검증이 같은 규칙을 다시 본다.
+**효과 추론**: `update`·`exit` 에서 멈추는 것, `exit`·조건·defer 본문에서 `go` 하는 것은 함수를 거쳐도 막아야 한다. `InferEffects` 는 `CollectEffects` 가 모은 직접 효과(`wait` 문장, `wait … until`, 멈추는 호스트 함수, `go`)를 부르는 쪽으로 퍼뜨려 함수마다 `mayWait`·`mayGo` 를 정한다. 바뀌는 것이 없을 때까지 되풀이하고(고정점) 성질은 거짓에서 참으로만 바뀌어 재귀가 있어도 끝난다. 부른 함수 때문이면 `waitVia`·`goVia` 에 적어 오류가 `Deep → Sleep → wait` 처럼 까닭의 길을 보인다. 구조만 보는 보수적 분석이고(`if (false) wait 1;` 도 멈출 수 있다), 역직렬화 검증이 같은 규칙을 다시 본다. `Ns.함수()` 호출을 가려내려고 지역 이름(`shadowed`)을 따라가므로 스코프가 컴파일러와 같아야 한다: 블록·`for`·`switch`·`case` 섹션, 그리고 `if`·`while`·`for`·`watch` 몸통(`ScopedStatement`)이 끝나면 그 안에서 선언한 이름을 버린다.
 
 ## 표 참조
 
