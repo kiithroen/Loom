@@ -37,3 +37,62 @@ script Mob {
 }
 script Slime : Mob { }
 wait 2;
+---
+// 자손이 조상의 private 함수와 같은 이름의 필드를 두어도 조상 코드(핸들러·트랙·watch 조건·defer·함수)의 호출은 조상의
+// private 함수다. 자손 코드의 그 이름은 자손의 필드다
+script Walker {
+    private int _steps = 0;
+    private bool Blocked() { return _steps >= 2; }
+    on Hit() { Log("{0} on: {1}", Name(), Blocked()); }
+    initial state Patrol {
+        enter {
+            defer Log("{0} defer: {1}", Name(), Blocked());
+            track { watch (Blocked()) { while (true) { wait 1; } } Log("{0} watch: {1}", Name(), _steps); }
+            Report();
+        }
+        update {
+            _steps += 1;
+            if (_steps == 2 && Blocked()) { Log("{0} update", Name()); }
+        }
+    }
+    string Name() { return "Walker"; }
+    void Report() { Log("{0} 함수: {1}", Name(), Blocked()); }
+}
+script EliteWalker : Walker {
+    int Blocked = 30;
+    on Poke() { Blocked += 1; Log("{0} 필드: {1}", Name(), Blocked); }
+    string Name() { return "EliteWalker"; }
+}
+Send(0, "Hit");
+Send(1, "Hit");
+Send(1, "Poke");
+wait 3;
+---
+// 조상의 private 필드·상수·상수 배열과 같은 이름으로 자손이 다른 종류(상수·시그널·상수 배열)를 두어도 조상 코드(필드 초기값 포함)는
+// 자기 것을 읽는다. 자손 코드의 그 이름은 자손의 멤버다
+script Walker {
+    private int _speed = 1;
+    private const int PAUSE = 2;
+    private const int[] ROWS = { 3, 4 };
+    private int _gap = 5;
+    int[] table = ROWS;
+    initial state Patrol {
+        enter {
+            wait PAUSE;
+            _speed += 1;
+            Log("{0}: {1} {2} {3} {4}", Name(), _speed, ROWS[1], table[0], _gap);
+            Tail();
+        }
+    }
+    string Name() { return "Walker"; }
+    void Tail() { }
+}
+script EliteWalker : Walker {
+    const int _speed = 40;
+    signal PAUSE;
+    const int ROWS = 50;
+    const int[] _gap = { 7 };
+    string Name() { return "EliteWalker"; }
+    void Tail() { emit PAUSE; Log("{0}: {1} {2} {3}", Name(), _speed, ROWS, _gap[0]); }
+}
+wait 3;

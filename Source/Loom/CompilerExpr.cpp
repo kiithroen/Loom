@@ -33,7 +33,7 @@ Callee Compiler::CheckedCall(const Expr& call) {
         if (call.left->left->kind == ExprKind::Name && IsVisibleNamespace(call.left->left->token.text)) {
             name = call.left->token;
             const std::string_view ns = call.left->left->token.text;
-            const FunctionInfo* fn = LookupFunction(module_, name.text, -1, currentFile_, ns);
+            const FunctionInfo* fn = LookupFunction(module_, name.text, nullptr, currentFile_, ns);
             if (!fn) {
                 Fail(name, std::format("선언하지 않은 함수다: {}.{}", ns, name.text));
                 return {};

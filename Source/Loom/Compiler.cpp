@@ -262,7 +262,7 @@ const FieldContext* Compiler::FindField(std::string_view name) const {
     if (!script_) {
         return nullptr;
     }
-    const int index = VisibleMemberIndex(script_->fields, memberOwner_, name,
+    const int index = VisibleMemberIndex(*script_, script_->fields, memberOwner_, name,
                                          [](const FieldContext& f) { return f.name; });
     return index >= 0 ? &script_->fields[static_cast<size_t>(index)] : nullptr;
 }
@@ -275,7 +275,7 @@ const ConstInfo* Compiler::FindConst(std::string_view name) const {
         }
     }
     if (script_) {
-        const int index = VisibleMemberIndex(script_->constants, memberOwner_, name,
+        const int index = VisibleMemberIndex(*script_, script_->constants, memberOwner_, name,
                                              [](const ConstInfo& c) { return c.name; });
         if (index >= 0) {
             return &script_->constants[static_cast<size_t>(index)];
@@ -291,7 +291,7 @@ const ConstArrayInfo* Compiler::FindConstArray(std::string_view name) const {
         }
     }
     if (script_) {
-        const int index = VisibleMemberIndex(script_->arrays, memberOwner_, name,
+        const int index = VisibleMemberIndex(*script_, script_->arrays, memberOwner_, name,
                                              [](const ConstArrayInfo& a) { return a.name; });
         if (index >= 0) {
             return &script_->arrays[static_cast<size_t>(index)];
@@ -380,7 +380,7 @@ std::optional<Callee> Compiler::FindCallee(std::string_view name) const {
 
 // 맨 바깥 함수, 또는 지금 스크립트 안의 함수(이 코드를 선언한 스크립트의 private 함수 포함)
 const FunctionInfo* Compiler::FindFunction(std::string_view name) const {
-    return LookupFunction(module_, name, script_ ? script_->index : -1, currentFile_, {}, memberOwner_);
+    return LookupFunction(module_, name, script_, currentFile_, {}, memberOwner_);
 }
 
 // 호스트 속성이면 그 호스트 함수 번호, 아니면 -1

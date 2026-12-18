@@ -1696,8 +1696,30 @@ bool RunLspPrivateMemberTest(std::string& reason) {
     std::string peekText(kPrivateMembers);
     peekText.replace(peekText.find("print(_count); }"), 16, "print(LIMIT); }");
     ProjectFixture peek({{"mob.loom", peekText}});
-    return Expect(!peek.project.Compile().empty(), reason, "자손이 조상 private 상수를 쓰면 컴파일 오류다") &&
-           Expect(peek.SymbolAt(0, "print(LIMIT)", 7) < 0, reason, "자손 코드의 조상 private 이름은 선언을 가리키지 않는다");
+    if (!Expect(!peek.project.Compile().empty(), reason, "자손이 조상 private 상수를 쓰면 컴파일 오류다") ||
+        !Expect(peek.SymbolAt(0, "print(LIMIT)", 7) < 0, reason, "자손 코드의 조상 private 이름은 선언을 가리키지 않는다")) {
+        return false;
+    }
+
+    // 자손이 조상 private 함수와 같은 이름의 필드를 두어도 조상 코드의 호출은 조상 함수, 자손 코드의 이름은 자손 필드다
+    ProjectFixture kinds({{"walker.loom", R"(script Walker {
+    private bool Blocked() { return false; }
+    initial state Patrol { update { if (Blocked()) { print(1); } } }
+}
+script EliteWalker : Walker {
+    int Blocked = 3;
+    on Poke { print(Blocked); }
+}
+)"}});
+    std::vector<loom::Diagnostic> kindsDiagnostics = kinds.project.Compile();
+    const int blockedFn = kinds.SymbolAt(0, "Blocked() {");
+    const int blockedField = kinds.SymbolAt(0, "Blocked = 3");
+    return Expect(kindsDiagnostics.empty(), reason,
+                  "조상 private 함수와 자손 필드의 이름이 같아도 컴파일되어야 한다: " +
+                      (kindsDiagnostics.empty() ? std::string() : kindsDiagnostics.front().message)) &&
+           Expect(blockedFn >= 0 && blockedField >= 0 && blockedFn != blockedField &&
+                      kinds.SymbolAt(0, "Blocked())") == blockedFn && kinds.SymbolAt(0, "Blocked); }") == blockedField,
+                  reason, "조상 코드는 자기 private 함수를, 자손 코드는 자손 필드를 가리킨다");
 }
 
 }  // namespace

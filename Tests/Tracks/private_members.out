@@ -14,3 +14,21 @@
   Slime.Run.enter 35:30
   인스턴스 1 (Slime, 상태 Run)
 [2] 끝
+---
+[1] Walker on: false
+[1] EliteWalker on: false
+[1] EliteWalker 필드: 31
+[2] Walker update
+[2] EliteWalker update
+[2] Walker watch: 2
+[2] EliteWalker watch: 2
+[2] Walker 함수: true
+[2] Walker defer: true
+[2] EliteWalker 함수: true
+[2] EliteWalker defer: true
+[3] 끝
+---
+[2] Walker: 2 4 3 5
+[2] EliteWalker: 2 4 3 5
+[2] EliteWalker: 40 50 7
+[3] 끝

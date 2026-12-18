@@ -585,7 +585,7 @@ int Compiler::FindSignal(std::string_view name) const {
     if (!script_) {
         return -1;
     }
-    return VisibleMemberIndex(script_->signals, memberOwner_, name, [](std::string_view s) { return s; });
+    return VisibleMemberIndex(*script_, script_->signals, memberOwner_, name, [](std::string_view s) { return s; });
 }
 
 int Compiler::FindState(std::string_view name) const {

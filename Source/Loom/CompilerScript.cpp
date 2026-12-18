@@ -36,9 +36,9 @@ bool IsVisibleNamespaceInEffects(const ModuleContext& context, const FunctionInf
     }
     if (fn.script >= 0 && fn.script < static_cast<int>(context.scripts.size())) {
         const ScriptContext& sc = context.scripts[fn.script];
-        if (VisibleMemberIndex(sc.fields, fn.owner, name, [](const FieldContext& f) { return f.name; }) >= 0 ||
-            VisibleMemberIndex(sc.constants, fn.owner, name, [](const ConstInfo& c) { return c.name; }) >= 0 ||
-            VisibleMemberIndex(sc.arrays, fn.owner, name, [](const ConstArrayInfo& a) { return a.name; }) >= 0) {
+        if (VisibleMemberIndex(sc, sc.fields, fn.owner, name, [](const FieldContext& f) { return f.name; }) >= 0 ||
+            VisibleMemberIndex(sc, sc.constants, fn.owner, name, [](const ConstInfo& c) { return c.name; }) >= 0 ||
+            VisibleMemberIndex(sc, sc.arrays, fn.owner, name, [](const ConstArrayInfo& a) { return a.name; }) >= 0) {
             return false;
         }
     }
@@ -61,7 +61,10 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
     }
     if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Name) {
         std::string_view name = e->left->token.text;
-        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script, fn.declFile, {}, fn.owner)) {
+        const ScriptContext* script = fn.script >= 0 && fn.script < static_cast<int>(context.scripts.size())
+                                          ? &context.scripts[static_cast<size_t>(fn.script)]
+                                          : nullptr;
+        if (const FunctionInfo* callee = LookupFunction(context, name, script, fn.declFile, {}, fn.owner)) {
             fn.callees.push_back(callee);
         } else if (const HostFunction* host = context.host.Find(name); host && host->waits && !fn.mayWait) {
             fn.mayWait = true;
@@ -71,7 +74,7 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
         if (e->left->left->kind == ExprKind::Name &&
             IsVisibleNamespaceInEffects(context, fn, shadowed, e->left->left->token.text)) {
             if (const FunctionInfo* callee =
-                    LookupFunction(context, e->left->token.text, -1, fn.declFile, e->left->left->token.text)) {
+                    LookupFunction(context, e->left->token.text, nullptr, fn.declFile, e->left->left->token.text)) {
                 fn.callees.push_back(callee);
             }
         } else if (const HostFunction* host = context.host.FindObjectMember(e->left->token.text);
@@ -432,7 +435,7 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
         if (IsBuiltinName(name) || context.host.Find(name) != nullptr) {
             return true;
         }
-        if (LookupFunction(context, name, -1, memberFile) != nullptr) {
+        if (LookupFunction(context, name, nullptr, memberFile) != nullptr) {
             return true;
         }
         if (context.FindGlobalConst(name, memberFile) != nullptr ||
@@ -466,6 +469,12 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
     const std::string_view fullName = context.MakeSymbolName(entry.ns, entry.shortName, entry.isPrivate, entry.declFile);
     ScriptContext script{fullName, static_cast<int>(context.scripts.size()), &decl, {}, {}, {}, {}, {}, {}, {},
                          entry.shortName, entry.ns, entry.declFile, entry.declLine, entry.isPrivate};
+    // private 멤버는 모으기 전에 모두 적는다. 상수 초기값처럼 모으는 도중에 이름을 찾아도 다른 종류의 private 멤버가 공용 멤버를 가린다
+    for (const Stmt* member : merged->members) {
+        if (member->isPrivate && IsNamedMember(*member)) {
+            script.privateMembers.emplace_back(context.MemberOwner(member), member->name.text);
+        }
+    }
     // 필드·함수·상수·시그널은 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지).
     // 모듈 안 이름(private 는 내부 이름)이 같거나, 같은 스크립트가 선언한 멤버끼리 이름이 같으면(private 여부와 상관없이) 겹친다
     struct DeclaredMember {

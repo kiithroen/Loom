@@ -385,6 +385,8 @@ struct ScriptContext {
     int declFile = -1;
     int declLine = 0;
     bool isPrivate = false;
+    // 상속을 펼친 private 멤버(필드·함수·상수·상수 배열·시그널) 모두의 (선언한 스크립트, 소스 이름). 멤버를 모으기 전에 채운다
+    std::vector<std::pair<std::string_view, std::string_view>> privateMembers;
 };
 
 // 모은 스크립트 선언 하나. 모든 스크립트를 먼저 모아 두므로 조상을 선언 순서와 상관없이 찾는다
@@ -406,15 +408,34 @@ inline bool IsPrivateMemberOf(std::string_view memberName, std::string_view owne
            memberName[p + owner.size()] == '#' && memberName.ends_with(name);
 }
 
-// 스크립트 멤버 목록(필드·상수·시그널)에서 owner 가 선언한 코드가 name 으로 부르는 것의 번호. 없으면 -1.
-// owner 의 private 멤버가 먼저고 없으면 공용 멤버다. 다른 스크립트(조상·자손)의 private 멤버는 보이지 않는다
+// owner 가 script 에 name 이라는 private 멤버를 종류와 상관없이 선언했나. 그러면 owner 의 코드에서 name 은 그 멤버뿐이고,
+// 자손이 선언한 같은 이름의 공용 멤버는 종류가 달라도 보이지 않는다(멤버 종류마다 따로 찾는 곳이 그 공용 멤버를 집지 않게)
+inline bool DeclaresPrivateMember(const ScriptContext& script, std::string_view owner, std::string_view name) {
+    if (owner.empty()) {
+        return false;
+    }
+    for (const auto& [declarer, member] : script.privateMembers) {
+        if (declarer == owner && member == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// script 의 멤버 목록 members(필드·상수·상수 배열·시그널)에서 owner 가 선언한 코드가 name 으로 부르는 것의 번호. 없으면 -1.
+// owner 의 private 멤버가 먼저고, owner 가 그 이름의 private 멤버를 다른 종류로 두지 않았을 때만 공용 멤버다.
+// 다른 스크립트(조상·자손)의 private 멤버는 보이지 않는다
 template <typename Members, typename NameOf>
-int VisibleMemberIndex(const Members& members, std::string_view owner, std::string_view name, NameOf nameOf) {
+int VisibleMemberIndex(const ScriptContext& script, const Members& members, std::string_view owner,
+                       std::string_view name, NameOf nameOf) {
     if (!owner.empty()) {
         for (size_t i = 0; i < members.size(); i++) {
             if (IsPrivateMemberOf(nameOf(members[i]), owner, name)) {
                 return static_cast<int>(i);
             }
+        }
+        if (DeclaresPrivateMember(script, owner, name)) {
+            return -1;
         }
     }
     for (size_t i = 0; i < members.size(); i++) {
@@ -714,11 +735,12 @@ struct ModuleContext {
     }
 };
 
-// name 이라는 함수. 스크립트 함수 → 같은 파일 private → 같은 네임스페이스 → 전역 순으로 찾는다.
-// 스크립트 함수는 owner(부르는 코드를 선언한 스크립트)의 private 함수가 먼저고, 다른 스크립트의 private 함수는 보이지 않는다
-inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::string_view name, int script,
-                                          int fromFile = -1, std::string_view qualifier = {},
-                                          std::string_view owner = {}) {
+// name 이라는 함수. 스크립트(script 가 있으면 그 스크립트) 함수 → 같은 파일 private → 같은 네임스페이스 → 전역 순으로 찾는다.
+// 스크립트 함수는 owner(부르는 코드를 선언한 스크립트)의 private 함수가 먼저고, 다른 스크립트의 private 함수는 보이지 않는다.
+// owner 가 그 이름의 private 멤버를 함수 아닌 종류로 두었으면 같은 이름의 공용 스크립트 함수도 보이지 않는다(DeclaresPrivateMember)
+inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::string_view name,
+                                          const ScriptContext* script, int fromFile = -1,
+                                          std::string_view qualifier = {}, std::string_view owner = {}) {
     if (!qualifier.empty()) {
         for (const FunctionInfo& fn : context.functions) {
             if (fn.script < 0 && !fn.isPrivate && fn.ns == qualifier &&
@@ -728,17 +750,20 @@ inline const FunctionInfo* LookupFunction(const ModuleContext& context, std::str
         }
         return nullptr;
     }
-    if (script >= 0) {
+    if (script) {
         if (!owner.empty()) {
             for (const FunctionInfo& fn : context.functions) {
-                if (fn.script == script && fn.isPrivate && fn.owner == owner && fn.shortName == name) {
+                if (fn.script == script->index && fn.isPrivate && fn.owner == owner && fn.shortName == name) {
                     return &fn;
                 }
             }
         }
-        for (const FunctionInfo& fn : context.functions) {
-            if (fn.script == script && !fn.isPrivate && (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
-                return &fn;
+        if (!DeclaresPrivateMember(*script, owner, name)) {
+            for (const FunctionInfo& fn : context.functions) {
+                if (fn.script == script->index && !fn.isPrivate &&
+                    (fn.shortName.empty() ? fn.name : fn.shortName) == name) {
+                    return &fn;
+                }
             }
         }
     }
