@@ -1,0 +1,19 @@
+// 인자·반환에 enum 타입을 적은 호스트 함수(Flip)와 속성(Heading). 넘어가는 값은 정수 그대로라 명령은 여느 호스트 호출과 같다
+Facing f = Flip(Facing.Left);
+// 반환은 그 enum 타입이다: 같은 enum 과 견주고, int·float 자리에 넣는다
+bool right = f == Facing.Right;
+int n = Flip(f);
+float x = Flip(Facing.Stay);
+// 반환을 enum 타입 인자에 바로 넘긴다
+Facing back = Flip(Flip(f));
+---
+// enum 타입 속성은 그 enum 변수에 넣고 switch 에 쓴다
+Facing h = Heading;
+switch (Heading) {
+    case Facing.Left: print(-1); break;
+    case Facing.Right: print(1); break;
+    default: print(0); break;
+}
+// 스크립트 함수의 enum 인자·반환과 섞어 쓴다
+Facing Opposite(Facing dir) { return Flip(dir); }
+bool same = Opposite(Heading) == Flip(Heading);

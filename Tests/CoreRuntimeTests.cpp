@@ -195,6 +195,150 @@ static bool TestCoreHostManifest(std::string& reason) {
     return true;
 }
 
+// 매니페스트가 호스트 함수의 enum 타입(paramEnums·returnEnum)을 싣고, 매니페스트만으로 복원한 호스트가 등록한 호스트와 같은
+// 컴파일 검사를 한다. enum 타입 필드가 없는 매니페스트는 전과 같이 정수 자리로 읽힌다
+static bool TestHostManifestEnumTypes(std::string& reason) {
+    using Names = std::vector<std::string>;
+    loom::Host src;
+    src.Enum("Side", {{"Left", 0}, {"Right", 1}});
+    src.Enum("Shot", {{"Soft", 0}, {"Hard", 1}});
+    src.Bind("SetGuard(active, Side side)", [](bool, int64_t) {});
+    src.Bind("Side Opposite(Side side)", [](int64_t side) -> int64_t { return 1 - side; });
+    src.Property("Side Facing", []() -> int64_t { return 1; });
+    src.ObjectBind("Side Turn(Side to, steps)", [](loom::ObjectHandle, int64_t to, int64_t) -> int64_t { return to; });
+    src.Bind("SetRaw(side)", [](int64_t) {});
+
+    auto count = [](const std::string& text, std::string_view needle) {
+        int n = 0;
+        for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1)) {
+            n++;
+        }
+        return n;
+    };
+    const std::string json = src.ExportManifestJson();
+    // 적은 함수에만 필드가 붙는다: 인자 SetGuard·Opposite·Turn, 반환 Opposite·Facing·Turn
+    if (json.find(R"("paramEnums": ["", "Side"])") == std::string::npos ||
+        json.find(R"("paramEnums": ["", "Side", ""])") == std::string::npos ||
+        json.find(R"("returnEnum": "Side")") == std::string::npos || count(json, "\"paramEnums\"") != 3 ||
+        count(json, "\"returnEnum\"") != 3) {
+        reason = "매니페스트에 enum 타입이 적은 함수에만 실려야 한다:\n" + json;
+        return false;
+    }
+
+    std::string err;
+    loom::Host dst;
+    if (!dst.ImportManifestJson(json, &err)) {
+        reason = "enum 타입이 실린 매니페스트를 읽지 못했다: " + err;
+        return false;
+    }
+    if (dst.Find("SetGuard")->paramEnums != Names{"", "Side"} || dst.Find("Opposite")->returnEnum != "Side" ||
+        dst.Find("Facing")->returnEnum != "Side" || dst.FindObjectMember("Turn")->paramEnums != Names{"", "Side", ""} ||
+        !dst.Find("SetRaw")->paramEnums.empty() || dst.ExportManifestJson() != json) {
+        reason = "매니페스트가 enum 타입을 그대로 옮기지 못했다";
+        return false;
+    }
+    if (!dst.ImportManifestJson(json, &err)) {
+        reason = "같은 매니페스트를 다시 읽지 못했다: " + err;
+        return false;
+    }
+
+    // 등록한 호스트와 매니페스트만으로 복원한 호스트의 진단이 같다
+    auto firstError = [](const std::string& source, const loom::Host& host) {
+        loom::StringPool strings;
+        const loom::CompileResult res = loom::CompileSource(source, strings, host);
+        return res.module ? std::string() : res.diagnostics.empty() ? std::string("(진단 없음)") : res.diagnostics[0].message;
+    };
+    const std::string inScript = "script P { initial state S { enter { ";
+    const std::pair<std::string, const char*> cases[] = {
+        {"SetGuard(true, Side.Right); Side s = Opposite(Facing); int n = Opposite(s); SetRaw(1); SetRaw(Shot.Hard);", ""},
+        {inScript + "Side t = self.Turn(Side.Left, 2); } } }", ""},
+        {"SetGuard(true, 1);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+        {"SetGuard(true, Shot.Hard);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: Shot)"},
+        {"bool b = Opposite(Side.Left) == Shot.Soft;", "비교할 수 없다: Side == Shot"},
+        {"Shot s = Facing;", "Shot 변수에 넣을 수 없는 값이다: Side"},
+        {inScript + "self.Turn(1, 2); } } }", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+    };
+    for (const auto& [source, expected] : cases) {
+        const std::string fromHost = firstError(source, src);
+        const std::string fromManifest = firstError(source, dst);
+        if (fromHost != expected || fromManifest != expected) {
+            reason = "매니페스트로 복원한 호스트의 enum 타입 검사가 다르다: " + source + " → 호스트 '" + fromHost +
+                     "', 매니페스트 '" + fromManifest + "' (기대: '" + expected + "')";
+            return false;
+        }
+    }
+
+    // enum 타입 필드가 없는 매니페스트: 같은 함수가 정수와 다른 enum 을 받고 반환은 int 다
+    const std::string oldJson = R"({"version": 1,
+        "enums": [{"name": "Side", "members": {"Left": 0, "Right": 1}}, {"name": "Shot", "members": {"Soft": 0, "Hard": 1}}],
+        "functions": [
+            {"name": "SetGuard", "params": ["bool", "int"], "paramNames": ["active", "side"], "variadic": false, "returns": null,
+             "waits": false, "property": false, "objectMember": false, "formatParam": -1},
+            {"name": "Opposite", "params": ["int"], "paramNames": ["side"], "variadic": false, "returns": "int",
+             "waits": false, "property": false, "objectMember": false, "formatParam": -1}]})";
+    loom::Host old;
+    if (!old.ImportManifestJson(oldJson, &err)) {
+        reason = "enum 타입 필드가 없는 매니페스트를 읽지 못했다: " + err;
+        return false;
+    }
+    if (!old.Find("SetGuard")->paramEnums.empty() || !old.Find("Opposite")->returnEnum.empty()) {
+        reason = "enum 타입 필드가 없는 매니페스트의 함수에 enum 타입이 생겼다";
+        return false;
+    }
+    if (const std::string msg = firstError(
+            "SetGuard(true, 1); SetGuard(true, Shot.Hard); SetGuard(true, Side.Left); int n = Opposite(1); "
+            "bool b = Opposite(Shot.Soft) == Shot.Soft;",
+            old);
+        !msg.empty()) {
+        reason = "enum 타입 필드가 없는 매니페스트의 함수는 정수와 모든 enum 을 받아야 한다: " + msg;
+        return false;
+    }
+
+    // 잘못된 enum 타입 항목은 거부한다
+    const std::string enums = R"("enums": [{"name": "Side", "members": {"Left": 0}}], )";
+    const std::pair<std::string, const char*> badEntries[] = {
+        {R"({"version": 1, )" + enums + R"("functions": [{"name": "F", "params": ["int"], "paramEnums": ["Nope"]}]})",
+         "등록된 호스트 enum 이 아니다('Nope'): F"},
+        {R"({"version": 1, "functions": [{"name": "F", "params": ["int"], "paramEnums": ["Side"]}]})",
+         "등록된 호스트 enum 이 아니다('Side'): F"},
+        {R"({"version": 1, )" + enums + R"("functions": [{"name": "F", "params": ["float"], "paramEnums": ["Side"]}]})",
+         "enum 타입(Side)을 적은 인자는 Int 여야 한다(받은 타입: float): F"},
+        {R"({"version": 1, )" + enums + R"("functions": [{"name": "F", "params": ["int"], "paramEnums": ["", "Side"]}]})",
+         "enum 타입 수(2)가 인자 수(1)보다 많다: F"},
+        {R"({"version": 1, )" + enums + R"("functions": [{"name": "F", "returns": "bool", "returnEnum": "Side"}]})",
+         "enum 타입(Side)을 적은 반환은 Int 여야 한다(받은 타입: bool): F"},
+        {R"({"version": 1, )" + enums + R"("functions": [{"name": "F", "params": ["int"], "paramEnums": [3]}]})",
+         "functions[0].paramEnums[0]: 문자열이 아니다"},
+        {R"({"version": 1, )" + enums + R"("functions": [{"name": "F", "returns": "int", "returnEnum": 3}]})",
+         "functions[0]: returnEnum 가 문자열이 아니다"},
+    };
+    for (const auto& [badJson, expected] : badEntries) {
+        loom::Host fresh;
+        err.clear();
+        if (fresh.ImportManifestJson(badJson, &err) || err.find(expected) == std::string::npos) {
+            reason = std::string("잘못된 enum 타입 매니페스트의 오류가 다르다: '") + err + "' (기대: " + expected + ")";
+            return false;
+        }
+        if (fresh.Size() != 0 || !fresh.Enums().empty()) {
+            reason = "거부한 매니페스트가 호스트를 바꿨다";
+            return false;
+        }
+    }
+
+    // 있는 함수와 enum 타입이 다르면 시그니처가 다른 것이다(적은 쪽·적지 않은 쪽 어느 방향이든)
+    err.clear();
+    if (dst.ImportManifestJson(oldJson, &err) || err.find("기존 호스트 함수와 시그니처가 다르다: SetGuard") == std::string::npos) {
+        reason = "enum 타입을 적은 함수에 적지 않은 매니페스트를 합쳤다: " + err;
+        return false;
+    }
+    err.clear();
+    if (old.ImportManifestJson(json, &err) || err.find("기존 호스트 함수와 시그니처가 다르다: SetGuard") == std::string::npos) {
+        reason = "enum 타입을 적지 않은 함수에 적은 매니페스트를 합쳤다: " + err;
+        return false;
+    }
+    return true;
+}
+
 // 인스펙터 스냅샷의 함수 이름은 private 내부 이름이 아니라 소스에 쓴 이름이다
 static bool TestInspectorPrivateName(std::string& reason) {
     const char* src = R"(
@@ -2427,6 +2571,7 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Api/bytecode_header", TestBytecodeHeader, passed, failed);
     RunTest("Api/framework_runtime", TestFrameworkRuntime, passed, failed);
     RunTest("Core/host_manifest", TestCoreHostManifest, passed, failed);
+    RunTest("Core/host_manifest_enum_types", TestHostManifestEnumTypes, passed, failed);
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
     RunTest("Core/inspector_private_name", TestInspectorPrivateName, passed, failed);
     RunTest("Core/private_script_display_name", TestPrivateScriptDisplayName, passed, failed);

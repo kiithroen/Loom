@@ -3,7 +3,7 @@
 호스트(C++ 게임)가 스크립트에 함수·속성·enum 을 거는 방법과 호스트 쪽 도구다. 스크립트는 호스트 함수를 이름으로 부른다.
 
 코드: `Include/Loom/Host.h`, `Source/Loom/Host.cpp`, `Source/Loom/StdLib.cpp`, `Source/Loom/Debug.cpp`, `Include/Loom/ScriptRuntime.h`, `Include/Loom/RuntimeTools.h`
-테스트: `Tests/Compiler/host.loom`·`host_errors.loom`, `Tests/Vm/host.loom`, `Tests/Tracks/host_wait.loom`, `Tests/CoreApiTests.cpp`, `Tests/CoreRuntimeTests.cpp`
+테스트: `Tests/Compiler/host.loom`·`host_errors.loom`·`host_enum.loom`·`host_enum_errors.loom`, `Tests/Vm/host.loom`·`host_enum.loom`, `Tests/Tracks/host_wait.loom`·`host_enum.loom`, `Tests/CoreApiTests.cpp`, `Tests/CoreRuntimeTests.cpp`
 
 ## 개념
 
@@ -34,6 +34,7 @@
 | `HostSelf`(첫 인자만, 스크립트 인자가 아니다) | 부른 트랙의 인스턴스 번호(`id`, 스크립트 밖이면 -1)와 핸들 |
 
 - 그 밖의 C++ 타입(`int`, `float`)과 `Value` 반환은 `static_assert` 로 막는다. 스크립트의 식은 모두 컴파일 타임에 타입이 정해진다
+- 호스트 enum 값을 주고받는 자리는 C++ 에서 `int64_t` 이고, 등록 이름에 enum 타입을 적어 스크립트 쪽 타입을 그 enum 으로 정한다("enum 타입 인자·반환")
 - `loom::BindSelf`(`Loom/Embed/ObjectTable.h`)는 부른 스크립트의 게임 오브젝트를 찾아 첫 인자로 넘긴다
 - `Add` 콜백은 일반 함수면 `HostCallback`(`HostCall&`, `std::string& error` → `bool`), 멈추는 함수(`waits = true`)면 `HostWaitCallback`(`HostWaitCall&` → `std::optional<std::string>`)을 쓴다. `args` 는 VM 레지스터를 복사 없이 보여 준다
 
@@ -46,6 +47,24 @@
 ## 인자 타입 검사
 
 호출 자리에서 변수 대입과 같은 규칙(`Assignable`)으로 인자마다 맞춘다(`Compiler::EmitArgument`). `Any` 자리는 record·배열이 아니면 받고, `float` 자리의 `int`·enum 은 인자 레지스터만 `TOFLOAT` 로 바꾼다. 그 밖에 다르면 `인자 타입이 맞지 않는다(기대: X, 받은 값: Y)` 다. 불린 쪽은 다시 보지 않으므로 바인딩은 받은 값을 검사 없이 꺼낸다. 반환 타입도 컴파일러가 안다(`int i = Sqrt(4);` 는 오류).
+
+## enum 타입 인자·반환
+
+등록 이름에서 인자 이름 앞과 함수·속성 이름 앞에 호스트 enum 이름을 적으면 그 자리가 그 enum 타입이 된다. 스크립트의 선언 문법과 같은 순서다(타입, 이름).
+
+```cpp
+host.Enum("GuardSide", {{"Left", 0}, {"Right", 1}});
+host.Bind("SetGuard(active, GuardSide side)", [](bool active, int64_t side) { … });
+host.Bind("GuardSide Opposite(GuardSide side)", [](int64_t side) -> int64_t { … });
+host.Property("GuardSide Side", []() -> int64_t { … });
+```
+
+- 컴파일러는 그 인자에 그 enum 의 값만 받는다. 그 enum 타입 변수에 넣는 것과 같은 규칙이라 정수와 다른 enum 은 `인자 타입이 맞지 않는다(기대: GuardSide, 받은 값: int)` 다. 반환은 그 enum 타입의 값이다(다른 enum 과 견줄 수 없고 `int`·`float` 자리에는 들어간다)
+- C++ 쪽 값은 그대로 정수다. 적은 자리의 C++ 타입은 `int64_t`(`HostType::Int`)여야 하고 enum 은 그 함수보다 먼저 등록돼 있어야 한다. 아니면 등록을 거부한다(`등록된 호스트 enum 이 아니다('X'): 이름`, `enum 타입(X)을 적은 인자는 Int 여야 한다(받은 타입: float): 이름`). 스크립트가 선언한 enum 과 기본 타입 이름(`int`)은 적을 수 없다
+- 적지 않은 `int` 인자·반환은 그대로 `int` 다(인자는 정수와 모든 enum 을 받는다). 함수마다 따로 적는다
+- 가변 인자에 적으면 되풀이되는 인자가 모두 그 enum 이다. `object` 멤버는 받는 쪽 뒤의 인자와 반환에 적는다
+- `Add` 로 걸 때는 같은 표기를 이름에 적거나 `HostFunction::paramEnums`(`params` 와 같은 자리, 적지 않은 인자는 빈 문자열)·`returnEnum` 을 채운다. 둘 다 적었는데 다르면 거부한다
+- 호출 규칙은 그대로라 `Host::Signature` 와 바이트코드에 끼지 않는다. enum 타입을 적기 전에 컴파일한 모듈도 적은 뒤의 호스트에서 돈다
 
 ## 속성
 
@@ -94,8 +113,8 @@ host.BindWait("WaitMoveTo(target)", [world](HostSelf self, int64_t target) -> Wa
 
 ## 매니페스트와 `loom check`
 
-- `Host::ExportManifestJson(tickRate, sourceBase)` 은 호스트가 스크립트를 컴파일하는 틱 레이트(`tickRate`)와 enum·함수 시그니처(`paramNames` 포함)를 등록 순서의 JSON 으로 낸다. 항목마다 등록한 C++ 파일을 `sourceBase` 기준 상대 경로 `source` 로 적는다(언어 서버의 정의로 이동). 등록 함수(`Bind`·`Add`·`Enum` 등)가 `std::source_location` 기본 인자로 부른 자리의 파일을 `HostFunction::source`·`HostEnum::source` 에 남긴다. 그래서 등록을 감싸는 도우미는 `where` 를 받아 넘겨야 한다(`BindSelf`·`BindObjectProperty` 처럼). 줄 번호는 적지 않는다(C++ 를 고칠 때마다 매니페스트가 바뀌지 않게). 게임 실행 파일은 `--dump-host <경로>` 면 `DumpHostManifest(host, 경로, 틱 레이트)` 로 이것만 쓰고 끝나고(`WriteHostManifest` 는 있는 파일과 줄바꿈만 다르면 파일을 건드리지 않는다), `build.bat` 이 이렇게 `Game/<게임>/host_manifest.json` 을 다시 쓴다. 다른 엔진도 덤프할 때 자기 틱 레이트를 넘긴다
-- `Host::ImportManifestJson()` 은 호스트에 합치고(`source` 는 적힌 그대로, 없으면 비워 둔다), 받을 자리를 주면 `tickRate` 를 돌려준다(없으면 기본 60, 1 미만은 거부). 있는 이름은 시그니처가 같아야 하고, 새 함수는 부르면 런타임 오류를 내는 자리표시자다. 실패하면 `Host` 를 바꾸지 않는다
+- `Host::ExportManifestJson(tickRate, sourceBase)` 은 호스트가 스크립트를 컴파일하는 틱 레이트(`tickRate`)와 enum·함수 시그니처(`paramNames` 포함)를 등록 순서의 JSON 으로 낸다. enum 타입을 적은 함수에만 `paramEnums`(`params` 와 같은 자리, 적지 않은 인자는 빈 문자열)·`returnEnum` 이 붙고, 이 필드가 없는 매니페스트는 적지 않은 것으로 읽는다. 항목마다 등록한 C++ 파일을 `sourceBase` 기준 상대 경로 `source` 로 적는다(언어 서버의 정의로 이동). 등록 함수(`Bind`·`Add`·`Enum` 등)가 `std::source_location` 기본 인자로 부른 자리의 파일을 `HostFunction::source`·`HostEnum::source` 에 남긴다. 그래서 등록을 감싸는 도우미는 `where` 를 받아 넘겨야 한다(`BindSelf`·`BindObjectProperty` 처럼). 줄 번호는 적지 않는다(C++ 를 고칠 때마다 매니페스트가 바뀌지 않게). 게임 실행 파일은 `--dump-host <경로>` 면 `DumpHostManifest(host, 경로, 틱 레이트)` 로 이것만 쓰고 끝나고(`WriteHostManifest` 는 있는 파일과 줄바꿈만 다르면 파일을 건드리지 않는다), `build.bat` 이 이렇게 `Game/<게임>/host_manifest.json` 을 다시 쓴다. 다른 엔진도 덤프할 때 자기 틱 레이트를 넘긴다
+- `Host::ImportManifestJson()` 은 호스트에 합치고(`source` 는 적힌 그대로, 없으면 비워 둔다), 받을 자리를 주면 `tickRate` 를 돌려준다(없으면 기본 60, 1 미만은 거부). 있는 이름은 시그니처(enum 타입 포함)가 같아야 하고, 새 함수는 부르면 런타임 오류를 내는 자리표시자다. 함수가 적은 enum 타입은 그 매니페스트나 호스트에 있는 enum 이어야 한다. 실패하면 `Host` 를 바꾸지 않는다
 - `loom check --host Game/<게임>/host_manifest.json <파일|폴더>...` 는 게임 빌드 없이 매니페스트의 틱 레이트로 컴파일 검사한다(`--tick-rate N` 이 있으면 그것을 쓴다). `--host` 가 없으면 표준 함수만, `--test-host` 는 테스트 함수를 더한다. `--mod <모드 Scripts 폴더>`(여러 번, `Mods/<모드>/Scripts`)는 기본 스크립트 폴더 하나 위에 게임과 같은 규칙으로 모드를 적은 순서대로 얹어 검사하고, 대소문자 오류가 있으면 모드 폴더와 함께 찍고 종료 코드 1 로 끝난다([`framework.md`](framework.md) "모드"). 스크립트를 고칠 때는 C++ 대신 매니페스트에서 이름을 찾는다
 
 ## 호스트 쪽 도구

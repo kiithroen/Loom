@@ -3,13 +3,13 @@
   "tickRate": 60,
   "enums": [
     {
-      "name": "Ability",
-      "members": { "Slide": 0 },
+      "name": "ChargeLevel",
+      "members": { "None": 0, "Charging": 1, "Full": 2 },
       "source": "WorldHost.cpp"
     },
     {
-      "name": "ChargeLevel",
-      "members": { "None": 0, "Charging": 1, "Full": 2 },
+      "name": "Ability",
+      "members": { "Slide": 0 },
       "source": "WorldHost.cpp"
     }
   ],
@@ -1182,6 +1182,7 @@
       "name": "SetCharge",
       "params": ["int"],
       "paramNames": ["level"],
+      "paramEnums": ["ChargeLevel"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1326,6 +1327,7 @@
       "name": "HasAbility",
       "params": ["int"],
       "paramNames": ["ability"],
+      "paramEnums": ["Ability"],
       "variadic": false,
       "returns": "bool",
       "waits": false,

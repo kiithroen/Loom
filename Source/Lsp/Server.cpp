@@ -292,7 +292,7 @@ struct HostSite {
 };
 
 // C++ 소스에서 "이름" 또는 "이름(" 문자열 리터럴로 등록한 자리를 찾아 이름 → 자리 표를 만든다(처음 것이 이긴다).
-// 바로 위의 // 주석 줄을 설명으로 붙인다
+// 이름 앞에 반환 enum 타입을 적은 등록("타입 이름", "타입 이름(")은 둘째 낱말이 이름이다. 바로 위의 // 주석 줄을 설명으로 붙인다
 std::map<std::string, HostSite, std::less<>> ScanHostSites(const std::vector<std::string>& files,
                                                             const std::set<std::string, std::less<>>& names) {
     std::map<std::string, HostSite, std::less<>> sites;
@@ -315,22 +315,33 @@ std::map<std::string, HostSite, std::less<>> ScanHostSites(const std::vector<std
         }
         for (size_t l = 0; l < lines.size(); l++) {
             std::string_view line = lines[l];
-            for (size_t q = line.find('"'); q != std::string_view::npos; q = line.find('"', q + 1)) {
-                size_t end = q + 1;
-                while (end < line.size() && (std::isalnum(static_cast<unsigned char>(line[end])) || line[end] == '_')) {
-                    end++;
+            auto wordEnd = [&](size_t from) {
+                while (from < line.size() && (std::isalnum(static_cast<unsigned char>(line[from])) || line[from] == '_')) {
+                    from++;
                 }
-                if (end == q + 1 || end >= line.size() || (line[end] != '"' && line[end] != '(')) {
+                return from;
+            };
+            for (size_t q = line.find('"'); q != std::string_view::npos; q = line.find('"', q + 1)) {
+                size_t nameStart = q + 1;
+                size_t end = wordEnd(nameStart);
+                if (end > nameStart && end < line.size() && (line[end] == ' ' || line[end] == '\t')) {
+                    const size_t next = line.find_first_not_of(" \t", end);
+                    if (next != std::string_view::npos && wordEnd(next) > next) {
+                        nameStart = next;
+                        end = wordEnd(next);
+                    }
+                }
+                if (end == nameStart || end >= line.size() || (line[end] != '"' && line[end] != '(')) {
                     continue;
                 }
-                std::string name(line.substr(q + 1, end - q - 1));
+                std::string name(line.substr(nameStart, end - nameStart));
                 if (!names.contains(name) || sites.contains(name)) {
                     continue;
                 }
                 HostSite site;
                 site.path = path;
                 site.line = static_cast<int>(l) + 1;
-                site.column = 1 + CodepointLength(line.substr(0, q + 1));
+                site.column = 1 + CodepointLength(line.substr(0, nameStart));
                 std::vector<std::string> doc;
                 for (size_t up = l; up-- > 0;) {
                     std::string_view above = lines[up];

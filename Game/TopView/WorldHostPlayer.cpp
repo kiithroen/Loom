@@ -38,7 +38,7 @@ void World::RegisterPlayerStatHost() {
                             {"RollCooldownScale", 3},
                             {"SkillCooldownScale", 4}});
 
-    host.Bind("SetPlayerFlag(flag, enabled)", [this](int64_t flag, bool enabled) {
+    host.Bind("SetPlayerFlag(PlayerFlag flag, enabled)", [this](int64_t flag, bool enabled) {
         if (flag == 0) {
             player_.mods.spikeImmune = enabled;
         } else if (flag == 1) {
@@ -48,7 +48,7 @@ void World::RegisterPlayerStatHost() {
         }
     });
 
-    host.Bind("AddPlayerMod(mod, delta)", [this](int64_t mod, double delta) {
+    host.Bind("AddPlayerMod(PlayerMod mod, delta)", [this](int64_t mod, double delta) {
         if (mod == 0) {
             player_.mods.enemySpikeDamageBonus += static_cast<int>(std::lround(delta));
         } else if (mod == 1) {
@@ -169,7 +169,7 @@ void World::RegisterPlayerStatHost() {
         {"AttackOrb", DropKind::AttackOrb},
         {"SpeedOrb", DropKind::SpeedOrb},
     });
-    host.Bind("SpawnDrop(kind, pos)", [this](int64_t kind, loom::Vec2 pos) {
+    host.Bind("SpawnDrop(DropKind kind, pos)", [this](int64_t kind, loom::Vec2 pos) {
         if (kind < 0 || kind > static_cast<int64_t>(DropKind::SpeedOrb)) {
             return;
         }

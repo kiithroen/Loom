@@ -52,7 +52,7 @@ void World::RegisterHost() {
     });
 
     // 웨이브. 플레이어 둘레 스폰 고리에 고르게 띄우고 띄운 수를 돌려준다(maxEnemies 를 넘지 않는다)
-    host.Bind("SpawnRing(kind, count)", [this](int64_t kind, int64_t count) -> int64_t {
+    host.Bind("SpawnRing(EnemyKind kind, count)", [this](int64_t kind, int64_t count) -> int64_t {
         return SpawnRing(static_cast<int>(kind), static_cast<int>(std::clamp<int64_t>(count, 0, kTuning.maxEnemies)));
     });
 
@@ -75,7 +75,7 @@ void World::RegisterHost() {
         player_.hp = std::min(MaxHp(), player_.hp + static_cast<int>(std::max<int64_t>(amount, 0)));
     });
     // 부른 인스턴스의 보정치 기여를 value 로 바꾼다. 합은 기여의 합이고 인스턴스가 없어지면 그 기여도 빠진다
-    host.Bind("SetStat(stat, value)", [this](loom::HostSelf self, int64_t stat, int64_t value) {
+    host.Bind("SetStat(Stat stat, value)", [this](loom::HostSelf self, int64_t stat, int64_t value) {
         if (stat < 0 || stat >= kStatCount || !self.handle.IsValid()) {
             return;
         }
@@ -88,7 +88,7 @@ void World::RegisterHost() {
         }
         stats_.push_back({self.handle, s, static_cast<int>(value)});
     });
-    host.Bind("StatBonus(stat)", [this](int64_t stat) -> int64_t {
+    host.Bind("StatBonus(Stat stat)", [this](int64_t stat) -> int64_t {
         return stat >= 0 && stat < kStatCount ? StatTotal(static_cast<Stat>(stat)) : 0;
     });
 
@@ -107,7 +107,7 @@ void World::RegisterHost() {
 
     // 히트박스. 부른 인스턴스의 것이 되고, 그 인스턴스가 없어지면 함께 지운다. ticks 가 0 이하면 지울 때까지 산다.
     // 기본은 멈춰 있고, 관통 무한, 적마다 한 번 때리고, 넉백이 없다. 없는(이미 사라진) 번호에 대한 설정·지우기는 아무것도 하지 않는다
-    host.Bind("SpawnHitbox(look, pos, radius, damage, ticks)", [this](loom::HostSelf self, int64_t look, loom::Vec2 pos, double radius, int64_t damage,
+    host.Bind("SpawnHitbox(HitboxLook look, pos, radius, damage, ticks)", [this](loom::HostSelf self, int64_t look, loom::Vec2 pos, double radius, int64_t damage,
                                     int64_t ticks) -> int64_t {
         Hitbox h;
         h.id = nextHitboxId_++;
@@ -196,7 +196,7 @@ void World::RegisterHost() {
 
     // 무리 층. SpawnSquad 는 플레이어 둘레 스폰 고리에 구성원을 고르게 띄우고 무리 스크립트를 붙인다. 띄운 구성원 수를 돌려준다.
     // 무리 동사는 부른 무리 인스턴스의 목표를 바꾸고, 구성원 이동은 C++ 이 매 틱 그 목표로 한다
-    host.Bind("SpawnSquad(script, kind, count)", [this](std::string_view script, int64_t kind, int64_t count) -> int64_t {
+    host.Bind("SpawnSquad(script, EnemyKind kind, count)", [this](std::string_view script, int64_t kind, int64_t count) -> int64_t {
         return SpawnSquad(script, static_cast<int>(kind), static_cast<int>(std::clamp<int64_t>(count, 0, kTuning.maxEnemies)));
     });
     // 가운데를 한 자리에 둔다(따라가기를 끈다)
@@ -219,7 +219,7 @@ void World::RegisterHost() {
 
     // 개체 층. 적마다 그 이름의 스크립트를 붙여 띄운다. 스크립트가 없으면 거짓.
     // 엘리트·보스처럼 일부러 띄우는 적이라 적 상한을 보지 않는다(잡몹이 상한을 채워도 나온다)
-    host.Bind("SpawnScriptedEnemy(script, kind, pos)", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
+    host.Bind("SpawnScriptedEnemy(script, EnemyKind kind, pos)", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
         return SpawnScriptedEnemy(script, static_cast<int>(kind), pos.x, pos.y) >= 0;
     });
     loom::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });

@@ -194,7 +194,7 @@ void World::RegisterRoomHost() {
         return idx >= 0 ? EnemyHandle(static_cast<size_t>(idx)) : loom::ObjectHandle::Null();
     });
 
-    host.Bind("RoomKindCurrent", [this]() -> int64_t {
+    host.Bind("RoomKind RoomKindCurrent", [this]() -> int64_t {
         const DungeonRoom* room = CurrentRoomOrNull();
         if (!room) {
             return 0;

@@ -439,9 +439,13 @@ void Binder::DeclareHost() {
         s.waits = fn.waits;
         s.objectMember = fn.objectMember;
         s.formatParam = fn.formatParam;
-        s.type = fn.returns ? FromHostType(*fn.returns) : TypeRef{TypeKind::Void};
+        // enum 타입을 적은 인자·반환(HostFunction::paramEnums·returnEnum)은 그 호스트 enum 이다. 가리키는 심볼은 enum 을 모은 뒤에 잇는다
+        s.type = !fn.returns ? TypeRef{TypeKind::Void}
+                 : fn.returnEnum.empty() ? FromHostType(*fn.returns)
+                                         : TypeRef{TypeKind::Enum, fn.returnEnum};
         for (size_t j = fn.objectMember ? 1 : 0; j < fn.params.size(); j++) {
-            s.paramTypes.push_back(FromHostType(fn.params[j]));
+            const bool typed = j < fn.paramEnums.size() && !fn.paramEnums[j].empty();
+            s.paramTypes.push_back(typed ? TypeRef{TypeKind::Enum, fn.paramEnums[j]} : FromHostType(fn.params[j]));
         }
         if (fn.paramNames.size() == s.paramTypes.size()) {
             s.paramNames = fn.paramNames;
@@ -468,6 +472,23 @@ void Binder::DeclareHost() {
             m.value = value;
             p_.symbols_.push_back(std::move(m));
             p_.members_[eid].emplace(memberName, static_cast<int>(p_.symbols_.size() - 1));
+        }
+    }
+    // 호스트 함수의 enum 타입 인자·반환을 그 enum 심볼에 잇는다(멤버 완성이 TypeRef::symbol 을 따라간다)
+    auto linkEnum = [&](TypeRef& type) {
+        if (type.kind != TypeKind::Enum) {
+            return;
+        }
+        if (auto it = p_.hostGlobal_.find(type.name); it != p_.hostGlobal_.end()) {
+            type.symbol = it->second;
+        }
+    };
+    for (Symbol& s : p_.symbols_) {
+        if (s.kind == SymbolKind::HostFunction || s.kind == SymbolKind::HostProperty) {
+            linkEnum(s.type);
+            for (TypeRef& t : s.paramTypes) {
+                linkEnum(t);
+            }
         }
     }
     auto builtin = [&](std::string name, TypeRef type, std::string doc) {

@@ -99,6 +99,23 @@ inline Type FromHostType(HostType type) {
     return StaticType::Any;
 }
 
+// 호스트 enum 이름 → 컴파일 타임 enum 타입. 호스트 enum 은 ModuleContext::enums 의 맨 앞에 Host::Enums() 순서로 들어가므로
+// (CompileProgramWithFiles) 호스트의 번호가 곧 enum 번호다
+inline Type HostEnumType(const Host& host, std::string_view name) { return {StaticType::Enum, host.IndexOfEnum(name)}; }
+
+// 호스트 함수의 i 번 인자(params 의 자리)의 타입. enum 타입을 적은 자리(HostFunction::paramEnums)는 그 호스트 enum 이다
+inline Type HostParamType(const Host& host, const HostFunction& fn, size_t i) {
+    if (i < fn.paramEnums.size() && !fn.paramEnums[i].empty()) {
+        return HostEnumType(host, fn.paramEnums[i]);
+    }
+    return FromHostType(fn.params[i]);
+}
+
+// 호스트 함수의 반환 타입. 값을 돌려주는 함수에만 부른다. enum 타입을 적었으면(returnEnum) 그 호스트 enum 이다
+inline Type HostReturnType(const Host& host, const HostFunction& fn) {
+    return fn.returnEnum.empty() ? FromHostType(*fn.returns) : HostEnumType(host, fn.returnEnum);
+}
+
 inline bool IsNumber(Type type) {
     return type.kind == StaticType::Int || type.kind == StaticType::Float || type.kind == StaticType::Enum;
 }

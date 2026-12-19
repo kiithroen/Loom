@@ -57,11 +57,11 @@ Callee Compiler::CheckedCall(const Expr& call) {
             const HostFunction& fn = module_.host.At(index);
             Callee c{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
                      true, nullptr, fn.formatParam};
-            for (HostType param : fn.params) {
-                c.params.push_back(FromHostType(param));
+            for (size_t i = 0; i < fn.params.size(); i++) {
+                c.params.push_back(HostParamType(module_.host, fn, i));
             }
             if (fn.returns) {
-                c.returns = FromHostType(*fn.returns);
+                c.returns = HostReturnType(module_.host, fn);
             }
             callee = std::move(c);
             hasReceiver = true;
@@ -291,7 +291,7 @@ Type Compiler::ComputeType(const Expr& e) {
                 return field->type;
             }
             if (int property = FindProperty(e.token.text); property >= 0) {
-                return FromHostType(*module_.host.At(property).returns);
+                return HostReturnType(module_.host, module_.host.At(property));
             }
             if (FindSignal(e.token.text) >= 0) {
                 Fail(e.token, std::format("시그널은 값이 아니다: {}", e.token.text));
@@ -494,7 +494,7 @@ Type Compiler::ComputeType(const Expr& e) {
                     Fail(e.token, std::format("메서드는 괄호를 붙여 불러야 한다: {}", e.token.text));
                     return StaticType::Int;
                 }
-                return FromHostType(*fn.returns);
+                return HostReturnType(module_.host, fn);
             }
             Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", TypeName(obj)));
             return StaticType::Int;

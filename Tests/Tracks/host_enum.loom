@@ -1,0 +1,21 @@
+// enum 타입 속성 Heading 은 액터가 목표로 가는 방향이다. 움직이는 동안과 도착한 뒤의 값을 틱마다 본다
+void Show() {
+    switch (Heading) {
+        case Facing.Left: print("left"); break;
+        case Facing.Right: print("right"); break;
+        default: print("stay"); break;
+    }
+}
+track {
+    WaitMoveTo(2);
+    WaitMoveTo(0);
+}
+track {
+    Show();
+    wait 1;
+    Show();
+    wait 2;
+    Show();
+    wait 1;
+    Show();
+}

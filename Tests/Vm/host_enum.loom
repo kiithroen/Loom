@@ -1,0 +1,19 @@
+// enum 타입을 적은 호스트 함수는 정수 값을 그대로 주고받는다
+Facing f = Flip(Facing.Left);
+print(f);
+print(f == Facing.Right);
+print(Flip(Flip(f)) == f);
+// 반환을 int·float 자리에 넣는다
+int n = Flip(Facing.Right);
+print(n);
+float x = Flip(Facing.Left);
+print(x);
+// 속성. 액터가 목표에 있으면 Stay 다
+print(Heading == Facing.Stay);
+switch (Flip(Heading)) {
+    case Facing.Stay: print("stay"); break;
+    default: print("moved"); break;
+}
+// 스크립트 함수를 거쳐도 같은 타입이다
+Facing Opposite(Facing dir) { return Flip(dir); }
+print(Opposite(Facing.Right) == Facing.Left);

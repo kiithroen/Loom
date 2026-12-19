@@ -102,7 +102,7 @@ void World::RegisterEnemyHost() {
     });
 
     // ticks 는 예고 길이다. 종류가 바뀔 때만 진행 틱을 0 으로 되돌린다
-    loom::BindSelf(host, "SetTelegraph(kind, ticks)", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
+    loom::BindSelf(host, "SetTelegraph(TelegraphKind kind, ticks)", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
         TelegraphKind next = TelegraphKind::None;
         if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
             next = TelegraphKind::Normal;
@@ -211,7 +211,7 @@ void World::RegisterEnemyHost() {
         {"Active", SpikePhase::Active},
     });
 
-    loom::BindSelf(host, "SetSpikeState(state)", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
+    loom::BindSelf(host, "SetSpikeState(SpikeState state)", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
         if (state == static_cast<int64_t>(SpikePhase::Warning)) {
             trap.phase = SpikePhase::Warning;
         } else if (state == static_cast<int64_t>(SpikePhase::Active)) {

@@ -369,11 +369,11 @@ std::optional<Callee> Compiler::FindCallee(std::string_view name) const {
     const HostFunction& fn = module_.host.At(index);
     Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
                   false, nullptr, fn.formatParam};
-    for (HostType param : fn.params) {
-        callee.params.push_back(FromHostType(param));
+    for (size_t i = 0; i < fn.params.size(); i++) {
+        callee.params.push_back(HostParamType(module_.host, fn, i));
     }
     if (fn.returns) {
-        callee.returns = FromHostType(*fn.returns);
+        callee.returns = HostReturnType(module_.host, fn);
     }
     return callee;
 }
@@ -426,7 +426,8 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         }
     }
 
-    // 호스트가 등록한 enum 을 전역 enum 목록에 미리 올려 스크립트에서 선언 없이 쓰게 한다
+    // 호스트가 등록한 enum 을 전역 enum 목록에 미리 올려 스크립트에서 선언 없이 쓰게 한다.
+    // 맨 앞에 Host::Enums() 순서로 넣는다: 호스트 함수의 enum 타입 인자·반환이 호스트의 enum 번호를 그대로 쓴다(HostEnumType)
     for (const HostEnum& hostEnum : host.Enums()) {
         EnumInfo info;
         info.name = hostEnum.name;

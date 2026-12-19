@@ -104,6 +104,7 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 - `EmitCall` 이 인자를 `base`, `base+1`, … 에 왼쪽부터 계산하고 `CALL base f` 를 낸다. 결과는 `base` 에 남는다. VM 이 `base` 를 불린 함수의 `r0` 으로 삼으므로 인자를 옮기는 명령이 없다([`vm.md`](vm.md) "호출 규약")
 - `base` 는 결과 자리가 맨 위 임시면 그 자리다. 이미 있는 지역 변수면 맨 위에 새로 잡고 `MOVE` 한다. 그 위에 살아 있는 지역 변수를 불린 함수의 창이 덮을 수 있기 때문이다
 - 호스트 함수는 고정 인자면 `CALLHOST base h`, 가변 인자면 `CALLHOSTV base h` 와 다음 워드의 인자 수다. 인자 타입은 부르는 쪽이 맞추고 불린 쪽은 다시 보지 않는다
+- 호스트 함수의 인자·반환 타입은 `HostParamType`·`HostReturnType` 이 정한다. enum 타입을 적은 자리(`HostFunction::paramEnums`·`returnEnum`, [`host.md`](host.md))는 그 호스트 enum 의 `Type` 이고 나머지는 `FromHostType` 이다. 호스트 enum 은 `ModuleContext::enums` 맨 앞에 `Host::Enums()` 순서로 들어가므로 호스트의 enum 번호가 곧 `Type::index` 다. 명령은 `int` 인자·반환과 같다
 - `void` 가 아닌 함수는 `AlwaysReturns` 가 구조만 보고 끝까지 지나가는 길이 없는지 판정한다. 몸통 끝에는 늘 `LOADNIL`·`RETURN` 을 붙인다
 
 ## 트랙 블록·watch·defer

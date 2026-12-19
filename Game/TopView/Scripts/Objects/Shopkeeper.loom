@@ -109,7 +109,7 @@ script Shopkeeper
             WaitSay("Merchant", "Suit yourself.");
             return;
         }
-        int result = BuyShopItem(slot);
+        BuyResult result = BuyShopItem(slot);
         if (result == BuyResult.Bought)
         {
             WaitSay("Merchant", "A fine choice!");

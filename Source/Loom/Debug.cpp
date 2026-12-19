@@ -464,6 +464,13 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         return std::nullopt;
     };
     host.Add(std::move(waitPing));
+
+    // enum 타입을 적은 호스트 함수·속성. 값은 수직선의 방향(한 틱에 움직이는 칸 수)이다
+    host.Enum("Facing", {{"Left", -1}, {"Stay", 0}, {"Right", 1}});
+    host.Property("Facing Heading", [world]() -> int64_t {
+        return world->target > world->position ? 1 : world->target < world->position ? -1 : 0;
+    });
+    host.Bind("Facing Flip(Facing dir)", [](int64_t dir) -> int64_t { return -dir; });
 }
 
 std::string DumpAst(std::string_view source, bool* hadError) {

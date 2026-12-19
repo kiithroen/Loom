@@ -548,6 +548,265 @@ script Probe {
     return true;
 }
 
+// 호스트 함수의 인자·반환에 호스트 enum 타입을 적는 등록(이름 표기와 HostFunction 필드), 잘못된 등록의 거부,
+// 그 자리의 컴파일 검사(정수·다른 enum 거부), 적지 않은 등록과 호출 규칙(Signature)이 그대로인 것을 본다
+static bool TestHostEnumTypes(std::string& reason) {
+    using loom::HostType;
+    const auto noop = [](loom::HostCall&, std::string&) -> bool { return true; };
+    auto entry = [&](std::string name, std::vector<HostType> params, std::optional<HostType> returns) {
+        loom::HostFunction fn;
+        fn.name = std::move(name);
+        fn.params = std::move(params);
+        fn.returns = returns;
+        fn.callback = noop;
+        return fn;
+    };
+
+    loom::Host host;
+    std::string err;
+    host.Enum("Side", {{"Left", 0}, {"Right", 1}});
+    host.Enum("Shot", {{"Soft", 0}, {"Hard", 1}});
+
+    int64_t guardSide = -1;
+    int64_t fired = -1;
+    bool ok = host.Bind("SetGuard(active, Side side)", [&guardSide](bool, int64_t side) { guardSide = side; }, &err) >= 0 &&
+              host.Bind("Side Opposite(Side side)", [](int64_t side) -> int64_t { return 1 - side; }, &err) >= 0 &&
+              host.Property("Side Facing", []() -> int64_t { return 1; }, &err) >= 0 &&
+              host.ObjectBind("Side Turn(Side to, steps)",
+                              [](loom::ObjectHandle, int64_t to, int64_t) -> int64_t { return to; }, &err) >= 0 &&
+              host.ObjectProperty("Shot Loaded", [](loom::ObjectHandle) -> int64_t { return 1; }, &err) >= 0 &&
+              host.BindWait("Side WaitAim(Side side)",
+                            [](int64_t side) { return loom::WaitResult<int64_t>::Done(side); }, &err) >= 0 &&
+              host.Bind("SetRaw(side)", [](int64_t) {}, &err) >= 0;
+    // Add: 이름에 같은 표기를 적거나(가변 인자) 필드를 직접 채운다
+    loom::HostFunction strongest = entry("Shot Strongest(Shot shots)", {HostType::Int}, HostType::Int);
+    strongest.variadic = true;
+    strongest.callback = [](loom::HostCall& call, std::string&) -> bool {
+        int64_t best = 0;
+        for (const loom::Value& shot : call.args) {
+            best = std::max(best, shot.integer);
+        }
+        call.result = loom::Value::Int(best);
+        return true;
+    };
+    loom::HostFunction fire = entry("Fire(shot, power)", {HostType::Int, HostType::Int}, std::nullopt);
+    fire.paramEnums = {"Shot"};
+    fire.callback = [&fired](loom::HostCall& call, std::string&) -> bool {
+        fired = call.args[0].integer;
+        return true;
+    };
+    ok = ok && host.Add(std::move(strongest), &err) >= 0 && host.Add(std::move(fire), &err) >= 0;
+    if (!ok) {
+        reason = "enum 타입을 적은 등록이 거부되었다: " + err;
+        return false;
+    }
+
+    // 나눠 담은 꼴: paramEnums 는 비었거나 params 와 같은 길이이고 object 멤버는 받는 쪽 자리를 포함한다
+    using Names = std::vector<std::string>;
+    const loom::HostFunction* setGuard = host.Find("SetGuard");
+    const loom::HostFunction* opposite = host.Find("Opposite");
+    const loom::HostFunction* facing = host.Find("Facing");
+    const loom::HostFunction* turn = host.FindObjectMember("Turn");
+    const loom::HostFunction* loaded = host.FindObjectMember("Loaded");
+    const loom::HostFunction* waitAim = host.Find("WaitAim");
+    if (!setGuard || !opposite || !facing || !turn || !loaded || !waitAim || !host.Find("Strongest") || !host.Find("Fire")) {
+        reason = "enum 타입을 적은 등록을 이름으로 찾지 못했다";
+        return false;
+    }
+    if (setGuard->paramEnums != Names{"", "Side"} || !setGuard->returnEnum.empty() ||
+        setGuard->paramNames != Names{"active", "side"} || opposite->paramEnums != Names{"Side"} ||
+        opposite->returnEnum != "Side" || !facing->paramEnums.empty() || facing->returnEnum != "Side" ||
+        !facing->property || turn->paramEnums != Names{"", "Side", ""} || turn->paramNames != Names{"to", "steps"} ||
+        turn->returnEnum != "Side" || loaded->returnEnum != "Shot" || waitAim->paramEnums != Names{"Side"} ||
+        waitAim->returnEnum != "Side" || host.Find("Strongest")->paramEnums != Names{"Shot"} ||
+        host.Find("Fire")->paramEnums != Names{"Shot", ""} || !host.Find("SetRaw")->paramEnums.empty() ||
+        !host.Find("SetRaw")->returnEnum.empty()) {
+        reason = "등록 이름의 enum 타입을 paramEnums·returnEnum 으로 나누지 못했다";
+        return false;
+    }
+    // 호출 규칙은 정수 그대로다
+    if (host.Signature(host.IndexOf("SetGuard")) != "(bool, int)" || host.Signature(host.IndexOf("Opposite")) != "(int) -> int") {
+        reason = "enum 타입이 호출 시그니처에 끼었다: " + host.Signature(host.IndexOf("Opposite"));
+        return false;
+    }
+
+    // 잘못된 등록은 거부한다: 등록되지 않은 enum(기본 타입 이름, 나중에 등록할 enum 포함), Int 가 아닌 자리, 서로 다른 두 표기
+    struct BadEntry {
+        loom::HostFunction fn;
+        const char* expected;
+    };
+    std::vector<BadEntry> bad;
+    bad.push_back({entry("Aim(Nope side)", {HostType::Int}, std::nullopt), "등록된 호스트 enum 이 아니다('Nope'): Aim"});
+    bad.push_back({entry("Aim(int side)", {HostType::Int}, std::nullopt), "등록된 호스트 enum 이 아니다('int'): Aim"});
+    bad.push_back({entry("Aim(Late side)", {HostType::Int}, std::nullopt), "등록된 호스트 enum 이 아니다('Late'): Aim"});
+    bad.push_back({entry("Nope Aim()", {}, HostType::Int), "등록된 호스트 enum 이 아니다('Nope'): Aim"});
+    bad.push_back({entry("Side Shot Aim()", {}, HostType::Int), "등록된 호스트 enum 이 아니다('Side Shot'): Aim"});
+    bad.push_back({entry("Aim(Side side)", {HostType::Float}, std::nullopt),
+                   "enum 타입(Side)을 적은 인자는 Int 여야 한다(받은 타입: float): Aim"});
+    bad.push_back({entry("Aim(Side side)", {HostType::Any}, std::nullopt),
+                   "enum 타입(Side)을 적은 인자는 Int 여야 한다(받은 타입: 아무 값): Aim"});
+    bad.push_back({entry("Side Aim()", {}, HostType::Bool), "enum 타입(Side)을 적은 반환은 Int 여야 한다(받은 타입: bool): Aim"});
+    bad.push_back({entry("Side Aim()", {}, std::nullopt), "enum 타입(Side)을 적은 반환은 Int 여야 한다(받은 타입: 없음): Aim"});
+    bad.push_back({entry("Side Aim", {}, HostType::String), "enum 타입(Side)을 적은 반환은 Int 여야 한다(받은 타입: string): Aim"});
+    {
+        loom::HostFunction twice = entry("Aim(Side side)", {HostType::Int}, std::nullopt);
+        twice.paramEnums = {"Shot"};
+        bad.push_back({std::move(twice), "enum 타입을 서로 다르게 두 번 적었다('Shot', 'Side'): Aim"});
+        loom::HostFunction twiceReturn = entry("Side Aim()", {}, HostType::Int);
+        twiceReturn.returnEnum = "Shot";
+        bad.push_back({std::move(twiceReturn), "enum 타입을 서로 다르게 두 번 적었다('Shot', 'Side'): Aim"});
+        loom::HostFunction tooMany = entry("Aim", {HostType::Int}, std::nullopt);
+        tooMany.paramEnums = {"", "Side"};
+        bad.push_back({std::move(tooMany), "enum 타입 수(2)가 인자 수(1)보다 많다: Aim"});
+        // object 멤버의 받는 쪽 자리에는 적을 수 없다
+        loom::HostFunction receiver = entry("Aim", {HostType::Object, HostType::Int}, std::nullopt);
+        receiver.objectMember = true;
+        receiver.paramEnums = {"Side"};
+        bad.push_back({std::move(receiver), "enum 타입(Side)을 적은 인자는 Int 여야 한다(받은 타입: object): Aim"});
+    }
+    for (BadEntry& item : bad) {
+        err.clear();
+        if (host.Add(std::move(item.fn), &err) >= 0 || err != item.expected) {
+            reason = std::string("잘못된 enum 타입 등록의 오류가 다르다: '") + err + "' (기대: " + item.expected + ")";
+            return false;
+        }
+    }
+    err.clear();
+    if (host.Bind("Aim(Side side)", [](double) {}, &err) >= 0 || err.find("Int 여야 한다(받은 타입: float)") == std::string::npos) {
+        reason = "Bind 가 Int 가 아닌 enum 타입 인자를 거부하지 않았다: " + err;
+        return false;
+    }
+    if (host.Find("Aim") || host.FindObjectMember("Aim")) {
+        reason = "거부한 등록이 호스트에 남았다";
+        return false;
+    }
+    // 같은 표기를 두 곳에 같게 적은 것과, enum 을 먼저 등록한 뒤의 등록은 받는다
+    {
+        loom::HostFunction same = entry("Aim(Side side)", {HostType::Int}, std::nullopt);
+        same.paramEnums = {"Side"};
+        err.clear();
+        if (host.Add(std::move(same), &err) < 0 || !host.Enum("Late", {{"A", 0}}, &err) ||
+            host.Add(entry("AimLate(Late side)", {HostType::Int}, std::nullopt), &err) < 0) {
+            reason = "올바른 enum 타입 등록이 거부되었다: " + err;
+            return false;
+        }
+    }
+
+    // 컴파일 검사. 스크립트가 선언한 enum 은 호스트 enum 타입 자리에 넘길 수 없다(다른 enum 이다)
+    auto firstError = [&](const std::string& source) {
+        loom::StringPool strings;
+        const loom::CompileResult res = loom::CompileSource(source, strings, host);
+        return res.module ? std::string() : res.diagnostics.empty() ? std::string("(진단 없음)") : res.diagnostics[0].message;
+    };
+    const std::string accepted = R"(
+enum Mine { A, B }
+SetGuard(true, Side.Right);
+Side s = Opposite(Side.Left);
+Side f = Facing;
+int n = Opposite(s);
+float x = Facing;
+bool same = Opposite(s) == Side.Left && Facing != s;
+Shot best = Strongest(Shot.Soft, Shot.Hard, Shot.Soft);
+Fire(best, 3);
+Fire(Shot.Hard, n);
+Side aimed = WaitAim(Opposite(Facing));
+SetRaw(1);
+SetRaw(Side.Left);
+SetRaw(Shot.Hard);
+SetRaw(Mine.B);
+script Probe {
+    initial state S {
+        enter {
+            Side t = self.Turn(Side.Left, 2);
+            Shot l = self.Loaded;
+            bool hard = self.Loaded == Shot.Hard;
+            switch (self.Turn(t, 1)) {
+                case Side.Left: break;
+                case Side.Right: break;
+            }
+        }
+    }
+}
+)";
+    if (const std::string msg = firstError(accepted); !msg.empty()) {
+        reason = "enum 타입 호스트 함수를 올바르게 쓴 스크립트가 거부되었다: " + msg;
+        return false;
+    }
+    const std::string inScript = "script P { initial state S { enter { ";
+    const std::pair<std::string, const char*> rejected[] = {
+        {"SetGuard(true, 1);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+        {"SetGuard(true, Shot.Hard);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: Shot)"},
+        {"int n = 1; SetGuard(true, n);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+        {"enum Mine { A }\nSetGuard(true, Mine.A);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: Mine)"},
+        {"SetGuard(true, Side.Left + 1);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+        {"bool b = Opposite(Side.Left) == Shot.Soft;", "비교할 수 없다: Side == Shot"},
+        {"Shot s = Opposite(Side.Left);", "Shot 변수에 넣을 수 없는 값이다: Side"},
+        {"bool b = Facing == Shot.Soft;", "비교할 수 없다: Side == Shot"},
+        {"Shot s = Facing;", "Shot 변수에 넣을 수 없는 값이다: Side"},
+        {"Strongest(Shot.Soft, Side.Left);", "인자 타입이 맞지 않는다(기대: Shot, 받은 값: Side)"},
+        {"Strongest(Shot.Soft, Shot.Hard, 1);", "인자 타입이 맞지 않는다(기대: Shot, 받은 값: int)"},
+        {"Fire(1, 3);", "인자 타입이 맞지 않는다(기대: Shot, 받은 값: int)"},
+        {"Side a = WaitAim(1);", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+        {"Shot a = WaitAim(Side.Left);", "Shot 변수에 넣을 수 없는 값이다: Side"},
+        {inScript + "self.Turn(1, 2); } } }", "인자 타입이 맞지 않는다(기대: Side, 받은 값: int)"},
+        {inScript + "self.Turn(Shot.Soft, 2); } } }", "인자 타입이 맞지 않는다(기대: Side, 받은 값: Shot)"},
+        {inScript + "Shot t = self.Turn(Side.Left, 2); } } }", "Shot 변수에 넣을 수 없는 값이다: Side"},
+        {inScript + "bool b = self.Loaded == Side.Left; } } }", "비교할 수 없다: Shot == Side"},
+        {inScript + "Side l = self.Loaded; } } }", "Side 변수에 넣을 수 없는 값이다: Shot"},
+    };
+    for (const auto& [source, expected] : rejected) {
+        if (const std::string msg = firstError(source); msg != expected) {
+            reason = "enum 타입 검사의 오류가 다르다: " + source + " → '" + msg + "' (기대: " + expected + ")";
+            return false;
+        }
+    }
+
+    // 넘어가는 값은 정수 그대로다
+    loom::ScriptRuntime rt;
+    rt.Host() = host;
+    if (!rt.LoadSource("script Probe { initial state S { enter { SetGuard(true, Opposite(Side.Left)); "
+                       "Fire(Strongest(Shot.Soft, Shot.Hard), 1); } } }",
+                       err)) {
+        reason = "enum 타입 호스트 함수를 부르는 스크립트 컴파일 실패: " + err;
+        return false;
+    }
+    rt.Scheduler()->SpawnScript("Probe", {});
+    rt.Tick();
+    if (guardSide != 1 || fired != 1) {
+        reason = std::format("enum 타입 인자·반환의 값이 다르다: guardSide {}, fired {}", guardSide, fired);
+        return false;
+    }
+
+    // enum 타입을 적지 않은 호스트에서 컴파일한 모듈은 적은 호스트에서 그대로 돈다(반대도 같다). 호출 규칙이 같기 때문이다
+    loom::Host plain;
+    loom::Host typed;
+    for (loom::Host* h : {&plain, &typed}) {
+        h->Enum("Side", {{"Left", 0}, {"Right", 1}});
+    }
+    plain.Bind("Opposite(side)", [](int64_t side) -> int64_t { return 1 - side; });
+    typed.Bind("Side Opposite(Side side)", [](int64_t side) -> int64_t { return 1 - side; });
+    const std::string shared = "int n = Opposite(Side.Left);\n";
+    for (const auto& [compileHost, runHost] : {std::pair{&plain, &typed}, std::pair{&typed, &plain}}) {
+        loom::StringPool strings;
+        const loom::CompileResult res = loom::CompileSource(shared, strings, *compileHost);
+        err.clear();
+        if (!res.module || !loom::CheckHost(*res.module, *runHost, &err)) {
+            reason = "enum 타입 표기만 다른 호스트를 CheckHost 가 거부했다: " + err;
+            return false;
+        }
+    }
+    {
+        // 적지 않은 호스트는 정수를 그대로 받는다
+        loom::StringPool strings;
+        if (!loom::CompileSource("int n = Opposite(1);\n", strings, plain).module ||
+            loom::CompileSource("int n = Opposite(1);\n", strings, typed).module) {
+            reason = "enum 타입을 적은 등록만 정수 인자를 거부해야 한다";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool TestStringGc(std::string& reason) {
     loom::Host host;
     loom::StringPool strings;
@@ -1949,6 +2208,7 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/bytecode_validation", TestBytecodeValidation, passed, failed);
     RunTest("Api/host_type_traits", TestHostTypeTraits, passed, failed);
     RunTest("Api/host_enum", TestHostEnum, passed, failed);
+    RunTest("Api/host_enum_types", TestHostEnumTypes, passed, failed);
     RunTest("Api/enum_float_conversion", TestEnumFloatConversion, passed, failed);
     RunTest("Api/enum_int64_max_and_format_inf", TestEnumInt64MaxAndFormatInf, passed, failed);
     RunTest("Api/standard_random_derived", TestStandardRandomDerived, passed, failed);

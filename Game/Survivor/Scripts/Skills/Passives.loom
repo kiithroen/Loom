@@ -3,7 +3,7 @@
 script Passive
 {
     // 자손이 고른다
-    public int _stat = Stat.Might;
+    public Stat _stat = Stat.Might;
     public int _perLevel = 0;
 
     initial state On
@@ -22,36 +22,36 @@ script Passive
 
 script Might : Passive
 {
-    override int _stat = Stat.Might;
+    override Stat _stat = Stat.Might;
     override int _perLevel = 10;
 }
 
 script Haste : Passive
 {
-    override int _stat = Stat.Haste;
+    override Stat _stat = Stat.Haste;
     override int _perLevel = 8;
 }
 
 script Reach : Passive
 {
-    override int _stat = Stat.Area;
+    override Stat _stat = Stat.Area;
     override int _perLevel = 10;
 }
 
 script Swift : Passive
 {
-    override int _stat = Stat.Speed;
+    override Stat _stat = Stat.Speed;
     override int _perLevel = 8;
 }
 
 script Magnet : Passive
 {
-    override int _stat = Stat.Magnet;
+    override Stat _stat = Stat.Magnet;
     override int _perLevel = 30;
 }
 
 script Vigor : Passive
 {
-    override int _stat = Stat.MaxHp;
+    override Stat _stat = Stat.MaxHp;
     override int _perLevel = 20;
 }

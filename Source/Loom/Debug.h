@@ -40,6 +40,9 @@ struct FakeWorld {
 //   Log(string, any...)      "{0}" 자리에 인자를 넣어 한 줄 찍는다
 //   Assert(bool, string)     거짓이면 그 메시지로 런타임 오류를 낸다
 //   Position → int           (속성) 가짜 월드의 액터 자리
+//   Facing                   (enum) 수직선의 방향 Left(-1)·Stay(0)·Right(1). 아래 둘이 인자·반환에 enum 타입을 적은 호스트 함수다
+//   Heading → Facing         (속성) 액터가 목표로 가는 방향. 도착했으면 Stay
+//   Flip(Facing) → Facing    반대 방향
 //   InstructionBudget → int  (속성) 스케줄러의 틱당 명령 예산
 //   ObjectId → int           (속성) 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
 //   Send(int, string, any...)  그 인스턴스에 이벤트를 보낸다(다음 틱 처음에 처리한다). 없는 이벤트·인자가 틀리면 런타임 오류

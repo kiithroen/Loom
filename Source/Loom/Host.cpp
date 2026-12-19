@@ -1,5 +1,6 @@
 #include "Loom/Host.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
@@ -31,41 +32,60 @@ int Host::Register(HostFunction function, std::string* error) {
     if (functions_.size() >= kMaxHostFunctions) {
         return fail("호스트 함수는 65536 개까지다");
     }
-    // "이름(인자, …)" 꼴이면 이름과 인자 이름으로 나눈다. 아래 검사는 모두 나눈 이름으로 한다
+    // "이름(인자, …)" 꼴이면 이름과 인자 이름으로 나눈다. 인자 이름 앞과 이름 앞에는 호스트 enum 타입을 적을 수 있다
+    // ("Facing Flip(Facing dir)", 속성은 "Facing Heading"). 아래 검사는 모두 나눈 이름으로 한다
+    auto trimmed = [](std::string_view text) {
+        size_t first = text.find_first_not_of(" \t");
+        size_t last = text.find_last_not_of(" \t");
+        return first == std::string_view::npos ? std::string_view() : text.substr(first, last - first + 1);
+    };
+    // "타입 이름" 을 {타입, 이름}으로 나눈다. 이름은 마지막 낱말이고 타입을 적지 않았으면 타입이 비었다
+    auto splitTyped = [&](std::string_view text) -> std::pair<std::string_view, std::string_view> {
+        text = trimmed(text);
+        size_t gap = text.find_last_of(" \t");
+        if (gap == std::string_view::npos) {
+            return {std::string_view(), text};
+        }
+        return {trimmed(text.substr(0, gap)), text.substr(gap + 1)};
+    };
     bool namedParams = !function.paramNames.empty();
-    if (size_t open = function.name.find('('); open != std::string::npos) {
-        if (namedParams || function.name.back() != ')') {
-            return fail("인자 이름은 이름(a, b) 꼴로 적는다: " + function.name);
-        }
-        std::string_view list = std::string_view(function.name).substr(open + 1, function.name.size() - open - 2);
-        if (list.find_first_not_of(" \t") != std::string_view::npos) {
-            while (true) {
-                size_t comma = list.find(',');
-                std::string_view part = list.substr(0, comma);
-                size_t first = part.find_first_not_of(" \t");
-                size_t last = part.find_last_not_of(" \t");
-                function.paramNames.emplace_back(first == std::string_view::npos ? std::string_view()
-                                                                                 : part.substr(first, last - first + 1));
-                if (comma == std::string_view::npos) {
-                    break;
-                }
-                list.remove_prefix(comma + 1);
+    std::vector<std::string> notedParamEnums;  // 등록 이름에 적은 인자 enum 타입(paramNames 와 같은 자리)
+    std::string notedReturnEnum;
+    {
+        size_t open = function.name.find('(');
+        if (open != std::string::npos) {
+            if (namedParams || function.name.back() != ')') {
+                return fail("인자 이름은 이름(a, b) 꼴로 적는다: " + function.name);
             }
+            std::string_view list = std::string_view(function.name).substr(open + 1, function.name.size() - open - 2);
+            if (list.find_first_not_of(" \t") != std::string_view::npos) {
+                while (true) {
+                    size_t comma = list.find(',');
+                    const auto [paramEnum, paramName] = splitTyped(list.substr(0, comma));
+                    function.paramNames.emplace_back(paramName);
+                    notedParamEnums.emplace_back(paramEnum);
+                    if (comma == std::string_view::npos) {
+                        break;
+                    }
+                    list.remove_prefix(comma + 1);
+                }
+            }
+            namedParams = true;
         }
-        function.name.resize(open);
-        while (!function.name.empty() && (function.name.back() == ' ' || function.name.back() == '\t')) {
-            function.name.pop_back();
-        }
-        if (function.name.empty()) {
+        const auto [returnEnum, name] = splitTyped(std::string_view(function.name).substr(0, open));
+        notedReturnEnum = std::string(returnEnum);
+        std::string plainName(name);
+        if (plainName.empty() && (open != std::string::npos || !notedReturnEnum.empty())) {
             return fail("호스트 함수 이름이 비었다");
         }
-        namedParams = true;
+        function.name = std::move(plainName);
     }
     if (function.objectMember && (function.params.empty() || function.params[0] != HostType::Object)) {
         return fail("object 멤버는 첫 인자가 Object 여야 한다: " + function.name);
     }
+    const size_t receiver = function.objectMember ? 1 : 0;
     if (namedParams) {
-        size_t visible = function.params.size() - (function.objectMember ? 1 : 0);
+        size_t visible = function.params.size() - receiver;
         if (function.paramNames.size() != visible) {
             return fail(std::format("인자 이름 수({})가 인자 수({})와 다르다: {}", function.paramNames.size(), visible,
                                     function.name));
@@ -84,6 +104,62 @@ int Host::Register(HostFunction function, std::string* error) {
                     return fail(std::format("인자 이름이 겹친다('{}'): {}", paramName, function.name));
                 }
             }
+        }
+    }
+    // 등록 이름에 적은 enum 타입을 paramEnums·returnEnum 으로 옮긴다. 필드에 직접 적은 것과 다르면 거부한다
+    for (size_t i = 0; i < notedParamEnums.size(); i++) {
+        if (notedParamEnums[i].empty()) {
+            continue;
+        }
+        const size_t slot = i + receiver;
+        if (function.paramEnums.size() <= slot) {
+            function.paramEnums.resize(slot + 1);
+        }
+        if (!function.paramEnums[slot].empty() && function.paramEnums[slot] != notedParamEnums[i]) {
+            return fail(std::format("enum 타입을 서로 다르게 두 번 적었다('{}', '{}'): {}", function.paramEnums[slot],
+                                    notedParamEnums[i], function.name));
+        }
+        function.paramEnums[slot] = std::move(notedParamEnums[i]);
+    }
+    if (!notedReturnEnum.empty()) {
+        if (!function.returnEnum.empty() && function.returnEnum != notedReturnEnum) {
+            return fail(std::format("enum 타입을 서로 다르게 두 번 적었다('{}', '{}'): {}", function.returnEnum,
+                                    notedReturnEnum, function.name));
+        }
+        function.returnEnum = std::move(notedReturnEnum);
+    }
+    // enum 타입을 적은 자리는 이미 등록한 호스트 enum 이어야 하고 C++ 쪽 값은 정수(Int)여야 한다.
+    // paramEnums 는 비었거나 params 와 같은 길이로 맞춰 둔다(매니페스트·시그니처 비교가 이 꼴에 기댄다)
+    while (!function.paramEnums.empty() && function.paramEnums.back().empty()) {
+        function.paramEnums.pop_back();
+    }
+    if (function.paramEnums.size() > function.params.size()) {
+        return fail(std::format("enum 타입 수({})가 인자 수({})보다 많다: {}", function.paramEnums.size(),
+                                function.params.size(), function.name));
+    }
+    for (size_t i = 0; i < function.paramEnums.size(); i++) {
+        const std::string& enumName = function.paramEnums[i];
+        if (enumName.empty()) {
+            continue;
+        }
+        if (!FindEnum(enumName)) {
+            return fail(std::format("등록된 호스트 enum 이 아니다('{}'): {}", enumName, function.name));
+        }
+        if (function.params[i] != HostType::Int) {
+            return fail(std::format("enum 타입({})을 적은 인자는 Int 여야 한다(받은 타입: {}): {}", enumName,
+                                    HostTypeName(function.params[i]), function.name));
+        }
+    }
+    if (!function.paramEnums.empty()) {
+        function.paramEnums.resize(function.params.size());
+    }
+    if (!function.returnEnum.empty()) {
+        if (!FindEnum(function.returnEnum)) {
+            return fail(std::format("등록된 호스트 enum 이 아니다('{}'): {}", function.returnEnum, function.name));
+        }
+        if (function.returns != HostType::Int) {
+            return fail(std::format("enum 타입({})을 적은 반환은 Int 여야 한다(받은 타입: {}): {}", function.returnEnum,
+                                    function.returns ? HostTypeName(*function.returns) : "없음", function.name));
         }
     }
     if (function.variadic && (function.objectMember ? function.params.size() < 2 : function.params.empty())) {
@@ -241,12 +317,17 @@ bool Host::Enum(std::string name, std::initializer_list<HostEnumMember> members,
 }
 
 const HostEnum* Host::FindEnum(std::string_view name) const {
-    for (const HostEnum& e : enums_) {
-        if (e.name == name) {
-            return &e;
+    int index = IndexOfEnum(name);
+    return index < 0 ? nullptr : &enums_[index];
+}
+
+int Host::IndexOfEnum(std::string_view name) const {
+    for (size_t i = 0; i < enums_.size(); i++) {
+        if (enums_[i].name == name) {
+            return static_cast<int>(i);
         }
     }
-    return nullptr;
+    return -1;
 }
 
 const char* HostTypeName(HostType type) {
@@ -362,11 +443,20 @@ bool SameEnum(const HostEnum& a, const HostEnum& b) {
     return a.name == b.name && a.members == b.members;
 }
 
-// 매니페스트 비교용. 호스트 함수는 콜백을 제외한 시그니처만 같으면 같은 함수로 본다
+// 매니페스트 비교용. 호스트 함수는 콜백을 제외한 시그니처만 같으면 같은 함수로 본다. enum 타입은 컴파일 검사를 바꾸므로 함께 본다.
+// 읽은 쪽(b)의 paramEnums 는 아직 Register 를 거치지 않아 뒤쪽 빈 자리가 남았을 수 있으니 길이를 맞춰 견준다
 bool SameFunctionSignature(const HostFunction& a, const HostFunction& b) {
+    auto enumAt = [](const HostFunction& fn, size_t i) {
+        return i < fn.paramEnums.size() ? std::string_view(fn.paramEnums[i]) : std::string_view();
+    };
+    for (size_t i = 0; i < std::max(a.paramEnums.size(), b.paramEnums.size()); i++) {
+        if (enumAt(a, i) != enumAt(b, i)) {
+            return false;
+        }
+    }
     return a.name == b.name && a.params == b.params && a.variadic == b.variadic && a.returns == b.returns &&
            a.waits == b.waits && a.property == b.property && a.objectMember == b.objectMember &&
-           a.formatParam == b.formatParam;
+           a.formatParam == b.formatParam && a.returnEnum == b.returnEnum;
 }
 
 }  // namespace
@@ -438,6 +528,17 @@ std::string Host::ExportManifestJson(int tickRate, std::string_view sourceBase) 
                 AppendJsonString(out, fn.paramNames[p]);
             }
             out += "],\n";
+            // enum 타입은 적은 함수에만 싣는다. params 와 같은 자리이고 적지 않은 인자는 빈 문자열이다
+            if (!fn.paramEnums.empty()) {
+                out += "      \"paramEnums\": [";
+                for (size_t p = 0; p < fn.paramEnums.size(); p++) {
+                    if (p > 0) {
+                        out += ", ";
+                    }
+                    AppendJsonString(out, fn.paramEnums[p]);
+                }
+                out += "],\n";
+            }
             out += std::format("      \"variadic\": {},\n", fn.variadic ? "true" : "false");
             out += "      \"returns\": ";
             if (fn.returns) {
@@ -446,6 +547,11 @@ std::string Host::ExportManifestJson(int tickRate, std::string_view sourceBase) 
                 out += "null";
             }
             out += ",\n";
+            if (!fn.returnEnum.empty()) {
+                out += "      \"returnEnum\": ";
+                AppendJsonString(out, fn.returnEnum);
+                out += ",\n";
+            }
             out += std::format("      \"waits\": {},\n", fn.waits ? "true" : "false");
             out += std::format("      \"property\": {},\n", fn.property ? "true" : "false");
             out += std::format("      \"objectMember\": {},\n", fn.objectMember ? "true" : "false");
@@ -533,8 +639,11 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error, int* ti
         HostFunction fn;
         const JsonValue* params = nullptr;
         const JsonValue* paramNames = nullptr;
+        const JsonValue* paramEnums = nullptr;
         if (!r.ExpectObject(item, path) || !r.ReadString(item, "name", path, fn.name) ||
             !r.OptionalArray(item, "params", path, params) || !r.OptionalArray(item, "paramNames", path, paramNames) ||
+            !r.OptionalArray(item, "paramEnums", path, paramEnums) ||
+            !r.OptionalString(item, "returnEnum", path, fn.returnEnum) ||
             !r.OptionalBool(item, "variadic", path, fn.variadic) ||
             !r.OptionalBool(item, "waits", path, fn.waits) || !r.OptionalBool(item, "property", path, fn.property) ||
             !r.OptionalBool(item, "objectMember", path, fn.objectMember) ||
@@ -565,6 +674,15 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error, int* ti
                 return fail(r.Error());
             }
             fn.paramNames.push_back(std::move(paramName));
+        }
+        // enum 타입(없으면 적지 않은 것). 등록된 enum 인지와 Int 자리인지는 아래에서 걸 때 Register 가 본다(enum 을 먼저 건다)
+        for (size_t p = 0; paramEnums != nullptr && p < paramEnums->Items().size(); p++) {
+            const std::string at = JsonReader::Index(JsonReader::Child(path, "paramEnums"), p);
+            std::string enumName;
+            if (!r.GetString(paramEnums->Items()[p], at, enumName)) {
+                return fail(r.Error());
+            }
+            fn.paramEnums.push_back(std::move(enumName));
         }
         // returns 는 null(반환 없음)이거나 타입 이름이다
         if (const JsonValue* returns = item.Find("returns"); returns != nullptr && !returns->IsNull()) {

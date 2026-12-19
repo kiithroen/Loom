@@ -283,6 +283,12 @@ struct HostFunction {
     // 등록한 C++ 파일. 등록 함수가 부른 자리(std::source_location)로 채우고, 매니페스트에 실려 언어 서버가 정의로 갈 때 쓴다.
     // 시그니처에 끼지 않는다. 매니페스트에서 읽은 것은 매니페스트 폴더 기준 상대 경로다(없으면 빈 문자열)
     std::string source;
+    // 인자·반환의 호스트 enum 타입(이미 등록한 호스트 enum 의 이름). 빈 문자열은 적지 않은 것이다. paramEnums 는 params 와 같은
+    // 자리이고(object 멤버의 받는 쪽 포함) 모자란 뒤쪽은 적지 않은 것으로 친다. 적은 자리의 HostType 은 Int 여야 한다.
+    // 컴파일러만 본다: 그 자리를 그 enum 타입으로 검사하고, 넘어가는 값은 그대로 정수라 호출 규칙(Signature)에 끼지 않는다.
+    // 등록 이름에 "Facing Flip(Facing dir)" 처럼 적으면 Add 가 나눠 채운다
+    std::vector<std::string> paramEnums;
+    std::string returnEnum;
 };
 
 // VM 이 CALLHOST 에서 캐시 효율적으로 읽는 핫 디스패치 항목
@@ -298,6 +304,8 @@ public:
     // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다.
     // 잘못된 등록이면 -1 을 돌려주고 error 에 이유를 적는다.
     // 아래 모든 등록 함수의 이름에는 인자 이름을 붙일 수 있다: "Clamp(x, lo, hi)", "WaitAnim(tag)" (HostFunction::paramNames)
+    // 인자 이름 앞과 함수·속성 이름 앞에는 호스트 enum 타입을 적을 수 있다: "SetGuard(active, GuardSide side)",
+    // "GuardSide Side()", "GuardSide Facing" (HostFunction::paramEnums·returnEnum). C++ 타입은 그대로 int64_t 다
     // 등록한 자리는 where(기본값: 부른 자리)로 HostFunction::source 에 남긴다. source 를 이미 채웠으면 그대로 둔다
     int Add(HostFunction function, std::string* error = nullptr, std::source_location where = std::source_location::current());
 
@@ -334,7 +342,8 @@ public:
     const HostFunction* FindObjectMember(std::string_view name) const;
     int IndexOfObjectMember(std::string_view name) const;  // 없으면 -1
     std::string DisplayName(int index) const;
-    // 인자·반환 타입과 가변 인자·멈춤·속성·포맷 인자 여부를 한 줄로 적는다. 바이트코드를 돌릴 호스트가 컴파일한 호스트와 같은지 맞춰 본다
+    // 인자·반환 타입과 가변 인자·멈춤·속성·포맷 인자 여부를 한 줄로 적는다. 바이트코드를 돌릴 호스트가 컴파일한 호스트와 같은지 맞춰 본다.
+    // 호출 규칙만 적는다. enum 타입(paramEnums·returnEnum)은 넘어가는 값이 같은 정수라 적지 않는다
     std::string Signature(int index) const;
     const HostFunction& At(int index) const { return functions_[index]; }
     const HostFunction* Data() const { return functions_.data(); }
@@ -346,6 +355,7 @@ public:
     bool Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error = nullptr,
               std::source_location where = std::source_location::current());
     const HostEnum* FindEnum(std::string_view name) const;
+    int IndexOfEnum(std::string_view name) const;  // Enums() 의 번호. 없으면 -1
     const std::vector<HostEnum>& Enums() const { return enums_; }
 
     // 매니페스트에는 시그니처와 함께 호스트가 컴파일·실행하는 틱 레이트(tickRate)를 적는다. 호스트 앱 없이 검사하는

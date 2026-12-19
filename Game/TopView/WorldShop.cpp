@@ -396,7 +396,7 @@ void World::RegisterShopHost() {
         {"SoldOut", BuyResult::SoldOut},
         {"CannotCarry", BuyResult::CannotCarry},
     });
-    host.Bind("BuyShopItem(slot)", [this](int64_t slot) -> int64_t {
+    host.Bind("BuyResult BuyShopItem(slot)", [this](int64_t slot) -> int64_t {
         return static_cast<int64_t>(BuyShopItem(static_cast<int>(slot)));
     });
 
@@ -422,7 +422,7 @@ void World::RegisterShopHost() {
         {"NotAvailable", UnlockResult::NotAvailable},
     });
     // 해금하면 제단 목록이 다시 만들어지므로 번호는 그 전에 읽은 것만 믿는다
-    host.Bind("UnlockAltar(index)", [this](int64_t index) -> int64_t {
+    host.Bind("UnlockResult UnlockAltar(index)", [this](int64_t index) -> int64_t {
         if (index < 0 || static_cast<size_t>(index) >= unlockAltars_.size()) {
             return static_cast<int64_t>(UnlockResult::NotAvailable);
         }
@@ -438,7 +438,7 @@ void World::RegisterShopHost() {
         {"Gold", CurseChoice::Gold},
     });
     // 선택지에 바로 넘기는 이름. 내놓은 것이 없거나 유물 슬롯이 가득 차 받을 수 없으면 빈 문자열(숨긴 선택지)이다
-    host.Bind("CurseOfferLabel(choice)", [this](int64_t choice) -> std::string {
+    host.Bind("CurseOfferLabel(CurseChoice choice)", [this](int64_t choice) -> std::string {
         if (choice == static_cast<int64_t>(CurseChoice::Relic)) {
             const std::string relic = CurseRelicOffer();
             const RelicDef* def = relic.empty() ? nullptr : data_.FindRelic(relic);
@@ -459,7 +459,7 @@ void World::RegisterShopHost() {
         {"Unavailable", CurseResult::Unavailable},
         {"CannotCarry", CurseResult::CannotCarry},
     });
-    host.Bind("AcceptCurse(choice)", [this](int64_t choice) -> int64_t {
+    host.Bind("CurseResult AcceptCurse(CurseChoice choice)", [this](int64_t choice) -> int64_t {
         if (choice != static_cast<int64_t>(CurseChoice::Relic) && choice != static_cast<int64_t>(CurseChoice::Gold)) {
             return static_cast<int64_t>(CurseResult::Unavailable);
         }

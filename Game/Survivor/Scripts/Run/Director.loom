@@ -12,7 +12,7 @@ private const int BANNER = 2.5s;
 // 군체 물결. start 부터 gap 마다 kind 적을 base + RunTicks / growth 마리씩 스폰 고리에 띄운다
 private record RingWave
 {
-    int kind;
+    EnemyKind kind;
     int start;
     int gap;
     int base;

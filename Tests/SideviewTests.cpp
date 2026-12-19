@@ -4020,7 +4020,7 @@ script Player
     {
         enter
         {
-            SetCharge(0);
+            SetCharge(ChargeLevel.None);
         }
 
         on JumpPressed
@@ -4039,7 +4039,7 @@ script Player
         enter
         {
             WaitAnim("hurt");
-            SetCharge(2);
+            SetCharge(ChargeLevel.Full);
         }
 
         on JumpPressed
@@ -4067,7 +4067,7 @@ script Player
     on ShotPressed
     {
         WaitAnim("missing_tag");
-        SetCharge(2);
+        SetCharge(ChargeLevel.Full);
     }
 
     initial state Idle

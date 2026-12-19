@@ -65,9 +65,15 @@ void World::RegisterHost() {
     });
     loom::BindSelf(host, "WallJump", players, [this](Player& p) { return WallJump(p); });
 
-    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다
+    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다.
+    // ChargeLevel 은 SetCharge 에 넘기는 그리기용 충전 단계(없음, 모으는 중, 다 모음)다
     loom::BindSelf(host, "Fire(charged)", players, [this](const Player& p, bool charged) { return Fire(p, charged); });
-    loom::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
+    host.Enum("ChargeLevel", {
+        {"None", ChargeLevel::None},
+        {"Charging", ChargeLevel::Charging},
+        {"Full", ChargeLevel::Full},
+    });
+    loom::BindSelf(host, "SetCharge(ChargeLevel level)", players, [](Player& p, int64_t level) {
         p.charge = static_cast<ChargeLevel>(std::clamp<int64_t>(level, 0, kChargeLevelCount - 1));
     });
 
@@ -125,7 +131,7 @@ void World::RegisterHost() {
         abilities.members.emplace_back(AbilityName(static_cast<Ability>(i)), i);
     }
     host.AddEnum(std::move(abilities));
-    host.Bind("HasAbility(ability)", [this](int64_t ability) {
+    host.Bind("HasAbility(Ability ability)", [this](int64_t ability) {
         return ability >= 0 && ability < kAbilityCount && HasAbility(static_cast<Ability>(ability));
     });
     loom::BindSelf(host, "Slide", players, [this](Player& p) { StartSlide(p); });
@@ -193,12 +199,6 @@ void World::RegisterHost() {
     // 스크립트 시계. 스크립트가 돈 틱 수라 wait 와 같이 문 전환 중에는 멈춘다. 플레이어가 점프 버퍼·코요테 시간·샷 누름을
     // 마감 틱(Now + 길이)과 누른 틱으로 적어 update 에서 깎지 않게 한다
     host.Property("Now", [this]() -> int64_t { return scriptTicks_; });
-    // SetCharge 에 넘기는 그리기용 충전 단계(없음, 모으는 중, 다 모음)
-    host.Enum("ChargeLevel", {
-        {"None", ChargeLevel::None},
-        {"Charging", ChargeLevel::Charging},
-        {"Full", ChargeLevel::Full},
-    });
 }
 
 }  // namespace sideview

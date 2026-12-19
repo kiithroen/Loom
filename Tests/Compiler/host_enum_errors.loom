@@ -1,0 +1,27 @@
+// enum 타입을 적은 호스트 함수의 인자에는 그 enum 의 값만 넘긴다(그 enum 변수에 넣는 것과 같은 규칙)
+enum Other { A, B }
+Flip(1);
+Flip(Other.A);
+int n = 1;
+Flip(n);
+Flip(1.5);
+Flip(true);
+Other o = Other.B;
+Flip(o);
+---
+// enum 타입 반환은 그 enum 의 값이다: 다른 enum 과 견주거나 다른 enum 변수에 넣을 수 없다
+enum Other { A, B }
+bool a = Flip(Facing.Left) == Other.A;
+Other o = Flip(Facing.Left);
+Other Wrong() { return Flip(Facing.Right); }
+---
+// enum 타입 속성도 같다
+enum Other { A, B }
+bool b = Heading == Other.B;
+Other p = Heading;
+switch (Heading) {
+    case Other.A: break;
+}
+---
+// 호스트 enum 이름은 스크립트가 다시 선언할 수 없다
+enum Facing { Up, Down }

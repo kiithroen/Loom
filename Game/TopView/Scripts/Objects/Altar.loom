@@ -32,7 +32,7 @@ script Altar
         {
             return;
         }
-        int result = UnlockAltar(index);
+        UnlockResult result = UnlockAltar(index);
         if (result == UnlockResult.Unlocked)
         {
             WaitSay("Altar", "The {0} may now be found in the dungeon.", name);

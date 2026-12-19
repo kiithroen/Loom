@@ -1105,6 +1105,121 @@ bool RunLspManifestHostSourceTest(std::string& reason) {
            Expect(hover.find("실제 등록") != std::string::npos, reason, "설명은 source 등록 자리의 주석: " + hover);
 }
 
+// 호스트 함수의 enum 타입 인자·반환: hover·인자 도움말이 enum 타입을 보이고, 진단이 컴파일러와 같고, 매니페스트만으로 복원한
+// 호스트도 같다. 서버는 반환 enum 타입을 앞에 적은 등록("타입 이름(")의 이름 자리로 간다
+bool RunLspHostEnumTypeTest(std::string& reason) {
+    loom::FakeWorld world;
+    loom::Host host = MakeLspHost(world);
+    host.Bind("Facing Spin(Facing from, turns)", [](int64_t from, int64_t) -> int64_t { return from; });
+    std::string err;
+    loom::Host restored;
+    std::string manifest = host.ExportManifestJson();
+    if (!Expect(restored.ImportManifestJson(manifest, &err), reason, "매니페스트 읽기: " + err)) {
+        return false;
+    }
+    const std::string source = "Facing f = Flip(Facing.Left);\nvar g = Spin(f, 2);\nprint(Heading);\nSpin(1, 2);\n";
+    const std::string editing = "Facing f = Flip(Facing.Left);\nSpin(f, \n";
+    for (const loom::Host* h : {&host, &restored}) {
+        const std::string which = h == &host ? "등록한 호스트" : "매니페스트 호스트";
+        Project project;
+        project.Build({{"a.loom", source}}, *h);
+        auto hover = [&](std::string_view needle) {
+            std::optional<loom::lsp::HoverResult> hv = project.Hover(0, project.PositionOf(0, source.find(needle)));
+            return hv ? hv->markdown : std::string();
+        };
+        const std::string flip = hover("Flip(");
+        const std::string heading = hover("Heading");
+        const std::string local = hover("g = Spin");
+        const std::vector<loom::Diagnostic> diagnostics = project.Compile();
+        Project typing;
+        typing.Build({{"a.loom", editing}}, *h);
+        std::optional<loom::lsp::SignatureResult> sig = typing.Signature(0, typing.PositionOf(0, editing.find("Spin(f, ") + 8));
+        const std::string firstParam =
+            sig && !sig->params.empty() ? sig->label.substr(sig->params[0].first, sig->params[0].second - sig->params[0].first)
+                                        : std::string();
+        if (!Expect(flip.find("Facing Flip(Facing dir)") != std::string::npos, reason, which + " hover 의 enum 타입: " + flip) ||
+            !Expect(heading.find("Facing Heading") != std::string::npos, reason, which + " 속성 hover 의 enum 타입: " + heading) ||
+            !Expect(local.find("Facing g") != std::string::npos, reason, which + " enum 반환에서 짐작한 지역 타입: " + local) ||
+            !Expect(sig && sig->label == "Facing Spin(Facing from, int turns)" && firstParam == "Facing from" &&
+                        sig->activeParameter == 1,
+                    reason, which + " 인자 도움말: " + (sig ? sig->label : std::string("(없음)"))) ||
+            !Expect(diagnostics.size() == 1 && diagnostics[0].line == 4 &&
+                        diagnostics[0].message == "인자 타입이 맞지 않는다(기대: Facing, 받은 값: int)",
+                    reason, which + " 진단: " + (diagnostics.empty() ? std::string("(없음)") : diagnostics[0].message))) {
+            return false;
+        }
+    }
+
+    // 서버: 이 파일에서 등록한 Spin 의 source 를 매니페스트 폴더의 Host.cpp 로 바꿔 적고, 그 등록 자리(이름 낱말)로 가는지 본다
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_host_enum_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Scripts", ec);
+    const std::string selfSource = "\"source\": \"" + Escape(std::source_location::current().file_name()) + "\"";
+    for (size_t at = manifest.find(selfSource); at != std::string::npos; at = manifest.find(selfSource, at)) {
+        manifest.replace(at, selfSource.size(), "\"source\": \"Host.cpp\"");
+    }
+    const std::string registration = "    host.Bind(\"Facing Spin(Facing from, turns)\", Spin);\n";
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << manifest;
+    std::ofstream(dir / "Host.cpp", std::ios::binary) << "void Register(Host& host) {\n    // 방향을 돌린다\n" << registration << "}\n";
+    std::ofstream(dir / "Scripts" / "a.loom", std::ios::binary) << source;
+    const std::string uri = Uri(dir / "Scripts" / "a.loom");
+    const int spinCol = static_cast<int>(std::string_view("var g = ").size()) + 1;
+
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    in += Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + uri +
+                                                   "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" + Escape(source) + "\"}}");
+    in += Request(2, "textDocument/definition", PositionParams(uri, 1, spinCol));
+    in += Request(3, "textDocument/hover", PositionParams(uri, 1, spinCol));
+    in += Request(4, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+    auto text = [](const loom::JsonValue* m) {
+        std::string flat;
+        if (m) {
+            Flatten(*m, flat);
+        }
+        return flat;
+    };
+    // 정의 응답의 시작 자리(0 부터). 못 읽으면 -1
+    int64_t line = -1;
+    int64_t character = -1;
+    if (const loom::JsonValue* response = ResponseTo(messages, 2)) {
+        const loom::JsonValue* result = response->Find("result");
+        const loom::JsonValue* range = result && result->IsObject() ? result->Find("range") : nullptr;
+        const loom::JsonValue* start = range ? range->Find("start") : nullptr;
+        if (start) {
+            if (const loom::JsonValue* v = start->Find("line")) {
+                v->GetInt64(line);
+            }
+            if (const loom::JsonValue* v = start->Find("character")) {
+                v->GetInt64(character);
+            }
+        }
+    }
+    const std::string definition = text(ResponseTo(messages, 2));
+    const std::string hover = text(ResponseTo(messages, 3));
+    std::string diagnostics;
+    for (const loom::JsonValue& m : messages) {
+        if (const loom::JsonValue* method = m.Find("method"); method && method->AsString() == "textDocument/publishDiagnostics") {
+            diagnostics += text(&m);
+        }
+    }
+    return Expect(definition.find("Host.cpp") != std::string::npos && line == 2 &&
+                      character == static_cast<int64_t>(registration.find("Spin(")),
+                  reason, "반환 enum 타입을 앞에 적은 등록의 이름 자리: " + definition + std::to_string(line) + ":" + std::to_string(character)) &&
+           Expect(hover.find("Facing Spin(Facing from, int turns)") != std::string::npos && hover.find("방향을 돌린다") != std::string::npos,
+                  reason, "서버 hover 의 enum 타입과 C++ 주석: " + hover) &&
+           Expect(diagnostics.find("인자 타입이 맞지 않는다(기대: Facing, 받은 값: int)") != std::string::npos, reason,
+                  "서버 진단: " + diagnostics);
+}
+
 bool RunLspBomPositionTest(std::string& reason) {
     loom::lsp::Project project;
     const loom::Host host;
@@ -1826,6 +1941,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/mod_case", RunLspModCaseTest, passed, failed);
     RunTest("Lsp/manifest_tick_rate", RunLspManifestTickRateTest, passed, failed);
     RunTest("Lsp/manifest_host_source", RunLspManifestHostSourceTest, passed, failed);
+    RunTest("Lsp/host_enum_type", RunLspHostEnumTypeTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
     RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
