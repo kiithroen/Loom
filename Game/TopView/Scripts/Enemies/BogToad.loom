@@ -11,7 +11,7 @@ script BogToad : Mob
     bool _leapThisChase = false;
 
     // 근접이면 물기, 이번 추적에 도약하기로 했고 중거리면 도약, 그 외에는 추적한다
-    initial state Chase
+    override initial state Chase
     {
         enter
         {

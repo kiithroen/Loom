@@ -1,0 +1,96 @@
+(script Mob
+  (public int hp 3)
+  (int _count 0)
+  (int _hidden 1)
+  (public func void Heal
+    (block
+      (+= hp 1)))
+  (public const int MAX 5)
+  (public const-array int ROWS 1 MAX)
+  (public signal Ready)
+  (public Step next ROWS)
+  (on Hit
+    (block))
+  (update
+    (block))
+  (state Idle initial))
+---
+(script Slime : Mob
+  (override int hp 5)
+  (override func void Heal
+    (block))
+  (override Ns.Step next ROWS)
+  (override int[] table ROWS)
+  (override on Hit
+    (block))
+  (override update
+    (block))
+  (override state Idle initial)
+  (override state Dead))
+---
+(script Open)
+(const int SHOWN 1)
+(const-array int LIST 1)
+(enum Mode (Calm))
+(record Step (int power))
+(func void F
+  (block))
+(func Step G
+  (block
+    (return LIST)))
+---
+오류 38:1 namespace 에는 public 을 붙일 수 없다
+(namespace Ns)
+오류 39:1 public 은 변수 선언에 쓸 수 없다
+오류 40:1 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+(script Top)
+오류 41:1 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+(func void H
+  (block))
+오류 42:8 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+(script Both)
+(enum Mode (Calm) (Angry))
+오류 43:13 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 43:26 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+(record Step (int power) (int cost))
+오류 44:15 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 44:33 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+(script Mob
+  (update
+    (block))
+  (on Hit
+    (block))
+  (state Idle initial
+    (enter
+      (block))
+    (on Hit
+      (block)))
+  (override int a)
+  (override int b)
+  (const int C 1)
+  (signal S)
+  (public int twice)
+  (override int again)
+  (override state Rest))
+오류 46:5 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 47:5 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 48:5 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 49:9 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 50:9 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+오류 52:5 override 에는 public·private 를 함께 적지 않는다. 공개 범위는 바꾸는 대상을 따른다
+오류 53:14 override 에는 public·private 를 함께 적지 않는다. 공개 범위는 바꾸는 대상을 따른다
+오류 54:5 const 에는 override 를 쓸 수 없다. 스크립트의 상수와 시그널은 자손이 바꿀 수 없다
+오류 55:5 signal 에는 override 를 쓸 수 없다. 스크립트의 상수와 시그널은 자손이 바꿀 수 없다
+오류 56:12 공개 범위는 public·private 가운데 하나만 적는다
+오류 57:14 override 를 두 번 적었다
+오류 58:13 override 는 initial 앞에 적는다(override initial state 이름)
+오류 59:5 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+오류 59:14 enter 는 상태 안에만 둘 수 있다
+오류 60:5 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+(func void F
+  (block
+    (int x 1)
+    (int y 2)))
+오류 62:12 public 은 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 62:30 override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다
+last

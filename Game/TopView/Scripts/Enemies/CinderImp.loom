@@ -11,7 +11,7 @@ script CinderImp : Mob
 
     // 잠시 대기한 뒤 플레이어 근처로 순간이동해 기습한다. 순간이동할 자리가 없으면 걸어서 접근하고,
     // 접근에 실패하면 멀리서 화염구를 쏜다
-    initial state Chase
+    override initial state Chase
     {
         enter
         {

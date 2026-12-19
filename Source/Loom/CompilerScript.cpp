@@ -170,18 +170,19 @@ struct MergedScript {
     std::vector<char> initial;  // members 와 짝. initial 상태인가
 };
 
-// 같은 자리를 차지하는 멤버인가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다.
-// 스크립트 상수·상수 배열은 자리를 나누지 않아 조상과 이름이 겹치면 중복 오류다. private 멤버는 자리를 나누지 않는다(덮어쓰지도 덮어써지지도 않는다)
-static bool SameSlot(const Stmt& a, const Stmt& b) {
-    if (a.kind != b.kind || a.isPrivate || b.isPrivate) {
+// member 가 앞서 쌓인 inherited 의 자리를 차지하는가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다.
+// 스크립트 상수·상수 배열·시그널은 자리가 아니라 조상의 공용 것과 이름이 겹치면 오류다. private 멤버는 자리를 내주지 않는다(바뀌지 않는다)
+static bool SameSlot(const Stmt& inherited, const Stmt& member) {
+    if (inherited.kind != member.kind || inherited.isPrivate) {
         return false;
     }
-    switch (a.kind) {
+    switch (inherited.kind) {
         case StmtKind::Var:
         case StmtKind::Function:
-        case StmtKind::State: return a.name.text == b.name.text;
+        case StmtKind::State: return inherited.name.text == member.name.text;
         case StmtKind::Handler:
-            return a.token.kind == b.token.kind && (a.token.kind != TokenKind::KwOn || a.name.text == b.name.text);
+            return inherited.token.kind == member.token.kind &&
+                   (inherited.token.kind != TokenKind::KwOn || inherited.name.text == member.name.text);
         default: return false;
     }
 }
@@ -239,6 +240,60 @@ static bool IsNamedMember(const Stmt& member) {
     }
 }
 
+// 진단에 쓰는 멤버 종류 이름. 조사를 붙여 쓰는 자리마다 꼴이 달라 함께 둔다
+struct MemberKindWords {
+    std::string_view plain;    // "필드"
+    std::string_view object;   // "필드를"
+    std::string_view subject;  // "필드가"
+    std::string_view with;     // "필드와"
+};
+
+static MemberKindWords MemberKindOf(const Stmt& member) {
+    switch (member.kind) {
+        case StmtKind::Var: return {"필드", "필드를", "필드가", "필드와"};
+        case StmtKind::Function: return {"함수", "함수를", "함수가", "함수와"};
+        case StmtKind::Const:
+        case StmtKind::ConstArray: return {"상수", "상수를", "상수가", "상수와"};
+        case StmtKind::Signal: return {"시그널", "시그널을", "시그널이", "시그널과"};
+        case StmtKind::State: return {"상태", "상태를", "상태가", "상태와"};
+        default: return {"핸들러", "핸들러를", "핸들러가", "핸들러와"};
+    }
+}
+
+// 진단에 보이는 자리의 이름. 핸들러는 "on Hit"·"update", 나머지는 선언한 이름이다
+static std::string SlotLabel(const Stmt& member) {
+    if (member.kind != StmtKind::Handler) {
+        return std::string(member.name.text);
+    }
+    return member.token.kind == TokenKind::KwOn ? std::format("on {}", member.name.text)
+                                                : std::string(member.token.text);
+}
+
+// 진단을 붙일 자리. 핸들러는 이름이 없을 수 있어(update) 키워드를 가리킨다
+static const Token& SlotToken(const Stmt& member) {
+    return member.kind == StmtKind::Handler ? member.token : member.name;
+}
+
+// 두 이름의 편집 거리(글자를 넣고 빼고 바꾸는 횟수). 대소문자만 다른 글자는 같은 글자로 본다. 이름은 ASCII 라 바이트로 센다
+static size_t NameEditDistance(std::string_view a, std::string_view b) {
+    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    std::vector<size_t> row(b.size() + 1);
+    for (size_t j = 0; j <= b.size(); j++) {
+        row[j] = j;
+    }
+    for (size_t i = 1; i <= a.size(); i++) {
+        size_t diagonal = row[0];
+        row[0] = i;
+        for (size_t j = 1; j <= b.size(); j++) {
+            const size_t above = row[j];
+            const size_t replace = diagonal + (lower(a[i - 1]) == lower(b[j - 1]) ? 0 : 1);
+            row[j] = std::min({row[j] + 1, row[j - 1] + 1, replace});
+            diagonal = above;
+        }
+    }
+    return row[b.size()];
+}
+
 static bool SameSignature(const ModuleContext& context, const Stmt& a, const Stmt& b) {
     if (!SameResolvedType(context, a.token, a.arrayType, a.typeQualifier, a.name.file, b.token, b.arrayType,
                           b.typeQualifier, b.name.file, true) ||
@@ -255,9 +310,10 @@ static bool SameSignature(const ModuleContext& context, const Stmt& a, const Stm
 }
 
 // 상속 사슬을 뿌리부터 펼친다. 조상마다 한 층으로 겹쳐 쌓는다.
-// 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 어느 층이 initial 상태를 적으면 그 층의 것이 처음 상태다.
-// 같은 층 안에서 겹친 것은 덮어쓰지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다.
-// private 멤버는 덮어쓰지 않고 따로 쌓는다. 조상의 공용 멤버와 같은 이름의 private 멤버는 조용히 가리지 않게 오류다
+// 앞 층의 자리(공용 필드·공용 함수·상태·스크립트 바로 아래 핸들러)를 바꾸는 선언은 override 를 적어야 하고, override 를 적었으면
+// 바꿀 자리가 있어야 한다. 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 어느 층이 initial 상태를 적으면 그 층의 것이 처음 상태다.
+// 같은 층 안에서 겹친 것은 바꾸지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다.
+// private 멤버는 바뀌지 않고 따로 쌓인다. 조상의 공용 멤버와 같은 이름의 새 멤버는 조용히 가리지 않게 오류다
 static std::optional<MergedScript> MergeScript(ModuleContext& context, const ScriptEntry& entry,
                                                std::span<const ScriptEntry> scripts) {
     auto findBaseEntry = [&](const ScriptEntry& cur) -> const ScriptEntry* {
@@ -322,35 +378,113 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Scr
         if (declaresInitial) {
             std::fill(merged.initial.begin(), merged.initial.end(), char{0});
         }
+        const size_t inheritedCount = merged.members.size();  // 이 앞까지가 조상에서 온 자리다(이 층이 바꿨어도)
         for (const StmtPtr& member : layerDecl->body) {
             char initial = member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial ? 1 : 0;
-            if (member->isPrivate && IsNamedMember(*member)) {
-                const ScriptEntry* hidden = nullptr;
-                for (size_t i = 0; i < merged.members.size() && !hidden; i++) {
-                    const Stmt& inherited = *merged.members[i];
-                    if (layerOf[i] < layer && !inherited.isPrivate && IsNamedMember(inherited) &&
-                        inherited.name.text == member->name.text) {
-                        hidden = chain[layerOf[i]];
-                    }
-                }
-                if (hidden) {
-                    context.AddError(member->name, std::format("조상 {} 의 공용 멤버와 이름이 같아 private 로 선언할 수 없다: {}",
-                                                               hidden->owner, member->name.text));
-                    continue;
-                }
-            }
-            size_t slot = merged.members.size();
-            for (size_t i = 0; i < merged.members.size(); i++) {
-                if (layerOf[i] < layer && SameSlot(*merged.members[i], *member)) {
-                    slot = i;
-                    break;
-                }
-            }
-            if (slot == merged.members.size()) {
+            const bool named = IsNamedMember(*member);
+            const MemberKindWords kind = MemberKindOf(*member);
+            auto addNew = [&] {
                 merged.members.push_back(member.get());
                 merged.initial.push_back(initial);
                 layerOf.push_back(layer);
+            };
+            // 앞 층에서 온 같은 자리(바꿀 대상). 같은 층의 것이 이미 그 자리에 있으면 중복이라 CollectScript 에 맡긴다
+            const size_t none = merged.members.size();
+            size_t slot = none;
+            bool duplicate = false;
+            for (size_t i = 0; i < merged.members.size() && slot == none; i++) {
+                if (SameSlot(*merged.members[i], *member)) {
+                    if (layerOf[i] < layer) {
+                        slot = i;
+                    } else {
+                        duplicate = true;
+                    }
+                }
+            }
+            if (duplicate && slot == none) {
+                addNew();
                 continue;
+            }
+            // 앞 층의 공용 멤버 가운데 이름이 같은 것(종류와 상관없이). 필드·함수·상수·시그널은 이름 공간 하나를 쓴다
+            size_t sameName = none;
+            for (size_t i = 0; named && i < merged.members.size() && sameName == none; i++) {
+                const Stmt& inherited = *merged.members[i];
+                if (layerOf[i] < layer && !inherited.isPrivate && IsNamedMember(inherited) &&
+                    inherited.name.text == member->name.text) {
+                    sameName = i;
+                }
+            }
+            if (member->isOverride && slot == none) {
+                const Token& at = SlotToken(*member);
+                if (chain.size() == 1) {
+                    context.AddError(at, std::format("조상이 없는 스크립트에서는 override 를 쓸 수 없다: {}", SlotLabel(*member)));
+                } else {
+                    // 까닭을 짐작할 수 있으면 덧붙인다: 종류가 다른 공용 멤버, private 멤버, 이름이 비슷한 자리
+                    std::string hint;
+                    if (sameName != none) {
+                        hint = std::format(" (조상 {} 에 같은 이름의 공용 {} 있다)", chain[layerOf[sameName]]->owner,
+                                           MemberKindOf(*merged.members[sameName]).subject);
+                    }
+                    for (size_t i = 0; named && hint.empty() && i < merged.members.size(); i++) {
+                        const Stmt& inherited = *merged.members[i];
+                        if (layerOf[i] < layer && inherited.isPrivate && IsNamedMember(inherited) &&
+                            inherited.name.text == member->name.text) {
+                            hint = std::format(" (조상 {} 에 같은 이름의 private 멤버가 있다. public 이어야 바꿀 수 있다)",
+                                               chain[layerOf[i]]->owner);
+                        }
+                    }
+                    if (hint.empty() && !member->name.text.empty()) {
+                        const std::string_view name = member->name.text;
+                        size_t best = name.size() / 3 + 1;  // 이보다 멀면 다른 이름으로 본다
+                        std::string_view similar;
+                        for (size_t i = 0; i < merged.members.size(); i++) {
+                            const Stmt& inherited = *merged.members[i];
+                            // 핸들러는 on 끼리만 견준다(update 는 이름이 없다)
+                            const bool otherHandler =
+                                member->kind == StmtKind::Handler && inherited.token.kind != member->token.kind;
+                            if (i >= inheritedCount || inherited.kind != member->kind || inherited.isPrivate || otherHandler) {
+                                continue;
+                            }
+                            const size_t distance = NameEditDistance(name, inherited.name.text);
+                            if (distance < best) {
+                                best = distance;
+                                similar = inherited.name.text;
+                            }
+                        }
+                        if (!similar.empty()) {
+                            hint = std::format(" (비슷한 이름: {}{})", member->kind == StmtKind::Handler ? "on " : "", similar);
+                        }
+                    }
+                    context.AddError(at, std::format("override 로 바꿀 조상의 {} 없다: {}{}", kind.subject, SlotLabel(*member), hint));
+                }
+                // 이름이 조상의 공용 멤버와 겹치면 버린다(중복 오류가 따라 나오지 않게). 아니면 새 멤버로 두어 본문이 그 이름을 찾게 한다
+                if (sameName == none) {
+                    addNew();
+                }
+                continue;
+            }
+            if (!member->isOverride && named) {
+                // 조상의 공용 멤버와 같은 이름을 다시 선언했다. 조상의 것을 그대로 두고 이 선언은 버린다
+                if (slot != none) {
+                    context.AddError(member->name, std::format("조상 {} 의 {} 바꾸려면 override 를 붙인다: {}",
+                                                               chain[layerOf[slot]]->owner, kind.object, member->name.text));
+                    continue;
+                }
+                if (sameName != none) {
+                    context.AddError(member->name,
+                                     std::format("조상 {} 의 공용 {} 이름이 같다: {}", chain[layerOf[sameName]]->owner,
+                                                 MemberKindOf(*merged.members[sameName]).with, member->name.text));
+                    continue;
+                }
+            }
+            if (slot == none) {
+                addNew();
+                continue;
+            }
+            if (!member->isOverride) {
+                // 상태·핸들러를 override 없이 다시 선언했다. 알리고, 바꾼 것으로 쳐서 initial·go 가 뒤따라 틀어지지 않게 한다
+                context.AddError(SlotToken(*member), std::format("조상 {} 의 {} 바꾸려면 override 를 붙인다: {}",
+                                                                chain[layerOf[slot]]->owner, kind.object, SlotLabel(*member)));
             }
             const Stmt& inherited = *merged.members[slot];
             if (member->kind == StmtKind::Var &&

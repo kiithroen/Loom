@@ -1,0 +1,63 @@
+// 스크립트 멤버(필드·함수·상수·시그널)는 public 을 적으면 공용이고 적지 않으면 private 다. private 를 적어도 같다
+script Mob {
+    public int hp = 3;
+    int _count = 0;
+    private int _hidden = 1;
+    public void Heal() { hp += 1; }
+    public const int MAX = 5;
+    public const int[] ROWS = { 1, MAX };
+    public signal Ready;
+    public Step next = ROWS;
+    on Hit { }
+    update { }
+    initial state Idle { }
+}
+---
+// override 는 조상의 필드·함수·상태·핸들러(on, update)를 바꾸는 선언 앞에 적는다. 처음 상태는 override initial state 순서다
+script Slime : Mob {
+    override int hp = 5;
+    override void Heal() { }
+    override Ns.Step next = ROWS;
+    override int[] table = ROWS;
+    override on Hit { }
+    override update { }
+    override initial state Idle { }
+    override state Dead { }
+}
+---
+// 맨 바깥 선언의 public 은 적지 않은 것과 같다
+public script Open { }
+public const int SHOWN = 1;
+public const int[] LIST = { 1 };
+public enum Mode { Calm }
+public record Step { int power; }
+public void F() { }
+public Step G() { return LIST; }
+---
+// 수식어를 잘못 쓴 자리마다 진단 하나를 남기고 뒤 선언은 살린다
+public namespace Ns;
+public int x = 1;
+override script Top { }
+override void H() { }
+public override script Both { }
+enum Mode { public Calm, override Angry }
+record Step { public int power; override int cost; }
+script Mob {
+    public update { }
+    public on Hit { }
+    public initial state Idle {
+        public enter { }
+        override on Hit { }
+    }
+    public override int a;
+    override private int b;
+    override const int C = 1;
+    override signal S;
+    public public int twice;
+    override override int again;
+    initial override state Rest { }
+    override enter { }
+    public
+}
+void F() { public int x = 1; override int y = 2; }
+last;

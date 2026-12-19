@@ -49,10 +49,10 @@ script S {
 // 상속한 필드·함수의 표 타입이 달라지면 오류다
 const int[] A = { 1 };
 script P {
-    int[] f = A;
-    int Count(int[] xs) { return 0; }
+    public int[] f = A;
+    public int Count(int[] xs) { return 0; }
 }
 script Q : P {
-    int f = 1;
-    int Count(int xs) { return 1; }
+    override int f = 1;
+    override int Count(int xs) { return 1; }
 }

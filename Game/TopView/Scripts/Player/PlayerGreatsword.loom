@@ -9,7 +9,7 @@ script PlayerGreatsword : Player
     const int RECOVER_TICKS = 10;
 
     // 판정 상자가 넓고 길며 피해와 넉백이 크다. 콤보 없이 한 번 벤다
-    state Attack
+    override state Attack
     {
         enter
         {

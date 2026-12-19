@@ -3,7 +3,7 @@
 `.loom` 원문을 `Module`(바이트코드)로 바꾸는 렉서·파서·컴파일러의 구현 규칙이다. 언어의 겉 의미는 [`language.md`](language.md), 실행은 [`vm.md`](vm.md), 호스트 바인딩은 [`host.md`](host.md) 가 맡는다.
 
 코드: `Source/Loom/Lexer.cpp`, `Source/Loom/Parser.cpp`, `Source/Loom/Ast.h`, `Source/Loom/Compiler*.cpp`, `Source/Loom/CompilerDetail.h`, `Include/Loom/Compiler.h`, `Include/Loom/Proto.h`
-테스트: `Tests/Lexer/`, `Tests/Parser/`, `Tests/Compiler/`(골든, `Tests/GoldenTests.cpp`), `Tests/CoreApiTests.cpp`(`Api/multi_file`, 선언 순서·레이어·private 표시 이름)
+테스트: `Tests/Lexer/`, `Tests/Parser/`, `Tests/Compiler/`(골든, `Tests/GoldenTests.cpp`), `Tests/CoreApiTests.cpp`(`Api/multi_file`, 선언 순서·레이어·private 표시 이름). 수식어는 `Tests/Parser/modifiers.loom`·`private_namespace.loom`, 상속 검사는 `Tests/Compiler/inherit*.loom`·`override_errors.loom`·`private_member_errors.loom`
 
 ## 파이프라인
 
@@ -38,6 +38,8 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 
 - 경계는 `;` 를 먹은 뒤, 문장을 여는 키워드 **앞**(빠뜨린 `;` 뒤의 선언이 살아남는다), `}` **앞**(블록을 닫는 `}` 를 삼키지 않는다)이다. 버리다 만난 `{ … }` 는 짝을 맞춰 통째로 버린다. 복구가 제자리에 멈추면 토큰 하나를 버려 맴돌지 않는다
 - 문장·식이 겹친 깊이가 `Parser::kMaxParseDepth` 를 넘으면 멈춘다. AST 를 재귀로 도는 뒤 단계의 C++ 스택을 지킨다
+
+**수식어(`public`·`private`·`override`)는 선언 앞에서 모아 읽는다.** 맨 바깥 선언은 `ParseVisibility` 가, 스크립트 멤버는 `ParseScript` 의 멤버 고리가 읽어 `Stmt::isPrivate`·`isOverride` 로 남긴다. `isPrivate` 는 적은 낱말이 아니라 뜻이다. 맨 바깥 선언은 `private` 를 적었을 때, 스크립트 멤버(필드·함수·상수·시그널)는 `public`·`override` 를 적지 않았을 때 참이다. 수식어를 잘못 쓴 자리(중복, `override` 와 공개 범위 함께, 붙일 수 없는 선언)는 오류 하나를 내고 그 낱말만 건너뛰어 선언은 그대로 읽는다(`SkipMisplacedModifier`). AST 덤프는 스크립트 멤버에 `public`, 맨 바깥 선언에 `private`, 바꾸는 선언에 `override` 만 찍는다
 
 ## 모듈 컴파일 순서
 
@@ -125,8 +127,9 @@ AST 노드(`Expr`·`Stmt`)는 모두 `token` 을 들어 뒤 단계 오류가 줄
 
 ## 스크립트
 
-- `MergeScript` 가 상속을 컴파일 타임에 펼친다. 뿌리 조상부터 멤버를 겹쳐 쌓아 같은 자리면 덮어쓰고, 번호 순서는 조상 것이다. 조상의 핸들러·함수는 자손마다 다시 컴파일해 `go`·필드·호출이 자손 것을 가리킨다. `ScriptInfo`·직렬화·VM 은 상속을 모른다
-- private 멤버(필드·함수·상수·상수 배열·시그널)는 자리를 나누지 않아(`SameSlot`) 덮어쓰지 않고 따로 쌓인다. 앞 층의 공용 멤버와 이름이 같은 private 멤버는 `MergeScript` 가 오류를 내고 버린다. `CollectScript` 는 내부 이름으로 등록하고(`ModuleContext::MemberSymbolName`), 같은 스크립트가 선언한 멤버끼리는 private 여부와 상관없이 이름이 겹치면 중복 오류다
+- `MergeScript` 가 상속을 컴파일 타임에 펼친다. 뿌리 조상부터 층마다 멤버를 쌓고, `override` 선언은 앞 층의 같은 자리(`SameSlot`: 공용 필드·공용 함수·상태의 이름, 스크립트 바로 아래 `on`·`update`)에 들어가 번호 순서는 조상 것이다. 조상의 핸들러·함수는 자손마다 다시 컴파일해 `go`·필드·호출이 자손 것을 가리킨다. `ScriptInfo`·직렬화·VM 은 상속을 모른다
+- `MergeScript` 가 층마다 조상 자리와 대조해 오류를 낸다. `override` 인데 앞 층에 자리가 없으면 오류이고(앞 층의 같은 이름 다른 종류 공용 멤버, 같은 이름 private 멤버, 편집 거리로 고른 비슷한 이름의 자리를 덧붙인다), 앞 층의 자리를 `override` 없이 다시 선언하거나 앞 층의 공용 멤버와 이름만 같은 멤버를 선언해도 오류다. 바꾸는 필드의 타입·함수의 시그니처가 다른 것도 여기서 낸다. 오류 뒤에는 `override` 없이 겹친 필드·함수·상수·시그널 선언은 버리고(조상의 것이 남는다), 상태·핸들러는 바꾼 것으로 쳐서 `initial`·`go` 가 뒤따라 어긋나지 않게 한다. 자리가 없는 `override` 는 새 멤버로 둔다(조상의 공용 멤버와 이름이 겹칠 때만 버린다). 같은 층 안의 중복은 `CollectScript` 가 낸다
+- private 멤버(필드·함수·상수·상수 배열·시그널)는 자리가 아니라(`SameSlot`) 따로 쌓인다. `CollectScript` 는 내부 이름으로 등록하고(`ModuleContext::MemberSymbolName`), 같은 스크립트가 선언한 멤버끼리는 공개 범위와 상관없이 이름이 겹치면 중복 오류다
 - 멤버 코드가 보는 private 멤버는 그 코드를 선언한 스크립트(`Compiler::memberOwner_`, `ModuleContext::memberOwners`)가 정한다. 핸들러는 담은 상태(스크립트 바로 아래 것은 자기)를, 함수는 `FunctionInfo::owner` 를, 필드 초기값·스크립트 상수는 그 멤버를 선언한 스크립트를 쓰고 트랙 블록·watch 조건·defer 본문은 건 코드의 것을 물려받는다(`ShareConsts`). 필드·상수·상수 배열·시그널은 `VisibleMemberIndex`, 함수는 `LookupFunction` 이 그 스크립트의 private 멤버를 먼저 찾고, 그 스크립트가 그 이름의 private 멤버를 어느 종류로도 두지 않았을 때만(`ScriptContext::privateMembers`, `DeclaresPrivateMember`) 공용 멤버를 찾는다. 종류마다 따로 찾으므로 이렇게 해야 자손이 선언한 다른 종류의 같은 이름 공용 멤버(조상 private 함수와 같은 이름의 필드 등)가 조상 코드에 끼어들지 않는다. 다른 스크립트의 private 멤버는 찾지 않는다
 - 필드는 `GETF`·`SETF` 로 읽고 쓰고, 초기값은 `FieldInitial` 이 상수로 계산한다. 이름은 지역 변수 → 필드 → 호스트 속성 순서로 찾는다
 - 핸들러는 `ProtoKind::Handler`, 이름은 `스크립트.상태.핸들러`(스크립트 바로 아래 것은 `스크립트.핸들러`)이고 본문은 main 처럼 `CompileBody` 로 낸다. on 핸들러 인자는 `r0..` 지역 변수다. `exit`·`update` 는 `noSuspend_`, `exit` 는 `noGo_` 를 켠다

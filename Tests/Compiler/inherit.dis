@@ -3,22 +3,22 @@
 0001  30:1   RETURN    r0
 == 함수 f1 Base.Cry(인자 0)
 레지스터 1, 상수 1
-0000  7:24   LOADK     r0 k0       ; "base"
-0001  7:23   CALLHOST  r0 h80      ; print
-0002  7:10   LOADNIL   r0
-0003  7:10   RETURN    r0
+0000  7:31   LOADK     r0 k0       ; "base"
+0001  7:30   CALLHOST  r0 h80      ; print
+0002  7:17   LOADNIL   r0
+0003  7:17   RETURN    r0
 == 함수 f2 Child.Cry(인자 0)
 레지스터 1, 상수 1
-0000  25:24  LOADK     r0 k0       ; "child"
-0001  25:23  CALLHOST  r0 h80      ; print
-0002  25:10  LOADNIL   r0
-0003  25:10  RETURN    r0
+0000  25:33  LOADK     r0 k0       ; "child"
+0001  25:32  CALLHOST  r0 h80      ; print
+0002  25:19  LOADNIL   r0
+0003  25:19  RETURN    r0
 == 함수 f3 Grand.Cry(인자 0)
 레지스터 1, 상수 1
-0000  25:24  LOADK     r0 k0       ; "child"
-0001  25:23  CALLHOST  r0 h80      ; print
-0002  25:10  LOADNIL   r0
-0003  25:10  RETURN    r0
+0000  25:33  LOADK     r0 k0       ; "child"
+0001  25:32  CALLHOST  r0 h80      ; print
+0002  25:19  LOADNIL   r0
+0003  25:19  RETURN    r0
 == 핸들러 f4 Base.on Hit
 레지스터 2, 상수 0
 0000  8:26   GO        1           ; Stagger
@@ -49,7 +49,7 @@
 0002  9:5    RETURN    r0
 == 핸들러 f9 Child.Idle.enter
 레지스터 1, 상수 0
-0000  27:23  GETF      r0 2        ; extra
+0000  27:23  GETF      r0 2        ; __private#Child#extra
 0001  27:22  CALLHOST  r0 h80      ; print
 0002  27:9   LOADNIL   r0
 0003  27:9   RETURN    r0
@@ -73,7 +73,7 @@
 0002  9:5    RETURN    r0
 == 핸들러 f13 Grand.Idle.enter
 레지스터 1, 상수 0
-0000  27:23  GETF      r0 2        ; extra
+0000  27:23  GETF      r0 2        ; __private#Child#extra
 0001  27:22  CALLHOST  r0 h80      ; print
 0002  27:9   LOADNIL   r0
 0003  27:9   RETURN    r0
@@ -86,7 +86,7 @@
 0004  12:9   LOADNIL   r0
 0005  12:9   RETURN    r0
 == 스크립트 Base
-필드 0 int hp = 3
+필드 0 int __private#Base#hp = 3
 필드 1 int stun = 5
 이벤트 0 Hit(int)
 이벤트 1 Died()
@@ -95,9 +95,9 @@
 상태 1 Stagger enter f6 exit - update -
 상태 2 Dead enter - exit - update - ignore Hit
 == 스크립트 Child
-필드 0 int hp = 3
+필드 0 int __private#Base#hp = 3
 필드 1 int stun = 2
-필드 2 int extra = 1
+필드 2 int __private#Child#extra = 1
 이벤트 0 Hit(int)
 이벤트 1 Died()
 모든 상태 update - on Hit f7 on Died f8
@@ -105,9 +105,9 @@
 상태 1 Stagger enter f10 exit - update -
 상태 2 Dead enter - exit - update - ignore Hit
 == 스크립트 Grand
-필드 0 int hp = 3
+필드 0 int __private#Base#hp = 3
 필드 1 int stun = 2
-필드 2 int extra = 1
+필드 2 int __private#Child#extra = 1
 이벤트 0 Hit(int)
 이벤트 1 Died()
 모든 상태 update - on Hit f11 on Died f12
@@ -115,3 +115,44 @@
 상태 1 Stagger enter f14 exit - update -
 상태 2 Dead enter - exit - update - ignore Hit
 상태 3 Rest (initial) enter - exit - update -
+---
+레지스터 1, 상수 0
+0000  42:1   LOADNIL   r0
+0001  42:1   RETURN    r0
+== 핸들러 f1 Base.on Hit
+레지스터 2, 상수 0
+0000  36:5   LOADNIL   r1
+0001  36:5   RETURN    r1
+== 핸들러 f2 Base.on Died
+레지스터 1, 상수 0
+0000  37:5   LOADNIL   r0
+0001  37:5   RETURN    r0
+== 핸들러 f3 Base.update
+레지스터 1, 상수 0
+0000  38:5   LOADNIL   r0
+0001  38:5   RETURN    r0
+== 핸들러 f4 Child.on Hit
+레지스터 2, 상수 0
+0000  43:35  GO        1           ; Guard
+0001  43:14  LOADNIL   r1
+0002  43:14  RETURN    r1
+== 핸들러 f5 Child.on Died
+레지스터 1, 상수 0
+0000  37:5   LOADNIL   r0
+0001  37:5   RETURN    r0
+== 핸들러 f6 Child.update
+레지스터 1, 상수 0
+0000  44:14  LOADNIL   r0
+0001  44:14  RETURN    r0
+== 스크립트 Base
+이벤트 0 Hit(int)
+이벤트 1 Died()
+모든 상태 update f3 on Hit f1 on Died f2
+상태 0 Idle (initial) enter - exit - update -
+상태 1 Guard enter - exit - update -
+== 스크립트 Child
+이벤트 0 Hit(int)
+이벤트 1 Died()
+모든 상태 update f6 on Hit f4 on Died f5
+상태 0 Idle enter - exit - update -
+상태 1 Guard (initial) enter - exit - update -

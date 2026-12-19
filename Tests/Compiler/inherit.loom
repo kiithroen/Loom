@@ -1,10 +1,10 @@
-// 상속: 컴파일러가 조상부터 펼친다. 같은 이름의 필드는 초기값만 바꾸고 자리는 조상의 것이다.
-// 상태·함수·스크립트 바로 아래의 핸들러는 통째로 덮어쓴다. 조상의 핸들러는 자손의 것으로 다시 컴파일한다(go·필드·함수가 자손 것을 가리킨다).
+// 상속: 컴파일러가 조상부터 펼친다. override 한 필드는 초기값만 바꾸고 자리는 조상의 것이다.
+// 상태·함수·스크립트 바로 아래의 핸들러는 override 로 통째로 바꾼다. 조상의 핸들러는 자손의 것으로 다시 컴파일한다(go·필드·함수가 자손 것을 가리킨다).
 // 어느 층이 initial 을 적으면 그 층의 것이 처음 상태다
 script Base {
     int hp = 3;
-    int stun = 5;
-    void Cry() { print("base"); }
+    public int stun = 5;
+    public void Cry() { print("base"); }
     on Hit(int damage) { go Stagger; }
     on Died { go Dead; }
     initial state Idle { }
@@ -20,13 +20,27 @@ script Base {
     }
 }
 script Child : Base {
-    int stun = 2;
+    override int stun = 2;
     int extra = 1;
-    void Cry() { print("child"); }
-    state Idle {
+    override void Cry() { print("child"); }
+    override state Idle {
         enter { print(extra); }
     }
 }
 script Grand : Child {
     initial state Rest { }
+}
+---
+// 스크립트 바로 아래의 on·update 와 처음 상태도 override 로 바꾼다. override initial state 는 조상의 상태를 바꾸면서 처음 상태로 삼는다
+script Base {
+    on Hit(int damage) { }
+    on Died { }
+    update { }
+    initial state Idle { }
+    state Guard { }
+}
+script Child : Base {
+    override on Hit(int damage) { go Guard; }
+    override update { }
+    override initial state Guard { }
 }

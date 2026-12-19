@@ -11,7 +11,7 @@
 
 - 주석은 `//` 와 `/* … */` 다. 이름은 영문자·`_` 로 시작하고 영문자·숫자·`_` 가 이어진다(한글은 문자열·주석 안에만)
 - 리터럴: 정수 `42`, 실수 `3.25`(점 뒤에 숫자가 있어야 한다. `7.` 은 정수와 점), 초 `0.5s`·`2s`, 문자열 `"…"`(한 줄, 이스케이프 `\n` `\t` `\"` `\\`), `true` `false` `nil` `self`. 숫자 뒤에 글자가 붙으면(`3sec`) 오류다
-- 키워드: `namespace` `private` `script` `enum` `record` `state` `initial` `enter` `update` `exit` `on` `ignore` `track` `signal` `emit` `wait` `until` `watch` `defer` `go` `const` `var` `int` `float` `bool` `string` `object` `vec2` `vec3` `vec4` `quat` `color` `void` `if` `else` `while` `for` `switch` `case` `default` `return` `break` `continue` `true` `false` `nil` `self`
+- 키워드: `namespace` `private` `public` `override` `script` `enum` `record` `state` `initial` `enter` `update` `exit` `on` `ignore` `track` `signal` `emit` `wait` `until` `watch` `defer` `go` `const` `var` `int` `float` `bool` `string` `object` `vec2` `vec3` `vec4` `quat` `color` `void` `if` `else` `while` `for` `switch` `case` `default` `return` `break` `continue` `true` `false` `nil` `self`
 
 ## 타입과 값
 
@@ -90,7 +90,7 @@ int Total(Step[] steps) {
 여러 `.loom` 을 모듈 하나로 컴파일한다. 맨 바깥 함수·스크립트·enum·record·상수는 기본적으로 전역 이름 공간을 함께 써서 파일과 순서에 상관없이 부르고, 겹치면 오류다(다른 명명된 파일과 겹치면 먼저 정의된 파일과 줄을 함께 보인다). 맨 바깥 문장은 입력 순서대로 이어 `main` 이 된다. 게임은 폴더의 파일을 이름 오름차순으로 넣는다(`ScriptRuntime::LoadDirectory`). 모드 폴더를 얹으면 같은 상대 경로의 파일은 모드 파일로 바뀐다([`framework.md`](framework.md) "모드").
 
 - **`namespace 이름;`**: 파일 맨 앞에서 한 번 선언한다. 이름은 점 없는 이름 하나다(중첩 네임스페이스는 없다). 그 파일의 공용 맨 바깥 선언은 `이름.심볼` 로 격리된다. 같은 네임스페이스 안에서는 접두사 없이 쓰고, 바깥 파일·호스트에서는 `이름.심볼`(`이름.Enum.Member`, `이름.Record` 타입, `script Child : 이름.Base`)로 참조한다.
-- **`private`**: 맨 바깥 선언(`script`·함수·`const`·`const[]`·`enum`·`record`) 앞에 붙이면 그 파일 안에서만 보인다. 다른 파일의 전역·`private` 선언과 이름이 겹쳐도 충돌하지 않는다. 호스트 함수·enum 이름은 `private` 나 네임스페이스 안에서도 선언할 수 없다. 스크립트 멤버에도 붙인다("스크립트와 상태"). 그 밖의 자리(상태, 핸들러, `ignore`, 상태 안, enum 멤버, record 필드, 함수 안)에 쓰면 오류 하나를 내고 `private` 만 건너뛴다.
+- **`private`·`public`**: 맨 바깥 선언(`script`·함수·`const`·`const[]`·`enum`·`record`)은 기본이 전역이고, 앞에 `private` 를 붙이면 그 파일 안에서만 보인다. 다른 파일의 전역·`private` 선언과 이름이 겹쳐도 충돌하지 않는다. 호스트 함수·enum 이름은 `private` 나 네임스페이스 안에서도 선언할 수 없다. `public` 을 적으면 기본과 같은 뜻이다. 스크립트 멤버는 기본이 반대다("스크립트와 상태"). 두 낱말을 함께 적거나 그 밖의 자리(`namespace`, 맨 바깥 변수, 상태, 핸들러, `ignore`, 상태 안, enum 멤버, record 필드, 함수 안)에 쓰면 오류다.
 
 ## 스크립트와 상태
 
@@ -115,7 +115,7 @@ script Enemy {
 - **스크립트**는 맨 바깥에만 선언한다. 멤버는 필드, 상수, 함수, 시그널, 모든 상태에 붙는 핸들러, 상태다. 상태가 있으면 `initial` 이 꼭 하나다
 - **필드**는 인스턴스마다 따로 있고 그 인스턴스의 핸들러·트랙·함수가 함께 쓴다. 타입을 적고(`var` 불가) 초기값은 상수 식이다(호스트가 덮어쓸 수 있다). 지역 변수·인자는 필드 이름과 겹칠 수 없다
 - **스크립트 함수**는 그 스크립트 안에서만 보이고 부른 트랙에서 돈다. `go`, `emit`, `self`, `state == 상태`·`state != 상태` 는 스크립트 안(핸들러·트랙 블록·스크립트 함수)에서만 쓴다
-- **`private` 멤버**: 스크립트 바로 아래의 필드·함수·`const`·`const[]`·시그널 앞에 붙이면 그 스크립트 본문(필드 초기값, 함수, 핸들러, 상태, 트랙 블록)에서만 보인다. 자손에게는 보이지 않고 덮어쓰이지도 않는다("상속"). 호스트도 소스의 이름으로 찾지 못한다(`FindField`·`FindConstant`·`GetField`·생성할 때 필드 지정). 상태·핸들러에는 붙이지 않는다. 기본은 공용이다
+- **멤버의 공개 범위**: 스크립트 바로 아래의 필드·함수·`const`·`const[]`·시그널은 기본이 private 다. 그 스크립트 본문(필드 초기값, 함수, 핸들러, 상태, 트랙 블록)에서만 보이고, 자손에게는 보이지 않으며 자손이 바꿀 수도 없다("상속"). 호스트도 소스의 이름으로 찾지 못한다(`FindField`·`FindConstant`·`GetField`·생성할 때 필드 지정). 앞에 `public` 을 붙이면 공용 멤버다. 자손이 보고 바꿀 수 있고 호스트가 이름으로 찾는다. `private` 를 적으면 기본과 같은 뜻이다. 상태·핸들러에는 공개 범위를 붙이지 않는다
 
 | 핸들러 | 도는 때 | 기다리기·`track` | `go` |
 |---|---|---|---|
@@ -147,34 +147,37 @@ script Enemy {
 
 ```
 script Mob {
-    int stun = 0.8s;
+    public int stun = 0.8s;
     on Hit(int damage) { go Stagger; }
     initial state Chase { }
     state Stagger { enter { wait stun; go Chase; } }
 }
 script Slime : Mob {
-    int stun = 0.9s;                             // 초기값만 바꾼다
-    state Chase { update { print("추격"); } }    // 상태를 통째로 바꾼다
+    override int stun = 0.9s;                             // 초기값만 바꾼다
+    override state Chase { update { print("추격"); } }    // 상태를 통째로 바꾼다
 }
 ```
 
 - **컴파일 타임에 펼친다.** 뿌리 조상부터 멤버를 겹쳐 보통 스크립트 하나가 되고 실행 중에는 상속을 모른다. 조상은 파일·순서와 상관없이 이름으로 찾고, 상속이 돌면 오류다
-- **같은 자리면 덮어쓴다.** 필드·함수·상태는 이름, 스크립트 바로 아래 `update`·`on` 은 종류(와 이벤트 이름)가 자리다. 필드 타입과 함수 시그니처는 같아야 하고, 상태와 핸들러는 통째로 바뀐다. 시그널·상수 이름이 겹치면 오류다
+- **조상의 자리는 `override` 로 바꾼다.** 자리는 공용 필드·공용 함수·상태의 이름과, 스크립트 바로 아래 `update`·`on` 의 종류(와 이벤트 이름)다. 필드는 초기값을 바꾸고 타입이 같아야 한다. 함수는 시그니처가 같아야 한다. 상태와 핸들러는 통째로 바뀐다
+- **`override` 는 빠뜨려도, 대상이 없어도 오류다.** 조상의 자리를 `override` 없이 다시 선언하면 오류다(`public` 을 적어도 같다). `override` 를 적었는데 펼친 조상에 그 자리가 없어도 오류다(조상이 없는 스크립트 포함). 이름이 비슷한 자리, 같은 이름의 private 멤버나 다른 종류의 공용 멤버가 조상에 있으면 메시지에 함께 보인다
+- `override` 한 멤버의 공개 범위는 바꾸는 대상을 따른다. `public`·`private` 를 함께 적지 않는다. 처음 상태를 바꿀 때는 `override initial state 이름` 순서로 적는다
+- **상수와 시그널은 바꿀 수 없다.** `override const`·`override signal` 은 없다. 조상의 공용 멤버(필드·함수·상수·시그널)와 이름이 같은 멤버는 위의 `override` 말고는 선언할 수 없다
 - 조상의 핸들러·함수는 자손마다 다시 컴파일되어 `go`·필드·함수 호출이 자손의 것을 가리킨다
-- **`private` 멤버는 자리를 나누지 않는다.** 조상의 코드는 자손마다 다시 컴파일되어도 늘 자기 `private` 멤버를 가리킨다. 자손 코드에서 그 이름은 자손의 멤버이거나 모르는 이름이다. 자손이 같은 이름(타입·시그니처 상관없이)을 선언하면 덮어쓰지 않는 따로 된 멤버다. 조상의 공용 필드·함수·상수·시그널과 같은 이름을 자손이 `private` 로 선언하면 오류다(조상 스크립트를 보인다)
+- **private 멤버는 자리가 아니다.** 조상의 코드는 자손마다 다시 컴파일되어도 늘 자기 private 멤버를 가리킨다. 자손 코드에서 그 이름은 자손의 멤버이거나 모르는 이름이다. 자손이 같은 이름(타입·시그니처 상관없이)을 선언하면 조상의 것과 따로 있는 멤버다
 
 ```
 script Mob {
-    private int _count = 0;
-    private void Step() { _count += 1; }
+    int _count = 0;
+    void Step() { _count += 1; }
     initial state Run { enter { Step(); Step(); print(_count); } }  // 어느 자손에서든 Mob 의 _count·Step
 }
 script ModSlime : Mob {
     int _count = 100;                     // Mob 의 _count 와 따로 있다
-    void Step() { print("도우미"); }       // Mob 의 Step 을 덮어쓰지 않는다
+    void Step() { print("도우미"); }       // Mob 의 Step 과 따로 있다
 }
 ```
-- 처음 상태는 `initial` 을 적은 가장 아래 층의 것이다. 적지 않은 층은 조상의 처음 상태 자리를 물려받는다(덮어써도 그 자리다)
+- 처음 상태는 `initial` 을 적은 가장 아래 층의 것이다. 적지 않은 층은 조상의 처음 상태 자리를 물려받는다(그 상태를 바꿔도 그 자리다)
 
 ## 트랙과 시간
 

@@ -1,18 +1,18 @@
 // 기본 근접 적 AI (순찰 -> 추적 -> 근접 공격, 피격 경직 및 패링 기절 포함)
 script Enemy : Mob
 {
-    float _aggroRange = 88.0;
+    public float _aggroRange = 88.0;
     float _leashRange = 136.0;
     float _attackRange = 22.4;
     float _reachMargin = 6.4;  // 사거리에 들어와 공격할 때 판정 사거리에 더하는 여유
-    int _telegraphTicks = 0.4s;
+    public int _telegraphTicks = 0.4s;
     int _recoveryTicks = 0.5s;
-    float _patrolSpeed = 35.2;
+    public float _patrolSpeed = 35.2;
     float _chaseSpeed = 57.6;
     int _patrolPauseTicks = 0.4s;  // 순찰 지점에 닿을 때마다 쉬는 틱
-    vec2 _patrolA = vec2(184.0, 56.0);
-    vec2 _patrolB = vec2(184.0, 136.0);
-    object _ally = nil;
+    public vec2 _patrolA = vec2(184.0, 56.0);
+    public vec2 _patrolB = vec2(184.0, 136.0);
+    public object _ally = nil;
 
     // 두 지점을 오가며 순찰하다가 플레이어가 경계 범위에 들거나 아군의 경보를 받으면 추적한다
     initial state Patrol
@@ -44,7 +44,7 @@ script Enemy : Mob
     }
 
     // 추적 시작 때 짝 적에게 경보를 보낸다. 사거리 안이면 공격, 추격 한계를 넘으면 순찰로 돌아간다
-    state Chase
+    override state Chase
     {
         enter
         {

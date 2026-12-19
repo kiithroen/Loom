@@ -2,7 +2,7 @@
   "name": "loom-lang",
   "displayName": "Loom Script",
   "description": "Loom 게임 스크립트 언어 지원: 문법 강조, 자동완성, 정의로 이동, 호버, 진단",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "publisher": "local",
   "engines": {
     "vscode": "^1.82.0"

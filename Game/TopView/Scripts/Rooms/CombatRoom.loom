@@ -1,19 +1,19 @@
 // 전투 방 진입 시 문을 잠그고 적을 스폰한 뒤 전멸 시 문을 열고 보상을 놓는다. 보스 방(BossRoom)이 상속해 스폰과 보상만 바꾼다
 script CombatRoom
 {
-    private const int RELIC_CHOICES = 2;  // 보상 방에 놓는 유물 받침대 수(택1)
+    const int RELIC_CHOICES = 2;  // 보상 방에 놓는 유물 받침대 수(택1)
 
-    int _spawnDelayTicks = 0.25s;  // 문을 잠근 뒤 적을 부르기까지
-    int _clearDelayTicks = 0.2s;  // 전멸한 뒤 문을 열기까지
+    public int _spawnDelayTicks = 0.25s;  // 문을 잠근 뒤 적을 부르기까지
+    public int _clearDelayTicks = 0.2s;  // 전멸한 뒤 문을 열기까지
     float _damagedHeartChance = 0.5;  // 이 방에서 맞았어도 하트를 놓을 확률. 노히트면 반드시 놓는다
 
-    void SpawnEnemies()
+    public void SpawnEnemies()
     {
         SpawnRoomEnemies();
     }
 
     // 보상 방이면 유물 택1 받침대를, 아니면 하트(체력이 가득 차 있으면 파란 하트)를 방 가운데에 놓는다
-    void GrantReward()
+    public void GrantReward()
     {
         if (IsRewardRoom())
         {

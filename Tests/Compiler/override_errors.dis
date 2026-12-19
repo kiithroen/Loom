@@ -1,0 +1,35 @@
+오류 12:9 조상 Mob 의 필드를 바꾸려면 override 를 붙인다: stun
+오류 13:17 조상 Mob 의 함수를 바꾸려면 override 를 붙인다: Cry
+오류 14:16 조상 Mob 의 필드를 바꾸려면 override 를 붙인다: speed
+오류 15:5 조상 Mob 의 핸들러를 바꾸려면 override 를 붙인다: on Hit
+오류 16:5 조상 Mob 의 핸들러를 바꾸려면 override 를 붙인다: update
+오류 17:11 조상 Mob 의 상태를 바꾸려면 override 를 붙인다: Stagger
+오류 18:19 조상 Mob 의 상태를 바꾸려면 override 를 붙인다: Chase
+---
+오류 33:18 override 로 바꿀 조상의 필드가 없다: maxHP (비슷한 이름: maxHp)
+오류 34:19 override 로 바꿀 조상의 함수가 없다: OnStager (비슷한 이름: OnStagger)
+오류 35:18 override 로 바꿀 조상의 필드가 없다: _count (조상 Mob 에 같은 이름의 private 멤버가 있다. public 이어야 바꿀 수 있다)
+오류 36:19 override 로 바꿀 조상의 함수가 없다: Step (조상 Mob 에 같은 이름의 private 멤버가 있다. public 이어야 바꿀 수 있다)
+오류 37:19 override 로 바꿀 조상의 함수가 없다: maxHp (조상 Mob 에 같은 이름의 공용 필드가 있다)
+오류 38:18 override 로 바꿀 조상의 필드가 없다: LIMIT (조상 Mob 에 같은 이름의 공용 상수가 있다)
+오류 39:18 override 로 바꿀 조상의 필드가 없다: fresh
+오류 40:14 override 로 바꿀 조상의 핸들러가 없다: on Hitt (비슷한 이름: on Hit)
+오류 41:14 override 로 바꿀 조상의 핸들러가 없다: update
+오류 42:20 override 로 바꿀 조상의 상태가 없다: Chace (비슷한 이름: Chase)
+오류 43:20 override 로 바꿀 조상의 상태가 없다: Rest
+---
+오류 48:18 조상이 없는 스크립트에서는 override 를 쓸 수 없다: x
+오류 49:19 조상이 없는 스크립트에서는 override 를 쓸 수 없다: F
+오류 50:14 조상이 없는 스크립트에서는 override 를 쓸 수 없다: on Hit
+오류 51:14 조상이 없는 스크립트에서는 override 를 쓸 수 없다: update
+오류 52:28 조상이 없는 스크립트에서는 override 를 쓸 수 없다: A
+---
+오류 64:18 이미 있는 이름이다: stun
+오류 66:14 이미 있는 핸들러다: update
+오류 68:20 이미 있는 상태다: Chase
+오류 71:20 필드 stun 의 타입이 상속한 것과 다르다
+오류 72:18 함수 Cry 의 인자·반환 타입이 상속한 것과 다르다
+---
+오류 82:19 조상 Mob 의 상태를 바꾸려면 override 를 붙인다: Chase
+오류 85:9 조상 Slime 의 필드를 바꾸려면 override 를 붙인다: stun
+오류 86:11 조상 Slime 의 상태를 바꾸려면 override 를 붙인다: Chase

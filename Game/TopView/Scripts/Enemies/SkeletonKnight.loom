@@ -4,12 +4,12 @@ script SkeletonKnight : Mob
     float _attackRange = 26.4;
     float _slashMargin = 8.0;  // 일반 베기 판정 사거리에 더하는 여유
     float _slamMargin = 9.6;  // 내려찍기 판정 사거리에 더하는 여유
-    int _staggerTicks = 0.15s;
-    int _attackIndex = 0;
-    object _ally = nil;
+    override int _staggerTicks = 0.15s;
+    public int _attackIndex = 0;
+    public object _ally = nil;
 
     // 사거리 안에 들면 공격 순번에 따라 일반 베기와 내려찍기를 번갈아 쓰고(짝수 순번이 일반 베기), 밖이면 추적한다
-    initial state Chase
+    override initial state Chase
     {
         update
         {

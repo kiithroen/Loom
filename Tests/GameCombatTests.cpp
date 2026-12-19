@@ -206,11 +206,11 @@ static bool TestGameEnemyScript(std::string& reason) {
     game::World randomWorld;
     const char* randomSource = R"(
 script Enemy {
-    vec2 _patrolA;
-    vec2 _patrolB;
-    float _patrolSpeed = 16.0;
-    float _aggroRange = 16.0;
-    object _ally;
+    public vec2 _patrolA;
+    public vec2 _patrolB;
+    public float _patrolSpeed = 16.0;
+    public float _aggroRange = 16.0;
+    public object _ally;
     initial state A {
         enter { Log("{0}", Random()); }
     }
@@ -244,7 +244,7 @@ script Enemy {
     initial state Idle { }
 }
 script NilSafe {
-    object _ally = nil;
+    public object _ally = nil;
     initial state S {
         enter {
             if (_ally.IsAlive) {
@@ -258,7 +258,7 @@ script NilSafe {
     }
 }
 script NilBadHp {
-    object _ally = nil;
+    public object _ally = nil;
     initial state S {
         enter {
             int h = _ally.Hp;
@@ -267,7 +267,7 @@ script NilBadHp {
     }
 }
 script NilBadPos {
-    object _ally = nil;
+    public object _ally = nil;
     initial state S {
         enter {
             vec2 p = _ally.Pos;
@@ -1546,8 +1546,8 @@ bool TestGameEnemyFieldCheck(std::string& reason) {
     const std::string probeSource = R"(
 script Enemy { initial state Idle { } }
 script Probe {
-    int _count = 1;
-    float _scale = 1.0;
+    public int _count = 1;
+    public float _scale = 1.0;
     initial state Idle { }
 }
 )";

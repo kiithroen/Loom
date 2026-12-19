@@ -1,9 +1,9 @@
 // 2층 보스(수렁 히드라): 물 위를 자유롭게 이동하며 탄막·졸개 소환·전방위 탄막을 구사한다
 script MireHydra : Boss
 {
-    string _enrageMsg = "Mire Hydra unleashes the bog!";
-    string _staggerMsg = "Mire Hydra staggered!";
-    string _pillarCrashMsg = "Mire Hydra crashed into a pillar!";
+    override string _enrageMsg = "Mire Hydra unleashes the bog!";
+    override string _staggerMsg = "Mire Hydra staggered!";
+    override string _pillarCrashMsg = "Mire Hydra crashed into a pillar!";
     int _dashTicks = 0.35s;
     float _meleeRange = 40.0;  // 이보다 가까우면 이 사거리로 벤다
     float _spreadRange = 86.4;  // 이보다 가까우면 부채꼴 탄, 멀면 돌진
@@ -11,7 +11,7 @@ script MireHydra : Boss
     int _minionCap = 3;  // 보스를 포함해 방에 살아 있는 적이 이보다 적을 때만 졸개를 부른다
 
     // 1페이즈: 거리별로 근접 베기, 부채꼴 탄, 돌진을 고른다
-    void RunPhase1()
+    override void RunPhase1()
     {
         while (true)
         {
@@ -37,7 +37,7 @@ script MireHydra : Boss
     }
 
     // 2페이즈 돌진 트랙: 추적 후 패링 불가 돌진
-    void Phase2Assault()
+    override void Phase2Assault()
     {
         ChaseFor(16, self.Speed + 6.4);
         Telegraph(0.45s, true);
@@ -46,7 +46,7 @@ script MireHydra : Boss
     }
 
     // 2페이즈 탄막 트랙: 전방위 탄막과 졸개 소환(동시 수 제한)
-    void Phase2Barrage()
+    override void Phase2Barrage()
     {
         wait 0.4s;
         FireRing(8, _shotSpeed, _shotDamage, 0.0);

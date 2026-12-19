@@ -9,7 +9,7 @@ script SporeMage : Mob
     float _spreadDeg = 28.0;
 
     // 너무 가까우면 물러나고 멀면 다가가며, 적정 거리 안이거나 플레이어와 겹치면 사격 상태로 넘어간다
-    initial state Chase
+    override initial state Chase
     {
         update
         {

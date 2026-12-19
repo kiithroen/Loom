@@ -3,10 +3,10 @@
 0001  2:1    RETURN    r0
 == 핸들러 f1 Target.Alive.on Hit
 레지스터 3, 상수 1
-0000  6:16   GETF      r1 0        ; hp
+0000  6:16   GETF      r1 0        ; __private#Target#hp
 0001  6:16   SUBI      r1 r1 r0
-0002  6:16   SETF      0 r1        ; hp
-0003  7:17   GETF      r1 0        ; hp
+0002  6:16   SETF      0 r1        ; __private#Target#hp
+0003  7:17   GETF      r1 0        ; __private#Target#hp
 0004  7:23   LOADK     r2 k0       ; 0
 0005  7:20   LEI       r1 r1 r2
 0006  7:20   JMPF      r1 -> 0008
@@ -34,7 +34,7 @@
 0002  15:9   LOADNIL   r1
 0003  15:9   RETURN    r1
 == 스크립트 Target
-필드 0 int hp = 10
+필드 0 int __private#Target#hp = 10
 이벤트 0 Hit(int)
 이벤트 1 Heal(float)
 상태 0 Alive (initial) enter - exit - update - on Hit f1 on Heal f3

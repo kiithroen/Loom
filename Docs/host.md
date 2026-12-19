@@ -10,6 +10,7 @@
 - `Host` 는 `HostFunction`(이름, 인자·반환 타입, 콜백) 목록이다. 컴파일러는 이름과 타입을 보고, VM 은 번호(건 순서, 65536 개까지)로 부른다([`vm.md`](vm.md))
 - 컴파일할 때와 돌릴 때 같은 `Host` 를 쓴다. 스케줄러는 모듈에 담긴 표시 이름·시그니처(`Host::Signature`)를 돌리는 호스트와 맞춰 보고(`CheckHost`) 다르면 거부한다
 - 호스트 함수는 프레임을 쌓지 않고 그 자리에서 끝난다. 콜백 안에서 부른 인스턴스를 Despawn 해도 되고, 그러면 VM 이 그 트랙을 끝낸다
+- 호스트가 스크립트 멤버를 소스의 이름으로 다루는 길(필드의 `FieldInit`·`GetField`·`SetField`·`ScriptInfo::FindField`, 상수의 `ScriptInfo::FindConstant`)은 `public` 멤버만 찾는다. 스크립트 멤버는 기본이 private 이고 내부 이름으로 들어간다([`language.md`](language.md) "스크립트와 상태", [`vm.md`](vm.md) "인스턴스와 상태 전환"). 데이터 파일이 이름으로 덮어쓰는 필드도 같다
 
 ## 거는 법
 

@@ -4,3 +4,12 @@
 [2] string "idle"
 [4] string "쓰러졌다"
 [6] 끝
+---
+[0] string "base idle"
+[0] string "child guard"
+[1] base 맞았다 1
+[1] child 맞았다 3
+[1] poke 3
+[3] child 맞았다 1
+[3] string "dead"
+[4] 끝

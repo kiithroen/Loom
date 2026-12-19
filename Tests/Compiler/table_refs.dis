@@ -93,16 +93,16 @@ a2 int P2[1] = {2}
 0001  45:1   RETURN    r0
 == 핸들러 f1 S.Idle.enter
 레지스터 2, 상수 1
-0000  49:19  GETF      r0 0        ; pattern
+0000  49:19  GETF      r0 0        ; __private#S#pattern
 0001  49:27  LOADK     r1 k0       ; 1
 0002  49:26  INDEX     r0 r0 r1
 0003  49:18  CALLHOST  r0 h80      ; print
 0004  50:23  LOADK     r0 k0       ; 1
-0005  50:21  SETF      0 r0        ; pattern
+0005  50:21  SETF      0 r0        ; __private#S#pattern
 0006  48:9   LOADNIL   r0
 0007  48:9   RETURN    r0
 == 스크립트 S
-필드 0 int pattern = 0
+필드 0 int __private#S#pattern = 0
 상태 0 Idle (initial) enter f1 exit - update -
 == 상수 배열
 a0 int A[2] = {1, 2}

@@ -8,8 +8,8 @@
 (record Step (int power))
 오류 7:15 private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
 (script Mob
-  (private int hp 3)
-  (private func void Heal
+  (int hp 3)
+  (func void Heal
     (block
       (+= hp 1)))
   (state Idle initial
@@ -19,20 +19,20 @@
 오류 14:5 private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
 ok
 (script Slime
-  (private const int MAX 5)
-  (private const-array int ROWS 1 MAX)
-  (private signal Ready)
-  (private Step NEXT)
+  (const int MAX 5)
+  (const-array int ROWS 1 MAX)
+  (signal Ready)
+  (Step NEXT)
   (update
     (block))
   (on Hit
     (block))
   (state Idle initial)
-  (private int twice))
+  (int twice))
 오류 22:5 private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
 오류 23:5 private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
 오류 24:5 private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
-오류 25:5 private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다
+오류 25:13 공개 범위는 public·private 가운데 하나만 적는다
 (func void F
   (block
     (int x 1)))

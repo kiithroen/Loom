@@ -16,34 +16,34 @@ record Swing
 
 script Player
 {
-    private const int INPUT_BUFFER_TICKS = 8;  // 바로 처리할 수 없는 입력을 버퍼에 남겨 두는 틱 수
-    private const float GUARD_MOVE_SCALE = 0.5;
-    private const Swing BASIC_SWING = {
+    const int INPUT_BUFFER_TICKS = 8;  // 바로 처리할 수 없는 입력을 버퍼에 남겨 두는 틱 수
+    const float GUARD_MOVE_SCALE = 0.5;
+    const Swing BASIC_SWING = {
         moveScale = 1.0, ticks = 10, forwardOffset = 7.2, range = 25.6, halfWidth = 14.4,
         damageBonus = 0, knockbackScale = 1.0, lungeTicks = 4, lungeSpeed = 104.0
     };
 
-    private bool _guardHeld = false;
-    private int _attackBuffer = 0;
-    private int _rollBuffer = 0;
-    private int _guardBuffer = 0;
+    bool _guardHeld = false;
+    int _attackBuffer = 0;
+    int _rollBuffer = 0;
+    int _guardBuffer = 0;
 
     // 이동 배율과 바라보기 고정을 함께 정한다
-    private void SetMove(float scale, bool lockFacing)
+    void SetMove(float scale, bool lockFacing)
     {
         SetMoveScale(scale);
         SetLockFacing(lockFacing);
     }
 
     // 휘두르기를 연다: 바라보기를 고정하고 무기 쿨타임과 연출 길이 ticks 로 공격을 시작한다
-    void BeginSwing(float moveScale, int ticks)
+    public void BeginSwing(float moveScale, int ticks)
     {
         SetMove(moveScale, true);
         PlayerBeginAttack(WeaponCooldownTicks(), ticks);
     }
 
     // 근접 휘두르기 한 번: 휘두르기를 열고 판정 상자를 연 뒤 다 휘두를 때까지 기다린다
-    void MeleeSwing(Swing s)
+    public void MeleeSwing(Swing s)
     {
         BeginSwing(s.moveScale, s.ticks);
         PlayerMeleeBox(s.forwardOffset, s.range, s.halfWidth, s.damageBonus, s.knockbackScale, s.lungeTicks, s.lungeSpeed);
@@ -51,7 +51,7 @@ script Player
     }
 
     // 휘두른 뒤 A 를 누르고 있으면 차지로 간다
-    void ChargeIfHeld()
+    public void ChargeIfHeld()
     {
         if (IsAttackHeld())
         {
@@ -60,7 +60,7 @@ script Player
     }
 
     // 후딜 구간: 바라보기를 풀고 ticks 동안 머문 뒤 Idle 로 돌아간다. 그동안의 입력은 그 상태의 핸들러가 받는다
-    void Recovery(float moveScale, int ticks)
+    public void Recovery(float moveScale, int ticks)
     {
         SetMove(moveScale, false);
         wait ticks;
@@ -68,13 +68,13 @@ script Player
     }
 
     // 공격을 시작한다. 무기 스크립트가 덮어써 콤보 다음 타로 잇는다
-    void StartAttack()
+    public void StartAttack()
     {
         go Attack;
     }
 
     // 공격할 수 있을 때 부른다. 근처 상호작용(줍기·계단·상점)이 있으면 그것을 하고, 없으면 공격을 시작한다
-    private void AttackOrInteract()
+    void AttackOrInteract()
     {
         _attackBuffer = 0;
         if (!TryPlayerInteract())
@@ -84,7 +84,7 @@ script Player
     }
 
     // 공격 입력을 바로 쓸 수 있으면 쓰고, 아니면 버퍼에 남긴다
-    void TryAttack()
+    public void TryAttack()
     {
         if (CanAttack())
         {
@@ -96,7 +96,7 @@ script Player
         }
     }
 
-    void TrySkill()
+    public void TrySkill()
     {
         if (CanPlayerSkill())
         {
@@ -104,32 +104,32 @@ script Player
         }
     }
 
-    private void RollNow()
+    void RollNow()
     {
         _rollBuffer = 0;
         go Roll;
     }
 
-    private void BufferRoll()
+    void BufferRoll()
     {
         _rollBuffer = INPUT_BUFFER_TICKS;
     }
 
-    void GuardNow()
+    public void GuardNow()
     {
         _guardHeld = true;
         _guardBuffer = 0;
         go Guard;
     }
 
-    private void BufferGuard()
+    void BufferGuard()
     {
         _guardHeld = true;
         _guardBuffer = INPUT_BUFFER_TICKS;
     }
 
     // 버퍼에 남은 입력을 지금 쓸 수 있으면 쓴다
-    private void RetryRoll()
+    void RetryRoll()
     {
         if (_rollBuffer > 0 && CanRoll())
         {
@@ -137,7 +137,7 @@ script Player
         }
     }
 
-    private void RetryAttack()
+    void RetryAttack()
     {
         if (_attackBuffer > 0 && CanAttack())
         {
@@ -145,7 +145,7 @@ script Player
         }
     }
 
-    private void RetryGuard()
+    void RetryGuard()
     {
         if (_guardBuffer > 0 && _guardHeld)
         {
@@ -155,7 +155,7 @@ script Player
     }
 
     // 쉬는 상태(Idle·콤보 후딜)의 update: 가드 스태미나를 채우고 버퍼에 남은 구르기·공격·가드를 이 순서로 다시 시도한다
-    void PollBufferedInput()
+    public void PollBufferedInput()
     {
         RegenGuardStamina();
         RetryRoll();

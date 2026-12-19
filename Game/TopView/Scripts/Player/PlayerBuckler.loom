@@ -7,7 +7,7 @@ script PlayerBuckler : Player
     };
 
     // 좁고 짧은 상자로 한 번 찌른다
-    state Attack
+    override state Attack
     {
         enter
         {

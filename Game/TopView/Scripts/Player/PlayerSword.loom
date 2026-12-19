@@ -13,7 +13,7 @@ script PlayerSword : Player
     };
 
     // 후딜 구간에 누르면 다음 타로 잇고, 그 밖에서는 1타부터 시작한다
-    void StartAttack()
+    override void StartAttack()
     {
         if (state == Slash1End)
         {
@@ -27,7 +27,7 @@ script PlayerSword : Player
     }
 
     // 콤보 진입점. 항상 1타부터 시작한다
-    state Attack
+    override state Attack
     {
         enter
         {

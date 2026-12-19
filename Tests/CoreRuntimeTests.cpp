@@ -234,7 +234,7 @@ static bool TestPrivateScriptDisplayName(std::string& reason) {
     const char* src = R"(
 private const int[] TABLE = { 1 };
 private script Helper {
-    int hp = 1;
+    public int hp = 1;
     initial state Idle {
         enter {
             go Boom;
@@ -300,12 +300,12 @@ private script Helper {
 static bool TestPrivateScriptMembers(std::string& reason) {
     const std::string mob = R"(
 script Mob {
-    private int _count = 0;
-    private const int LIMIT = 2;
-    private signal Ready;
-    int shown = -1;
-    private void Step() { _count += 1; }
-    private void Nap() { wait 1; }
+    int _count = 0;
+    const int LIMIT = 2;
+    signal Ready;
+    public int shown = -1;
+    void Step() { _count += 1; }
+    void Nap() { wait 1; }
     initial state Run {
         enter {
             track { wait Ready; shown = _count; }
@@ -320,8 +320,8 @@ script Mob {
 )";
     const std::string slime = R"(
 script Slime : Mob {
-    int _count = 100;
-    const int LIMIT = 7;
+    public int _count = 100;
+    public const int LIMIT = 7;
     void Step() { _count = 0; }
 }
 )";
@@ -435,7 +435,7 @@ script Slime : Mob {
 static bool TestCoreTraceAndInspector(std::string& reason) {
     const char* src = R"(
 script Worker {
-    signal Ready;
+    public signal Ready;
     initial state Idle {
         enter {
             track {
@@ -869,11 +869,11 @@ static bool TestSpawnScriptFields(std::string& reason) {
 
     const char* source = R"(
 script Unit {
-    int hp = 10;
-    float speed = 1.5;
-    bool elite = false;
-    string tag = "none";
-    vec2 home = vec2(0, 0);
+    public int hp = 10;
+    public float speed = 1.5;
+    public bool elite = false;
+    public string tag = "none";
+    public vec2 home = vec2(0, 0);
 
     initial state Idle {
         enter {
@@ -996,7 +996,7 @@ static bool TestObjectHandlesApi(std::string& reason) {
     loom::Host host;
     const char* source = R"(
 script Node {
-    object peer = nil;
+    public object peer = nil;
     initial state Idle {
         on Ping(object from) { }
     }
@@ -1075,7 +1075,7 @@ script Minion {
     }
 }
 script Boss {
-    object minion = nil;
+    public object minion = nil;
     int n = 41;
     initial state S {
         exit {
@@ -1183,11 +1183,11 @@ bool TestFieldAccess(std::string& reason) {
     loom::StringPool strings;
     const char* src = R"(
 script Actor {
-    int hp = 10;
-    float speed = 1.5;
-    string name = "hero";
-    vec2 pos = vec2(1, 2);
-    object target = nil;
+    public int hp = 10;
+    public float speed = 1.5;
+    public string name = "hero";
+    public vec2 pos = vec2(1, 2);
+    public object target = nil;
 
     initial state Idle {
         enter {
@@ -1306,7 +1306,7 @@ bool TestBindWait(std::string& reason) {
     loom::StringPool strings;
     const char* src = R"(
 script Worker {
-    int result = 0;
+    public int result = 0;
     initial state Run {
         enter {
             result = WaitZero(5);
@@ -1556,7 +1556,7 @@ static bool TestSchedulerScratchReuse(std::string& reason) {
         });
         const char* src = R"(
             script Worker {
-                int id = 0;
+                public int id = 0;
                 int step = 0;
                 initial state A {
                     update {
@@ -1755,7 +1755,7 @@ static bool TestNamespaceAndPrivate(std::string& reason) {
 
     const std::string baseSrc = R"(
 script BaseMob {
-    int hp = 10;
+    public int hp = 10;
     initial state Idle { }
 }
 private const int SECRET = 100;
@@ -1784,7 +1784,7 @@ private const int SECRET = 2;
 private int LocalMul(int x) { return x + SECRET; }
 int Compute() { return LocalMul(BONUS); }
 script Laser : ModA.Laser {
-    initial state Ready { }
+    override initial state Ready { }
 }
 )";
     const std::string mainSrc = R"(
@@ -2137,8 +2137,8 @@ namespace ModA;
 record Stat { int dmg; }
 const Stat DEF = { dmg = 5 };
 script Base {
-    Stat s = DEF;
-    void Use(Stat x) {}
+    public Stat s = DEF;
+    public void Use(Stat x) {}
     initial state Idle {}
 }
 )";
@@ -2147,15 +2147,15 @@ namespace ModB;
 record Stat { int dmg; }
 const Stat DEF_B = { dmg = 9 };
 script BadSub : ModA.Base {
-    Stat s = DEF_B;
-    initial state Idle {}
+    override Stat s = DEF_B;
+    override initial state Idle {}
 }
 )";
         const std::string goodSub = R"(
 script GoodSub : ModA.Base {
-    ModA.Stat s = ModA.DEF;
-    void Use(ModA.Stat x) {}
-    initial state Idle {}
+    override ModA.Stat s = ModA.DEF;
+    override void Use(ModA.Stat x) {}
+    override initial state Idle {}
 }
 )";
         loom::StringPool s1;

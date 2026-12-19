@@ -29,7 +29,7 @@ script Slash : RestartingSkill
         SetHitboxKnockback(cut, KNOCKBACK);
     }
 
-    initial state On
+    override initial state On
     {
         enter
         {

@@ -3,19 +3,19 @@
 script Player
 {
     // 착지·벽에 붙기 직전에 누른 점프를 누른 틱부터 이 틱 수 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
-    const int JUMP_BUFFER = 5;
+    public const int JUMP_BUFFER = 5;
     int _jumpUntil = 0;  // 기억한 점프 누름의 마감 틱. Now 가 이보다 작을 때만 쓴다
 
     // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 땅을 벗어난 것을 안 틱 다음부터 이 틱 수보다
     // 하나 적은 틱 동안이다. 뛰어서 땅을 떠났으면 주지 않고, Air 를 나가면(착지·벽 미끄럼·맞음) 버린다
-    const int COYOTE = 0.1s;
+    public const int COYOTE = 0.1s;
     int _coyoteUntil = 0;  // 코요테 시간의 마감 틱. Now 가 이보다 작을 때만 뛴다
     bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외)
 
     // 샷 키를 누르면 바로 일반 샷을 쏘고 누른 틱을 적는다. 누른 틱 수가 CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
     // 다 모은 채 떼면 차지샷이 나간다. 어느 상태에서나 쏘고 모은다
-    const int CHARGE_START = 0.25s;
-    const int CHARGE_FULL = 1.0s;
+    public const int CHARGE_START = 0.25s;
+    public const int CHARGE_FULL = 1.0s;
     int _shotPressedAt = -1;  // 샷 키를 누른 틱(Now). 떼고 있으면 -1
 
     // 기억해 둔 점프 누름이 있으면 써 버리고 참을 돌려준다

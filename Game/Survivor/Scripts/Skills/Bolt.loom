@@ -10,26 +10,26 @@ private record BoltLevel
 
 script Bolt
 {
-    private const BoltLevel[] LEVELS = {
+    const BoltLevel[] LEVELS = {
         { damage = 3, count = 1, pierce = 1, cooldown = 1.0s },
         { damage = 3, count = 2, pierce = 1, cooldown = 1.0s },
         { damage = 4, count = 2, pierce = 2, cooldown = 0.9s },
         { damage = 4, count = 3, pierce = 2, cooldown = 0.8s },
         { damage = 6, count = 3, pierce = 3, cooldown = 0.7s }
     };
-    private const float RANGE = 150.0;
-    private const float SPEED = 210.0;  // 초당 픽셀
-    private const float SIZE = 2.5;
-    private const int LIFE = 1.5s;
-    private const int GAP = 0.1s;  // 연사 간격
-    private const float KNOCKBACK = 60.0;  // 초당 픽셀
+    const float RANGE = 150.0;
+    const float SPEED = 210.0;  // 초당 픽셀
+    const float SIZE = 2.5;
+    const int LIFE = 1.5s;
+    const int GAP = 0.1s;  // 연사 간격
+    const float KNOCKBACK = 60.0;  // 초당 픽셀
 
     // 진화 스킬이 덮어쓰는 값: 레벨 표에 더하는 발 수·관통, 탄 크기 배수
-    int _extraShots = 0;
-    int _extraPierce = 0;
-    float _sizeScale = 1.0;
+    public int _extraShots = 0;
+    public int _extraPierce = 0;
+    public float _sizeScale = 1.0;
 
-    private void Shoot(BoltLevel lv)
+    void Shoot(BoltLevel lv)
     {
         vec2 from = PlayerPos;
         vec2 dir = Normalize(NearestEnemyPos(RANGE) - from);
@@ -66,9 +66,9 @@ script Bolt
 // 진화: 성스러운 탄(Bolt 최대 레벨 + Might). 더 크고 더 많이 쏘고 더 꿰뚫으며, 탄이 적을 쓰러뜨린 자리에서 터진다
 script HolyBolt : Bolt
 {
-    int _extraShots = 2;
-    int _extraPierce = 2;
-    float _sizeScale = 1.6;
+    override int _extraShots = 2;
+    override int _extraPierce = 2;
+    override float _sizeScale = 1.6;
     const float BURST = 18.0;     // 터지는 원의 반지름
     const int BURST_DAMAGE = 4;
     const int BURST_TICKS = 0.1s;

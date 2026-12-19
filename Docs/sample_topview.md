@@ -21,7 +21,7 @@
 - A: 근처에 줍기·계단·상점이 있으면 그것을, 없으면 공격한다. 근접 판정(`PlayerMeleeBox`)은 `attack.sweepTicks` 동안 틱마다 지금 위치에서 다시 보고 같은 스윙(`attackSerial`)에 맞은 적은 건너뛴다. 체력이 가득 차거나 패링 카운터 중이면 검기도 쏜다(`StandardMode.loom`). 검·대검은 누르고 있으면 차지 뒤 회전 베기다.
 - B: 누른 첫 틱에 패링 창(`ParryWindowForDecay`)이 열리고, 연타하면 줄었다가 패링 성공이나 대기로 복구된다. 계속 누르면 정면 가드이고 스태미나가 바닥나면 가드 브레이크다. 패링한 근접 적은 넉백·기절과 `Parried` 를 받고 투사체는 반사된다.
 - C: 구르기 앞 구간은 무적이고 끊겨도 쿨타임을 받는다. 패링 불가(`Unparryable`) 공격은 구르기로 피한다.
-- 무기(`Data/weapons.json`)는 `Player/Player*.loom` 이 `Player.loom` 을 상속해 공격 상태를 덮어쓴다. 입력의 기본 처리(가능하면 바로, 아니면 버퍼)는 스크립트 바로 아래 `on` 이고 상태는 다를 때만 덮어쓴다. 공격 시작은 `StartAttack()` 을 거친다.
+- 무기(`Data/weapons.json`)는 `Player/Player*.loom` 이 `Player.loom` 을 상속해 공격 상태를 `override` 로 바꾼다. 입력의 기본 처리(가능하면 바로, 아니면 버퍼)는 스크립트 바로 아래 `on` 이고 상태는 다를 때만 바꾼다. 공격 시작은 `StartAttack()` 을 거친다.
 - 적 기절 길이의 원본은 C++ `Actor::stunTicks` 하나다(패링 `parryStunTicks`, 기둥 충돌·벽꿍은 `knockback.*`). 기절 동안 C++ 이 이동·공격 호스트 함수를 막고, 스크립트는 길이 없이 `wait until !self.IsStunned` 로 기다린다.
 - 적 피격은 체력이 남으면 `Hit(damage)`, 0 이 되면 `Died` 하나만 보낸다. 보스는 `Hit` 을 받지 않는다.
 - 플레이어 피해는 모두 `World::ApplyPlayerDamage` 를 거친다. 방어막에서 먼저 빼고, 게임 모드·유물에 `PlayerDamaged`, 0 이면 `Died`(가드 브레이크면 `GuardBroken` 먼저)를 보낸다. 디버그 무적은 이 경로를 막는다.
@@ -46,7 +46,7 @@
 일반 적은 `Scripts/Mob.loom`, 보스는 `Scripts/Boss.loom` 을 상속하고 행동은 각 스크립트 첫 줄 주석에 있다. 일반 적(`Enemies/`)은 1층 `Slime`·`SkeletonArcher`·`SkeletonKnight`, 2층 `BogToad`·`SporeMage`, 3층 `CinderImp`·`AbyssalWarden`, 기본 근접 `Enemy` 이고, 보스(`Bosses/`)는 `CryptGuardian`·`MireHydra`·`AbyssalLord` 가 층마다 하나다.
 
 - `Mob`: `Stagger`·`Stunned`·`Dead` 상태와 `MeleeRound`·`KeepDistance` 를 준다.
-- `Boss`: `Phase1` 은 `watch` 로 체력 절반을 지켜보며 `RunPhase1()` 을 돌리고, `Phase2` 는 `Phase2Assault()`·`Phase2Barrage()` 를 두 `track` 으로 함께 돌린다. 패링 `Groggy`·기둥 충돌 `PillarGroggy` 는 C++ 기절이 끝날 때까지 선다. 자손은 패턴 함수만 덮어쓴다.
+- `Boss`: `Phase1` 은 `watch` 로 체력 절반을 지켜보며 `RunPhase1()` 을 돌리고, `Phase2` 는 `Phase2Assault()`·`Phase2Barrage()` 를 두 `track` 으로 함께 돌린다. 패링 `Groggy`·기둥 충돌 `PillarGroggy` 는 C++ 기절이 끝날 때까지 선다. 자손은 `public` 패턴 함수만 `override` 로 바꾼다.
 
 ## C++ 과 스크립트
 
@@ -71,7 +71,7 @@
 
 - `GameData.*` 가 파일 이름으로 종류를 가린다. 폴더 전체를 `GameData::BuiltinDefaults()` 위에 새로 읽어 모두 성공했을 때만 바꾸고, 실패하면 이전 데이터를 둔다. 리로드는 데이터를 먼저, 스크립트를 나중에 읽고 스크립트가 실패하면 데이터도 되돌린다.
 - 모르는 키는 건너뛰고 빠진 키는 기본값이다. 정수 필드는 정수 리터럴만 받는다. 필드 목록은 각 파서(`GameData.cpp`)가 원본이다.
-- `enemies.json` 의 `fields` 는 스폰할 때 스크립트 필드 초기값을 덮어쓴다. 모듈을 바꿀 때 필드 이름·타입과 대조해(`CheckEnemyFields`) 어긋나면 로드 오류다.
+- `enemies.json` 의 `fields` 는 스폰할 때 스크립트의 `public` 필드 초기값을 덮어쓴다. 모듈을 바꿀 때 필드 이름·타입과 대조해(`CheckEnemyFields`) 어긋나면 로드 오류다.
 - `curse.json`·`unlocks.json` 이 가리키는 ID 가 없으면 로드 오류다. 기본 무기·스킬은 해금 목록에 못 올린다.
 - 모드(`Mods/<모드>/Data/*.json`, [`framework.md`](framework.md) "모드")는 같은 이름 파일을 통째로 바꾼다. 앞선 층과 대소문자만 다른 이름은 데이터 오류처럼 읽기를 실패시킨다(데이터에는 모드 격리가 없다). 모드 파일 오류는 앞에 모드 데이터 폴더를 붙인다. 처음 읽기(`World::LoadDataAndScripts`)에서 모드의 데이터나 스크립트 한쪽이라도 실패하면 둘 다 모드를 빼고 읽는다. 한 모드의 데이터와 스크립트는 서로를 기대할 수 있어서다. `Rooms/` 는 모드로 바꾸지 않는다.
 

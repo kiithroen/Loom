@@ -47,11 +47,11 @@ int Add(int a, int b)
 
 script Walker
 {
-    int hp = 3;
-    vec2 aim = vec2(1.0, 0.0);
-    signal Ready;
+    public int hp = 3;
+    public vec2 aim = vec2(1.0, 0.0);
+    public signal Ready;
 
-    void Hurt(int amount)
+    public void Hurt(int amount)
     {
         hp -= amount;
         int left = hp;
@@ -603,15 +603,15 @@ bool RunLspModRenameTest(std::string& reason) {
     std::error_code ec;
     fs::remove_all(dir, ec);
     std::map<std::string, std::string> files = {
-        {"Scripts/common.loom", "int Boost(int x) { return x + 1; }\nscript Boss {\n    int hp = 1;\n"
-                                "    void Ping(int n) { hp += n; }\n"
+        {"Scripts/common.loom", "int Boost(int x) { return x + 1; }\nscript Boss {\n    public int hp = 1;\n"
+                                "    public void Ping(int n) { hp += n; }\n"
                                 "    initial state Idle { enter { hp = Boost(hp); Ping(1); } }\n}\n"},
         {"Scripts/use.loom", "int Twice() { return Boost(2) * 2; }\n"},
-        {"Mods/A/Scripts/a.loom", "int Own() { return Boost(4); }\nscript Sub : Boss {\n    void Ping(int n) { hp = n; }\n}\n"},
+        {"Mods/A/Scripts/a.loom", "int Own() { return Boost(4); }\nscript Sub : Boss {\n    override void Ping(int n) { hp = n; }\n}\n"},
         {"Mods/B/Scripts/b.loom", "int Own() { return 2; }\nint Thrice() { return Boost(3) * Own(); }\n"
-                                  "script Sub2 : Boss {\n    void Ping(int n) { hp = n * 2; }\n}\n"},
-        {"Mods/C/Scripts/common.loom", "int Boost(int x) { return x; }\nscript Boss {\n    int hp = 0;\n"
-                                       "    void Ping(int n) { hp -= n; }\n"
+                                  "script Sub2 : Boss {\n    override void Ping(int n) { hp = n * 2; }\n}\n"},
+        {"Mods/C/Scripts/common.loom", "int Boost(int x) { return x; }\nscript Boss {\n    public int hp = 0;\n"
+                                       "    public void Ping(int n) { hp -= n; }\n"
                                        "    initial state Idle { enter { hp = Boost(hp); Ping(2); } }\n}\n"},
     };
     loom::FakeWorld world;
@@ -1168,8 +1168,8 @@ bool RunLspNamespacePrivateTest(std::string& reason) {
     loom::Host host = MakeLspHost(world);
     const std::string baseSrc = R"(private const int SECRET = 100;
 script Boss {
-    int hp = 100;
-    int armor = 5;
+    public int hp = 100;
+    public int armor = 5;
     initial state Idle {}
 }
 )";
@@ -1185,7 +1185,7 @@ script Laser : Boss {
 )";
     const std::string userSrc = R"(const ModA.Stat DEF_STAT = { dmg = ModA.BONUS };
 script Rager : Boss {
-    int hp = 200;
+    public int hp = 200;
     state Rage {
         enter {
             armor = ModA.Compute(ModA.Kind.Heavy) + ModA.BONUS;
@@ -1262,7 +1262,7 @@ script Sub : ModA.Laser {
            Expect(sig && sig->label.find("Compute(") != std::string::npos, reason, "ModA.Compute 인자 도움말");
 }
 
-// 이름 바꾸기의 새 이름은 렉서 키워드 표의 철자(namespace·private 포함)와 언어 내장 이름을 거부하고, 그 밖의 이름은 받는다
+// 이름 바꾸기의 새 이름은 렉서 키워드 표의 철자(namespace·private·public·override 포함)와 언어 내장 이름을 거부하고, 그 밖의 이름은 받는다
 bool RunLspRenameKeywordTest(std::string& reason) {
     fs::path dir = fs::temp_directory_path() / "loom_lsp_rename_keyword_test";
     std::error_code ec;
@@ -1275,7 +1275,7 @@ bool RunLspRenameKeywordTest(std::string& reason) {
     const std::string uri = Uri(dir / "Scripts" / "a.loom");
     const int col = static_cast<int>(std::string_view("const int ").size());
 
-    const std::vector<std::string> rejected = {"namespace", "private", "script", "TickRate"};
+    const std::vector<std::string> rejected = {"namespace", "private", "public", "override", "script", "TickRate"};
     std::string in;
     in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
     in += Notification("initialized", "{}");
@@ -1412,40 +1412,40 @@ bool IsOneName(const Project& p, const std::vector<int>& members, std::string& r
     return true;
 }
 
-// 조상 Mob ← Boss ← Elite. 필드 stun·상태 Stagger 는 Mob 과 Boss 가, 함수 Hit 는 셋이 같은 자리로 다시 선언하고,
-// 상태 Chase 는 자손 Elite 가 덮어쓴다
+// 조상 Mob ← Boss ← Elite. 필드 stun·상태 Stagger 는 Boss 가, 함수 Hit 는 Boss 와 Elite 가 override 로 바꾸고,
+// 상태 Chase 는 자손 Elite 가 바꾼다
 constexpr std::string_view kSlotBase = R"(script Mob {
-    int stun = 2;
-    void Hit(int damage) { stun -= damage; }
+    public int stun = 2;
+    public void Hit(int damage) { stun -= damage; }
     initial state Chase { enter { Hit(1); go Stagger; } }
     state Stagger { enter { wait stun; go Chase; } }
 }
 script Boss : Mob {
-    int stun = 4;
+    override int stun = 4;
     const int ARMOR = 1;
-    void Hit(int damage) { stun -= damage - ARMOR; }
-    state Stagger { enter { Hit(stun); go Chase; } }
+    override void Hit(int damage) { stun -= damage - ARMOR; }
+    override state Stagger { enter { Hit(stun); go Chase; } }
 }
 script Elite : Boss {
-    void Hit(int damage) { stun = damage; }
-    state Chase { update { if (stun > 0) { go Stagger; } } }
+    override void Hit(int damage) { stun = damage; }
+    override state Chase { update { if (stun > 0) { go Stagger; } } }
 }
 )";
-// 컴파일러가 덮어쓰지 않는 겹침(상속에서 겹친 상수·시그널, 타입이 다른 필드)은 오류다
+// 바꿀 수 없는 겹침(상속에서 겹친 상수·시그널, 타입이 다른 필드)은 오류다
 constexpr std::string_view kSlotClash = R"(script Base {
-    const int K = 1;
-    signal Ready; int n = 1;
+    public const int K = 1;
+    public signal Ready; public int n = 1;
     initial state Idle { }
 }
 script Child : Base {
-    const int K = 2;
-    signal Ready; float n = 1.0;
+    public const int K = 2;
+    public signal Ready; override float n = 1.0;
 }
 )";
 
-// 자손 스크립트가 컴파일러의 같은 자리로 다시 선언한 멤버는 조상 쪽 멤버와 한 이름이다: 참조가 서로를 포함하고, 어느 멤버에서
-// 이름을 바꿔도 묶음 전체가 바뀌어 컴파일이 깨지지 않는다(빠뜨리면 자손 멤버가 새 멤버가 되어 동작이 몰래 바뀐다).
-// 쓰인 자리는 가장 가까운 선언을 가리킨다. 컴파일러가 덮어쓰지 않는 겹침은 묶지 않는다
+// 자손 스크립트가 override 로 바꾼 멤버는 조상 쪽 멤버와 한 이름이다: 참조가 서로를 포함하고, 어느 멤버에서
+// 이름을 바꿔도 묶음 전체가 바뀌어 컴파일이 깨지지 않는다(빠뜨리면 자손의 override 가 바꿀 자리를 잃는다).
+// 쓰인 자리는 가장 가까운 선언을 가리킨다. 바꿀 수 없는 겹침은 묶지 않는다
 bool RunLspMemberSlotGroupTest(std::string& reason) {
     ProjectFixture fx({{"units.loom", std::string(kSlotBase)}});
     if (std::vector<loom::Diagnostic> d = fx.project.Compile(); !d.empty()) {
@@ -1488,7 +1488,7 @@ bool RunLspMemberSlotGroupTest(std::string& reason) {
     };
     return Expect(!c.Compile().empty(), reason, "겹침 픽스처는 컴파일 오류여야 한다") &&
            apart("K = 1", "K = 2", "상속에서 겹친 상수는 묶지 않는다") &&
-           apart("Ready; int", "Ready; float", "겹친 시그널은 묶지 않는다") &&
+           apart("Ready; public int", "Ready; override float", "겹친 시그널은 묶지 않는다") &&
            apart("n = 1;", "n = 1.0", "타입이 다른 필드는 묶지 않는다");
 }
 
@@ -1505,12 +1505,12 @@ const Mode START = FIRST;
 const int[] TABLE = { BASE, BASE + 1 };
 private const int HIDDEN = BASE + 10;
 script Mob {
-    int stun = 2;
-    int hp = BASE * 4;
+    public int stun = 2;
+    public int hp = BASE * 4;
     initial state Idle { enter { float r = RATE; stun = SPEED + HIDDEN + TABLE[0] + hp + PLAIN; if (START == Mode.Calm) { go Idle; } } }
 }
 script Boss : Mob {
-    int stun = 4;
+    override int stun = 4;
 }
 script Elite : Boss {
 }
@@ -1576,19 +1576,19 @@ bool RunLspHoverCompiledValuesTest(std::string& reason) {
                   "리터럴 하나인 상수는 값 표시가 원문과 달라도(float 1 → 1.0) 값 줄이 없다: " + plain + rate);
 }
 
-// private 스크립트 멤버는 선언한 스크립트 본문에서만 보인다. 자손이 같은 이름으로 선언한 멤버와 묶지 않고(참조·이름 바꾸기),
-// 자손 코드의 완성·이름 찾기에는 조상의 private 멤버가 없다. hover 는 private 선언과 컴파일된 값을 보인다
+// public 을 적지 않은 스크립트 멤버는 private 라 선언한 스크립트 본문에서만 보인다. 자손이 같은 이름으로 선언한 멤버와 묶지 않고
+// (참조·이름 바꾸기), 자손 코드의 완성·이름 찾기에는 조상의 private 멤버가 없다. hover 는 선언(공용이면 public)과 컴파일된 값을 보인다
 constexpr std::string_view kPrivateMembers = R"(script Mob {
-    private const int LIMIT = 2 + 1;
-    private int _count = LIMIT - 1;
-    private signal Ready;
-    private void Step() { _count += 1; }
+    const int LIMIT = 2 + 1;
+    int _count = LIMIT - 1;
+    signal Ready;
+    void Step() { _count += 1; }
     initial state Run { enter { Step(); emit Ready; print(_count + LIMIT); } }
 }
 script Slime : Mob {
-    int _count = 100;
-    signal Go;
-    void Step() { _count -= 1; }
+    public int _count = 100;
+    public signal Go;
+    public void Step() { _count -= 1; }
     on Poke { Step(); emit Go; print(_count); }
 }
 )";
@@ -1629,13 +1629,20 @@ bool RunLspPrivateMemberTest(std::string& reason) {
     const std::string limitMd = hover("LIMIT);", "enter");
     const std::string stepMd = hover("Step();", "enter");
     const std::string readyMd = hover("Ready;", "enter");
-    if (!Expect(has(countMd, "private int _count") && has(countMd, "비공개") &&
+    const std::string slimeCountMd = hover("_count); }", "on Poke");
+    const std::string slimeStepMd = hover("Step(); emit Go", "on Poke");
+    if (!Expect(has(countMd, "int _count") && !has(countMd, "public") && has(countMd, "스크립트 Mob 의 필드") &&
                     has(countMd, "Mob `" + countInitial + "` · Slime `" + countInitial + "`"),
-                reason, "private 필드 hover(선언·비공개·스크립트마다 초기값): " + countMd) ||
-        !Expect(has(limitMd, "private const int LIMIT") && has(limitMd, "값: `" + loom::Repr(limit->value, strings) + "`"),
+                reason, "private 필드 hover(선언·스크립트마다 초기값): " + countMd) ||
+        !Expect(has(limitMd, "const int LIMIT") && !has(limitMd, "public") &&
+                    has(limitMd, "값: `" + loom::Repr(limit->value, strings) + "`"),
                 reason, "private 상수 hover(선언·컴파일된 값): " + limitMd) ||
-        !Expect(has(stepMd, "private void Step()") && has(readyMd, "private signal Ready"), reason,
-                "private 함수·시그널 hover: " + stepMd + readyMd)) {
+        !Expect(has(stepMd, "void Step()") && has(readyMd, "signal Ready") && !has(stepMd, "public") &&
+                    !has(readyMd, "public"),
+                reason, "private 함수·시그널 hover: " + stepMd + readyMd) ||
+        !Expect(has(slimeCountMd, "public int _count") && has(slimeCountMd, "스크립트 Slime 의 공용 필드") &&
+                    has(slimeStepMd, "public void Step()") && has(slimeStepMd, "공용 함수"),
+                reason, "공용 멤버 hover 는 public 을 보인다: " + slimeCountMd + slimeStepMd)) {
         return false;
     }
 
@@ -1659,7 +1666,7 @@ bool RunLspPrivateMemberTest(std::string& reason) {
     if (!apart(countMob, countSlime, "조상 private 필드와 자손의 같은 이름 필드는 묶지 않는다") ||
         !apart(stepMob, stepSlime, "조상 private 함수와 자손의 같은 이름 함수는 묶지 않는다") ||
         !Expect(fx.Renamed(countMob, "tally")[0].text.find("int _count = 100") != std::string::npos &&
-                    fx.Renamed(stepSlime, "Walk")[0].text.find("private void Step()") != std::string::npos,
+                    fx.Renamed(stepSlime, "Walk")[0].text.find("void Step() { _count += 1; }") != std::string::npos,
                 reason, "이름 바꾸기가 조상 private·자손 멤버를 함께 바꾸지 않는다") ||
         !fx.RenameCompiles(countMob, "tally", reason) || !fx.RenameCompiles(stepSlime, "Walk", reason)) {
         return false;
@@ -1703,11 +1710,11 @@ bool RunLspPrivateMemberTest(std::string& reason) {
 
     // 자손이 조상 private 함수와 같은 이름의 필드를 두어도 조상 코드의 호출은 조상 함수, 자손 코드의 이름은 자손 필드다
     ProjectFixture kinds({{"walker.loom", R"(script Walker {
-    private bool Blocked() { return false; }
+    bool Blocked() { return false; }
     initial state Patrol { update { if (Blocked()) { print(1); } } }
 }
 script EliteWalker : Walker {
-    int Blocked = 3;
+    public int Blocked = 3;
     on Poke { print(Blocked); }
 }
 )"}});
@@ -1720,6 +1727,86 @@ script EliteWalker : Walker {
            Expect(blockedFn >= 0 && blockedField >= 0 && blockedFn != blockedField &&
                       kinds.SymbolAt(0, "Blocked())") == blockedFn && kinds.SymbolAt(0, "Blocked); }") == blockedField,
                   reason, "조상 코드는 자기 private 함수를, 자손 코드는 자손 필드를 가리킨다");
+}
+
+// public·override: 키워드 hover, 선언 hover 의 수식어, 멤버 자리의 키워드 완성을 본다. override 뒤 완성은 조상이 내주는 자리(공용 필드·
+// 공용 함수·상태·스크립트 바로 아래 on·update)를 선언째 내고, 이미 바꾼 자리와 private 멤버·상수는 내지 않는다
+constexpr std::string_view kOverrideMembers = R"(script Mob {
+    public int stun = 2;
+    public int armor = 1;
+    int _count = 0;
+    public const int LIMIT = 3;
+    public void Cry(int loud) { _count += loud; }
+    void Step() { }
+    on Hit(int damage) { stun -= damage; }
+    on Poke { }
+    update { }
+    initial state Chase { }
+    state Stagger { enter { Cry(1); go Chase; } }
+}
+script Slime : Mob {
+    override int stun = 4;
+    override on Hit(int damage) { stun -= damage * 2; }
+    override state Chase { }
+    override 
+}
+)";
+bool RunLspOverrideTest(std::string& reason) {
+    ProjectFixture fx({{"mob.loom", std::string(kOverrideMembers)}});
+    const Project& p = fx.project;
+    const std::string& text = p.File(0).text;
+    auto has = [](const std::string& md, std::string_view part) { return md.find(part) != std::string::npos; };
+    auto hoverAt = [&](size_t offset) {
+        std::optional<loom::lsp::HoverResult> h = p.Hover(0, p.PositionOf(0, offset));
+        return h ? h->markdown : std::string();
+    };
+    const size_t slime = text.find("script Slime");
+    const std::string publicMd = hoverAt(text.find("public") + 1);
+    const std::string overrideMd = hoverAt(text.find("override") + 1);
+    const std::string stunMd = hoverAt(text.find("stun = 4") + 1);
+    const std::string armorMd = hoverAt(text.find("armor = 1") + 1);
+    const std::string countMd = hoverAt(text.find("_count = 0") + 1);
+    const std::string chaseMd = hoverAt(text.find("Chase", slime) + 1);
+    if (!Expect(has(publicMd, "공용") && has(overrideMd, "조상"), reason, "public·override 키워드 hover: " + publicMd + overrideMd) ||
+        !Expect(has(stunMd, "override int stun") && has(stunMd, "스크립트 Slime 의 공용 필드"), reason,
+                "override 필드 hover: " + stunMd) ||
+        !Expect(has(armorMd, "public int armor") && has(countMd, "int _count") && !has(countMd, "public"), reason,
+                "public·private 필드 hover: " + armorMd + countMd) ||
+        !Expect(has(chaseMd, "override state Chase"), reason, "override 상태 hover: " + chaseMd)) {
+        return false;
+    }
+
+    auto labels = [&](const std::string& source, std::string_view needle) {
+        ProjectFixture edited({{"mob.loom", source}});
+        const std::string& t = edited.project.File(0).text;
+        std::vector<std::string> out;
+        const size_t at = t.find(needle, t.find("script Slime")) + needle.size();
+        for (const CompletionItem& item : edited.project.Complete(0, edited.project.PositionOf(0, at))) {
+            out.push_back(item.label);
+        }
+        return out;
+    };
+    auto edited = [&](std::string_view tail) {
+        std::string source(kOverrideMembers);
+        source.replace(source.rfind("override "), 9, tail);
+        return source;
+    };
+    const std::vector<std::string> slots = labels(std::string(kOverrideMembers), "{ }\n    override ");
+    const std::vector<std::string> states = labels(edited("override state "), "override state ");
+    const std::vector<std::string> initialStates = labels(edited("override initial state "), "override initial state ");
+    const std::vector<std::string> events = labels(edited("override on "), "override on ");
+    const std::vector<std::string> members = labels(edited(""), "{ }\n    ");
+    return Expect(Has(slots, "int armor") && Has(slots, "void Cry(int loud)") && Has(slots, "state Stagger") &&
+                      Has(slots, "on Poke") && Has(slots, "update") && Has(slots, "state") && Has(slots, "int"),
+                  reason, "override 뒤 완성에 조상의 바꿀 수 있는 자리와 키워드가 있다") &&
+           Expect(!Has(slots, "int stun") && !Has(slots, "state Chase") && !Has(slots, "on Hit(int damage)") &&
+                      !Has(slots, "int _count") && !Has(slots, "void Step()") && !Has(slots, "LIMIT") && !Has(slots, "signal"),
+                  reason, "override 뒤 완성에 이미 바꾼 자리·private 멤버·상수가 없다") &&
+           Expect(Has(states, "Stagger") && !Has(states, "Chase") && Has(initialStates, "Stagger"), reason,
+                  "override state 뒤 완성은 아직 바꾸지 않은 조상의 상태다") &&
+           Expect(Has(events, "Poke") && !Has(events, "Hit"), reason, "override on 뒤 완성은 아직 바꾸지 않은 조상의 on 이벤트다") &&
+           Expect(Has(members, "public") && Has(members, "private") && Has(members, "override"), reason,
+                  "스크립트 멤버 자리의 키워드 완성에 public·private·override 가 있다");
 }
 
 }  // namespace
@@ -1744,6 +1831,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/skip_dirs", RunLspSkipDirsTest, passed, failed);
     RunTest("Lsp/namespace_private", RunLspNamespacePrivateTest, passed, failed);
     RunTest("Lsp/private_member", RunLspPrivateMemberTest, passed, failed);
+    RunTest("Lsp/override", RunLspOverrideTest, passed, failed);
     RunTest("Lsp/rename_keyword", RunLspRenameKeywordTest, passed, failed);
     RunTest("Lsp/namespace_receiver", RunLspNamespaceReceiverTest, passed, failed);
     RunTest("Lsp/member_slot_group", RunLspMemberSlotGroupTest, passed, failed);

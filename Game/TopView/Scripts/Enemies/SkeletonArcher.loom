@@ -4,11 +4,11 @@ script SkeletonArcher : Mob
     float _retreatRange = 48.0;
     float _shootRange = 112.0;
     float _arrowSpeed = 89.6;
-    int _burstCount = 1;
+    public int _burstCount = 1;
     int _burstGapTicks = 0.18s;
 
     // 거리 맞추기: 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다
-    initial state Chase
+    override initial state Chase
     {
         update
         {

@@ -70,9 +70,9 @@ private:
     bool StartsUserTypeDeclaration(size_t offset = 0) const;  // offset 번째 토큰부터 이름 타입 선언인가
     void ParseTypeRef(Token& outQualifier, Token& outType);
     StmtPtr ParseNamespace(bool topLevel);
-    StmtPtr ParsePrivate(bool topLevel);
-    bool SkipMemberPrivate();  // private 를 붙일 수 없는 멤버 자리(상태·핸들러·enum·record)의 private 를 진단하고 건너뛴다
-    bool StartsPrivateMember() const;
+    StmtPtr ParseVisibility(bool topLevel);
+    bool SkipMisplacedModifier();  // 수식어를 붙일 수 없는 멤버 자리(상태 안·enum·record)의 public·private·override 를 진단하고 건너뛴다
+    bool StartsNamedMember() const;
     StmtPtr ParseConst();
     StmtPtr ParseEnum(bool topLevel);
     StmtPtr ParseRecord(bool topLevel);

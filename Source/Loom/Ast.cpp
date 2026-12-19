@@ -109,7 +109,18 @@ void Write(const Expr& e, std::string& out) {
     }
 }
 
-void WriteStmt(const Stmt& s, std::string& out, int indent);
+void WriteStmt(const Stmt& s, std::string& out, int indent, bool scriptMember = false);
+
+// 선언 앞에 찍는 수식어. 맨 바깥 선언은 기본이 전역이라 private 만, 스크립트 멤버는 기본이 private 라 public·override 만 찍는다
+std::string_view Modifier(const Stmt& s, bool scriptMember) {
+    if (s.isOverride) {
+        return "override ";
+    }
+    if (scriptMember) {
+        return s.isPrivate ? "" : "public ";
+    }
+    return s.isPrivate ? "private " : "";
+}
 
 // 안쪽 문장을 줄을 바꿔 들여 쓴다. 없으면 _
 void WriteChild(const Stmt* child, std::string& out, int indent) {
@@ -121,12 +132,12 @@ void WriteChild(const Stmt* child, std::string& out, int indent) {
     }
 }
 
-void WriteStmt(const Stmt& s, std::string& out, int indent) {
+void WriteStmt(const Stmt& s, std::string& out, int indent, bool scriptMember) {
     switch (s.kind) {
         case StmtKind::Expr: Write(*s.value, out); return;
         case StmtKind::Var:
             out += "(";
-            if (s.isPrivate) out += "private ";
+            out += Modifier(s, scriptMember);
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
                 out += ".";
@@ -142,7 +153,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             return;
         case StmtKind::Const:
             out += "(";
-            if (s.isPrivate) out += "private ";
+            out += Modifier(s, scriptMember);
             out += "const ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
@@ -157,7 +168,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             return;
         case StmtKind::ConstArray:
             out += "(";
-            if (s.isPrivate) out += "private ";
+            out += Modifier(s, scriptMember);
             out += "const-array ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
@@ -276,7 +287,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Function:
             // (func 반환타입 이름 (타입 인자) …) 다음 줄에 몸통
             out += "(";
-            if (s.isPrivate) out += "private ";
+            out += Modifier(s, scriptMember);
             out += "func ";
             if (!s.typeQualifier.text.empty()) {
                 out += s.typeQualifier.text;
@@ -344,8 +355,9 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
                 }
                 out += s.base.text;
             }
-            for (const StmtPtr& member : s.body) {
-                WriteChild(member.get(), out, indent);
+            for (const StmtPtr& child : s.body) {
+                out += "\n" + std::string(indent + 2, ' ');
+                WriteStmt(*child, out, indent + 2, true);
             }
             out += ")";
             return;
@@ -355,7 +367,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             out += ")";
             return;
         case StmtKind::State:
-            out += "(state ";
+            out += s.isOverride ? "(override state " : "(state ";
             out += s.name.text;
             if (s.token.kind == TokenKind::KwInitial) {
                 out += " initial";
@@ -366,7 +378,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             out += ")";
             return;
         case StmtKind::Handler:
-            out += "(";
+            out += s.isOverride ? "(override " : "(";
             out += s.token.text;
             if (s.token.kind == TokenKind::KwOn) {
                 out += " ";
@@ -398,7 +410,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Signal:
         case StmtKind::Emit:
             out += "(";
-            if (s.isPrivate) out += "private ";
+            out += Modifier(s, scriptMember);
             out += s.token.text;
             out += " ";
             out += s.name.text;

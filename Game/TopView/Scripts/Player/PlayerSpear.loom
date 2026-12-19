@@ -7,7 +7,7 @@ script PlayerSpear : Player
     };
 
     // 판정 상자가 좁고 길며 콤보 없이 한 번만 찌른다
-    state Attack
+    override state Attack
     {
         enter
         {

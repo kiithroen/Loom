@@ -22,9 +22,9 @@ private const Step[] PHASE1 = {
 // 1층 보스(지하묘지 수호자): 2페이즈 구성과 패링 그로기를 갖는다
 script CryptGuardian : Boss
 {
-    string _enrageMsg = "Crypt Guardian enrages!";
-    string _staggerMsg = "Crypt Guardian staggered!";
-    string _pillarCrashMsg = "Crypt Guardian crashed into a pillar!";
+    override string _enrageMsg = "Crypt Guardian enrages!";
+    override string _staggerMsg = "Crypt Guardian staggered!";
+    override string _pillarCrashMsg = "Crypt Guardian crashed into a pillar!";
     int _dashTicks = 0.35s;
     float _meleeRange = 41.6;  // 이보다 가까우면 근접 베기(MAX_CONSECUTIVE_MELEE 번 연속까지)
     float _spreadRange = 83.2;  // 이보다 가까우면 부채꼴 탄과 돌진 중 무작위, 멀면 돌진
@@ -55,7 +55,7 @@ script CryptGuardian : Boss
     }
 
     // 1페이즈: 거리 기반 분기(전부 Normal 예고). 근접이 연속으로 차면 부채꼴 탄·돌진으로 바꾼다
-    void RunPhase1()
+    override void RunPhase1()
     {
         int consecutiveMelee = 0;
         while (true)
@@ -82,7 +82,7 @@ script CryptGuardian : Boss
     }
 
     // 2페이즈 압박 트랙: 추적 뒤 패링 불가 돌진, 이어서 근접 베기
-    void Phase2Assault()
+    override void Phase2Assault()
     {
         ChaseFor(0.3s, self.Speed + 6.4);
         Telegraph(0.45s, true);
@@ -93,7 +93,7 @@ script CryptGuardian : Boss
     }
 
     // 2페이즈 견제 트랙: 부채꼴 탄막 두 번
-    void Phase2Barrage()
+    override void Phase2Barrage()
     {
         wait 0.45s;
         FireSpread(PlayerPos() - self.Pos, 5, 18.0, _shotSpeed + 9.6, _shotDamage);

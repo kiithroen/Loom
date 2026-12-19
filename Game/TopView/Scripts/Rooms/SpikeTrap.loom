@@ -1,7 +1,7 @@
 // 주기적으로 돌출과 숨김을 반복하는 바닥 가시 함정 (SpikeState 는 호스트 enum 사용)
 script SpikeTrap
 {
-    int _initialDelayTicks = 0; // 스폰 시 교차 타이밍을 위한 초기 지연
+    public int _initialDelayTicks = 0; // 스폰 시 교차 타이밍을 위한 초기 지연
     int _retractedTicks = 1.5s;
     int _warningTicks = 0.5s;
     int _activeTicks = 1.0s;

@@ -1,4 +1,4 @@
-// private·namespace 를 잘못 쓴 자리마다 진단 하나를 남기고 뒤 선언은 살린다. 스크립트의 필드·함수·상수·시그널에는 private 를 붙인다
+// private·namespace 를 잘못 쓴 자리마다 진단 하나를 남기고 뒤 선언은 살린다. 스크립트의 필드·함수·상수·시그널에 붙인 private 는 기본과 같다
 namespace A.B;
 private namespace Ns;
 namespace script;

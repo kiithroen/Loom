@@ -3,14 +3,14 @@ script Slime : Mob
 {
     float _attackRange = 21.6;
     float _reachMargin = 4.8;  // 사거리에 들어와 박치기할 때 판정 사거리에 더하는 여유
-    int _telegraphTicks = 0.4s;
+    public int _telegraphTicks = 0.4s;
     int _recoveryTicks = 0.45s;
     int _chaseTicks = 0.3s;
-    int _restTicks = 0.2s;
-    int _staggerTicks = 0.2s;
+    public int _restTicks = 0.2s;
+    override int _staggerTicks = 0.2s;
 
     // 짧게 추적하고 쉬기를 반복하는 리듬 추적. 매 틱 거리를 보다가 사거리 안이면 박치기로 넘어간다
-    initial state Chase
+    override initial state Chase
     {
         enter
         {

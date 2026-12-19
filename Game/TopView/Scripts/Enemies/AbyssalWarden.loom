@@ -13,7 +13,7 @@ script AbyssalWarden : Mob
     int _turn = 0;
 
     // 근접이면 베기, 공격 순번이 짝수이고 중거리면 돌진, 그 외에는 추적한다
-    initial state Chase
+    override initial state Chase
     {
         update
         {

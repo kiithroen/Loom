@@ -1,0 +1,87 @@
+// 조상의 자리(공용 필드·공용 함수·상태·스크립트 바로 아래의 on·update)를 바꾸는 선언에는 override 를 적는다. 수식어가 없든 public 이든 같다
+script Mob {
+    public int stun = 8;
+    public void Cry() { }
+    public int speed = 1;
+    on Hit(int damage) { go Stagger; }
+    update { }
+    initial state Chase { }
+    state Stagger { enter { wait stun; Cry(); go Chase; } }
+}
+script Slime : Mob {
+    int stun = 9;
+    public void Cry() { }
+    public int speed = 2;
+    on Hit(int damage) { }
+    update { }
+    state Stagger { }
+    initial state Chase { }
+}
+---
+// override 를 적었는데 조상에 그 자리가 없다. 이름이 비슷한 자리, 같은 이름의 private 멤버·다른 종류의 공용 멤버가 있으면 알려 준다.
+// 자리가 없던 선언은 새 멤버로 남아 본문에서 그 이름을 쓴 곳이 오류를 더 내지 않는다
+script Mob {
+    public int maxHp = 3;
+    public void OnStagger() { }
+    int _count = 0;
+    void Step() { }
+    public const int LIMIT = 3;
+    on Hit(int damage) { }
+    initial state Chase { }
+}
+script Slime : Mob {
+    override int maxHP = 4;
+    override void OnStager() { }
+    override int _count = 1;
+    override void Step() { }
+    override void maxHp() { }
+    override int LIMIT = 4;
+    override int fresh = 1;
+    override on Hitt(int damage) { }
+    override update { }
+    override state Chace { }
+    override state Rest { enter { fresh += maxHP; OnStager(); } }
+}
+---
+// 조상이 없는 스크립트에는 바꿀 자리가 없다
+script Lone {
+    override int x = 1;
+    override void F() { }
+    override on Hit { }
+    override update { }
+    override initial state A { }
+}
+---
+// 같은 층에서 같은 자리를 두 번 바꾸면 중복 오류다. 필드 타입과 함수 시그니처가 다르면 override 를 적어도 오류다
+script Mob {
+    public int stun = 8;
+    public void Cry() { }
+    update { }
+    initial state Chase { }
+}
+script Twice : Mob {
+    override int stun = 1;
+    override int stun = 2;
+    override update { }
+    override update { }
+    override state Chase { }
+    override state Chase { }
+}
+script Typed : Mob {
+    override float stun = 1.0;
+    override int Cry() { return 1; }
+}
+---
+// override 를 빠뜨린 처음 상태는 오류 하나로 끝난다(initial 상태가 없다는 오류가 따라 나오지 않는다). 손자에게는 바꾼 층이 조상이다
+script Mob {
+    public int stun = 8;
+    initial state Chase { }
+}
+script Slime : Mob {
+    override int stun = 9;
+    initial state Chase { }
+}
+script Jelly : Slime {
+    int stun = 10;
+    state Chase { }
+}

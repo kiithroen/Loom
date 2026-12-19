@@ -2,15 +2,15 @@
 // 상속한 스크립트가 RunPhase1·Phase2Assault·Phase2Barrage 를 덮어써 패턴을 채운다
 script Boss
 {
-    string _enrageMsg = "Boss enrages!";
-    string _staggerMsg = "Boss staggered!";
-    string _pillarCrashMsg = "Boss crashed into a pillar!";
+    public string _enrageMsg = "Boss enrages!";
+    public string _staggerMsg = "Boss staggered!";
+    public string _pillarCrashMsg = "Boss crashed into a pillar!";
     int _phase2RestTicks = 0.35s;  // 2페이즈 두 트랙이 모두 끝난 뒤 다음 바퀴까지 쉬는 틱
-    float _dashSpeed = 108.8;
-    float _shotSpeed = 86.4;
-    int _shotDamage = 1;  // 탄 피해. 근접·돌진 피해는 self.Damage 다
-    int _goldDrop = 15;  // 죽을 때 흘리는 골드
-    private bool _enraged = false;  // 2페이즈 진입 연출(Phase2Intro)에 들어섰는지
+    public float _dashSpeed = 108.8;
+    public float _shotSpeed = 86.4;
+    public int _shotDamage = 1;  // 탄 피해. 근접·돌진 피해는 self.Damage 다
+    public int _goldDrop = 15;  // 죽을 때 흘리는 골드
+    bool _enraged = false;  // 2페이즈 진입 연출(Phase2Intro)에 들어섰는지
 
     on Died
     {
@@ -28,7 +28,7 @@ script Boss
     }
 
     // 1페이즈 패턴 고리. 체력이 절반 이하가 되면 Phase1 의 watch 가 어디서 멈춰 있든 끊는다. 자손이 덮어쓴다
-    void RunPhase1()
+    public void RunPhase1()
     {
         while (true)
         {
@@ -37,17 +37,17 @@ script Boss
     }
 
     // 2페이즈 한 바퀴의 두 트랙. 둘이 함께 돌고, 둘 다 끝나면 _phase2RestTicks 뒤 처음부터 다시 돈다. 자손이 덮어쓴다
-    void Phase2Assault()
+    public void Phase2Assault()
     {
     }
 
-    void Phase2Barrage()
+    public void Phase2Barrage()
     {
     }
 
     // 그로기: 알림을 남기고 C++ 의 기절(enemies.json parryStunTicks, combat.json pillarCrashStunTicks)이 끝날 때까지 선 뒤
     // 2페이즈에 들어섰으면 Phase2, 아니면 Phase1 로 돌아간다. 그사이 체력이 절반 이하가 됐으면 Phase1 의 watch 가 곧바로 Phase2Intro 로 넘긴다
-    private void StayGroggy(string msg)
+    void StayGroggy(string msg)
     {
         Log("{0}", msg);
         wait until !self.IsStunned;

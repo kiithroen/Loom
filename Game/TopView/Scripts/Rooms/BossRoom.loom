@@ -3,10 +3,10 @@ script BossRoom : CombatRoom
 {
     const string[] FLOOR_BOSSES = { "CryptGuardian", "MireHydra", "AbyssalLord" };  // 층 순서. 마지막보다 깊은 층은 마지막 보스다
 
-    int _spawnDelayTicks = 0.3s;
-    int _clearDelayTicks = 0.4s;
+    override int _spawnDelayTicks = 0.3s;
+    override int _clearDelayTicks = 0.4s;
 
-    void SpawnEnemies()
+    override void SpawnEnemies()
     {
         string bossId = FLOOR_BOSSES[ClampInt(FloorNumber(), 1, FLOOR_BOSSES.Length) - 1];
         int count = RoomBossSpawnCount();
@@ -17,7 +17,7 @@ script BossRoom : CombatRoom
     }
 
     // 마지막 층이면 승리, 아니면 계단과 보상을 놓는다. 디버그 강제 클리어와 같은 호스트 경로다
-    void GrantReward()
+    override void GrantReward()
     {
         MarkFloorCleared();
     }

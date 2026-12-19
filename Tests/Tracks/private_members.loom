@@ -1,11 +1,11 @@
-// private 멤버는 선언한 스크립트의 코드만 본다. 자손이 같은 이름을 선언해도 조상 코드는 자기 private 멤버를 가리키고
-// 자손의 것은 따로 있다. 공용 멤버(Name)는 지금처럼 자손의 것으로 덮어쓴다
+// 멤버는 public 을 적지 않으면 private 라 선언한 스크립트의 코드만 본다. 자손이 같은 이름을 public 으로 선언해도 조상 코드는
+// 자기 private 멤버를 가리키고 자손의 것은 따로 있다. 공용 멤버(Name·Extra)는 자손이 override 로 바꾼다
 script Mob {
-    private int _count = 0;
-    private void Step() { _count += 1; }
-    private const int STEPS = 2;
-    private const int[] BONUS = { 10, STEPS * 10 };
-    private signal Ready;
+    int _count = 0;
+    void Step() { _count += 1; }
+    const int STEPS = 2;
+    const int[] BONUS = { 10, STEPS * 10 };
+    signal Ready;
     initial state Run {
         enter {
             track { wait Ready; Log("{0}: {1}", Name(), _count); }
@@ -13,24 +13,24 @@ script Mob {
             Extra();
         }
     }
-    string Name() { return "Mob"; }
-    void Extra() { print(BONUS[1]); }
+    public string Name() { return "Mob"; }
+    public void Extra() { print(BONUS[1]); }
 }
 script ModSlime : Mob {
-    int _count = 100;
-    void Step() { print("ModSlime 도우미"); }
-    const int STEPS = 5;
-    const int[] BONUS = { 7 };
-    signal Ready;
-    string Name() { return "ModSlime"; }
-    void Extra() { Step(); print(_count + STEPS + BONUS[0]); }
+    public int _count = 100;
+    public void Step() { print("ModSlime 도우미"); }
+    public const int STEPS = 5;
+    public const int[] BONUS = { 7 };
+    public signal Ready;
+    override string Name() { return "ModSlime"; }
+    override void Extra() { Step(); print(_count + STEPS + BONUS[0]); }
 }
 wait 1;
 ---
 // 런타임 오류의 호출 스택은 private 함수를 소스에 쓴 이름으로 보인다. 상속한 것은 자손 스크립트 이름이 붙는다
 script Mob {
-    private int _hp = 0;
-    private int Ratio(int n) { return _hp / n; }
+    int _hp = 0;
+    int Ratio(int n) { return _hp / n; }
     initial state Run {
         enter { wait 1; Ratio(0); }
     }
@@ -38,11 +38,11 @@ script Mob {
 script Slime : Mob { }
 wait 2;
 ---
-// 자손이 조상의 private 함수와 같은 이름의 필드를 두어도 조상 코드(핸들러·트랙·watch 조건·defer·함수)의 호출은 조상의
+// 자손이 조상의 private 함수와 같은 이름의 공용 필드를 두어도 조상 코드(핸들러·트랙·watch 조건·defer·함수)의 호출은 조상의
 // private 함수다. 자손 코드의 그 이름은 자손의 필드다
 script Walker {
-    private int _steps = 0;
-    private bool Blocked() { return _steps >= 2; }
+    int _steps = 0;
+    bool Blocked() { return _steps >= 2; }
     on Hit() { Log("{0} on: {1}", Name(), Blocked()); }
     initial state Patrol {
         enter {
@@ -55,26 +55,26 @@ script Walker {
             if (_steps == 2 && Blocked()) { Log("{0} update", Name()); }
         }
     }
-    string Name() { return "Walker"; }
+    public string Name() { return "Walker"; }
     void Report() { Log("{0} 함수: {1}", Name(), Blocked()); }
 }
 script EliteWalker : Walker {
-    int Blocked = 30;
+    public int Blocked = 30;
     on Poke() { Blocked += 1; Log("{0} 필드: {1}", Name(), Blocked); }
-    string Name() { return "EliteWalker"; }
+    override string Name() { return "EliteWalker"; }
 }
 Send(0, "Hit");
 Send(1, "Hit");
 Send(1, "Poke");
 wait 3;
 ---
-// 조상의 private 필드·상수·상수 배열과 같은 이름으로 자손이 다른 종류(상수·시그널·상수 배열)를 두어도 조상 코드(필드 초기값 포함)는
-// 자기 것을 읽는다. 자손 코드의 그 이름은 자손의 멤버다
+// 조상의 private 필드·상수·상수 배열과 같은 이름으로 자손이 다른 종류(상수·시그널·상수 배열)의 공용 멤버를 두어도
+// 조상 코드(필드 초기값 포함)는 자기 것을 읽는다. 자손 코드의 그 이름은 자손의 멤버다
 script Walker {
-    private int _speed = 1;
-    private const int PAUSE = 2;
-    private const int[] ROWS = { 3, 4 };
-    private int _gap = 5;
+    int _speed = 1;
+    const int PAUSE = 2;
+    const int[] ROWS = { 3, 4 };
+    int _gap = 5;
     int[] table = ROWS;
     initial state Patrol {
         enter {
@@ -84,15 +84,15 @@ script Walker {
             Tail();
         }
     }
-    string Name() { return "Walker"; }
-    void Tail() { }
+    public string Name() { return "Walker"; }
+    public void Tail() { }
 }
 script EliteWalker : Walker {
-    const int _speed = 40;
-    signal PAUSE;
-    const int ROWS = 50;
-    const int[] _gap = { 7 };
-    string Name() { return "EliteWalker"; }
-    void Tail() { emit PAUSE; Log("{0}: {1} {2} {3}", Name(), _speed, ROWS, _gap[0]); }
+    public const int _speed = 40;
+    public signal PAUSE;
+    public const int ROWS = 50;
+    public const int[] _gap = { 7 };
+    override string Name() { return "EliteWalker"; }
+    override void Tail() { emit PAUSE; Log("{0}: {1} {2} {3}", Name(), _speed, ROWS, _gap[0]); }
 }
 wait 3;

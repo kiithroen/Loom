@@ -1,11 +1,11 @@
 // 3층 최종 보스(심연 군주): 순간이동 기습과 연속 돌진·회전 탄막을 구사한다
 script AbyssalLord : Boss
 {
-    string _enrageMsg = "Abyssal Lord awakens!";
-    string _staggerMsg = "Abyssal Lord staggered!";
-    string _pillarCrashMsg = "Abyssal Lord crashed into a pillar!";
-    float _dashSpeed = 128.0;
-    float _shotSpeed = 96.0;
+    override string _enrageMsg = "Abyssal Lord awakens!";
+    override string _staggerMsg = "Abyssal Lord staggered!";
+    override string _pillarCrashMsg = "Abyssal Lord crashed into a pillar!";
+    override float _dashSpeed = 128.0;
+    override float _shotSpeed = 96.0;
     int _dashTicks = 0.32s;
     float _teleportMinDist = 35.2;
     float _teleportMaxDist = 67.2;
@@ -13,7 +13,7 @@ script AbyssalLord : Boss
     float _ringStepDeg = 18.0;  // 전방위 탄막을 쏠 때마다 다음 탄막의 시작 각도를 이만큼 돌린다
 
     // 1페이즈: 플레이어 근처로 순간이동한 뒤 패링 가능 베기, 패링 불가 베기, 부채꼴 탄 순서를 반복한다
-    void RunPhase1()
+    override void RunPhase1()
     {
         while (true)
         {
@@ -31,7 +31,7 @@ script AbyssalLord : Boss
     }
 
     // 2페이즈 돌진 트랙: 패링 불가 돌진 뒤 패링 가능한 연속 돌진
-    void Phase2Assault()
+    override void Phase2Assault()
     {
         Telegraph(0.4s, true);
         DashToward(self.Pos, _dashSpeed, _dashTicks, self.Damage, true);
@@ -42,7 +42,7 @@ script AbyssalLord : Boss
     }
 
     // 2페이즈 탄막 트랙: 매번 각도를 돌려 쏘는 전방위 탄막 뒤 부채꼴 탄
-    void Phase2Barrage()
+    override void Phase2Barrage()
     {
         wait 0.35s;
         FireRing(10, _shotSpeed + 6.4, _shotDamage, _ringAngle);

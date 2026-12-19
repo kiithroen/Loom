@@ -49,8 +49,25 @@ int InfixPrecedence(TokenKind kind) {
     }
 }
 
-// private 를 붙일 수 없는 자리의 진단. 붙일 수 있는 곳을 함께 알린다
-constexpr std::string_view kPrivatePlacement = "private 는 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다";
+bool IsModifier(TokenKind kind) {
+    return kind == TokenKind::KwPublic || kind == TokenKind::KwPrivate || kind == TokenKind::KwOverride;
+}
+
+// 수식어에 조사를 붙인 꼴. 진단 문장의 주어("private 는")와 목적어("private 를") 자리에 쓴다
+std::string_view ModifierTopic(TokenKind kind) {
+    return kind == TokenKind::KwPublic ? "public 은" : kind == TokenKind::KwPrivate ? "private 는" : "override 는";
+}
+std::string_view ModifierObject(TokenKind kind) {
+    return kind == TokenKind::KwPublic ? "public 을" : kind == TokenKind::KwPrivate ? "private 를" : "override 를";
+}
+
+// 수식어를 붙일 수 없는 자리의 진단. 붙일 수 있는 곳을 함께 알린다
+std::string ModifierPlacement(TokenKind kind) {
+    if (kind == TokenKind::KwOverride) {
+        return "override 는 스크립트 바로 아래의 필드·함수·상태·핸들러(on, update)에만 쓸 수 있다";
+    }
+    return std::format("{} 맨 바깥 선언과 스크립트의 필드·함수·상수·시그널에만 쓸 수 있다", ModifierTopic(kind));
+}
 
 bool IsValueTypeKeyword(TokenKind kind) {
     switch (kind) {
@@ -86,6 +103,8 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwRecord:
         case TokenKind::KwNamespace:
         case TokenKind::KwPrivate:
+        case TokenKind::KwPublic:
+        case TokenKind::KwOverride:
         case TokenKind::KwScript:
         case TokenKind::KwInitial:
         case TokenKind::KwState:
@@ -308,7 +327,11 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
         case TokenKind::KwNamespace: return ParseNamespace(topLevel);
-        case TokenKind::KwPrivate: return ParsePrivate(topLevel);
+        case TokenKind::KwPrivate:
+        case TokenKind::KwPublic: return ParseVisibility(topLevel);
+        case TokenKind::KwOverride:
+            Fail(Advance(), ModifierPlacement(TokenKind::KwOverride));
+            return nullptr;
         case TokenKind::KwEnum: return ParseEnum(topLevel);
         case TokenKind::KwRecord: return ParseRecord(topLevel);
         case TokenKind::KwScript: return ParseScript(topLevel);
@@ -419,11 +442,11 @@ StmtPtr Parser::ParseNamespace(bool topLevel) {
     return stmt;
 }
 
-// private 가 붙은 맨 바깥 선언(script, enum, record, const, 함수)
-StmtPtr Parser::ParsePrivate(bool topLevel) {
+// public·private 가 붙은 맨 바깥 선언(script, enum, record, const, 함수). public 은 적지 않은 것(전역)과 같다
+StmtPtr Parser::ParseVisibility(bool topLevel) {
     const Token& mod = Advance();
     if (!topLevel) {
-        Fail(mod, std::string(kPrivatePlacement));
+        Fail(mod, ModifierPlacement(mod.kind));
         return nullptr;
     }
     StmtPtr decl;
@@ -445,7 +468,12 @@ StmtPtr Parser::ParsePrivate(bool topLevel) {
         case TokenKind::KwVoid:
             decl = ParseVar(true);
             break;
-        case TokenKind::KwNamespace: Fail(mod, "namespace 에는 private 를 붙일 수 없다"); return nullptr;
+        case TokenKind::KwNamespace:
+            Fail(mod, std::format("namespace 에는 {} 붙일 수 없다", ModifierObject(mod.kind)));
+            return nullptr;
+        case TokenKind::KwOverride:
+            Fail(Advance(), ModifierPlacement(TokenKind::KwOverride));
+            return nullptr;
         default:
             if (StartsUserTypeDeclaration()) {
                 decl = ParseVar(true);
@@ -458,34 +486,36 @@ StmtPtr Parser::ParsePrivate(bool topLevel) {
         return nullptr;
     }
     if (decl->kind == StmtKind::Var) {
-        Fail(mod, std::format("{} 는 변수 선언에 쓸 수 없다", mod.text));
+        Fail(mod, std::format("{} 변수 선언에 쓸 수 없다", ModifierTopic(mod.kind)));
         return nullptr;
     }
-    decl->isPrivate = true;
+    decl->isPrivate = mod.kind == TokenKind::KwPrivate;
     return decl;
 }
 
-// 멤버 자리의 private 는 오류로 남기되 실패로 표시하지 않고 그 토큰만 버린다. 뒤의 멤버는 그대로 읽혀 오류가 하나로 끝난다
-bool Parser::SkipMemberPrivate() {
-    if (!Check(TokenKind::KwPrivate)) {
+// 수식어를 붙일 수 없는 멤버 자리(상태 안, enum 멤버, record 필드)의 public·private·override 는 오류로 남기되 실패로 표시하지 않고
+// 그 토큰만 버린다. 뒤의 멤버는 그대로 읽혀 오류가 하나로 끝난다
+bool Parser::SkipMisplacedModifier() {
+    if (!IsModifier(Peek().kind)) {
         return false;
     }
-    Report(Advance(), std::string(kPrivatePlacement));
+    const Token& mod = Advance();
+    Report(mod, ModifierPlacement(mod.kind));
     return true;
 }
 
-// 지금 토큰(private) 뒤가 private 를 붙일 수 있는 스크립트 멤버(필드·함수·상수·시그널)로 시작하는가
-bool Parser::StartsPrivateMember() const {
-    const TokenKind next = Peek(1).kind;
-    if (IsValueTypeKeyword(next)) {
+// 지금 토큰이 공개 범위를 붙일 수 있는 스크립트 멤버(필드·함수·상수·시그널)로 시작하는가
+bool Parser::StartsNamedMember() const {
+    const TokenKind first = Peek().kind;
+    if (IsValueTypeKeyword(first)) {
         return true;
     }
-    switch (next) {
+    switch (first) {
         case TokenKind::KwVar:
         case TokenKind::KwVoid:
         case TokenKind::KwConst:
         case TokenKind::KwSignal: return true;
-        default: return StartsUserTypeDeclaration(1);
+        default: return StartsUserTypeDeclaration();
     }
 }
 
@@ -636,7 +666,7 @@ StmtPtr Parser::ParseEnum(bool topLevel) {
     e->name = Expect(TokenKind::Identifier, "enum 이름이");
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        if (SkipMemberPrivate()) {
+        if (SkipMisplacedModifier()) {
             continue;
         }
         const Token& memberName = Expect(TokenKind::Identifier, "enum 멤버 이름이");
@@ -675,7 +705,7 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
         return nullptr;
     }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        if (SkipMemberPrivate()) {
+        if (SkipMisplacedModifier()) {
             continue;
         }
         const Token& first = Peek();
@@ -724,19 +754,56 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     }
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        // private 는 멤버 복구(Recover) 밖에서 먹는다. 안에서 먹으면 복구가 뒤 토큰에서 제자리 걸음을 못 알아봐 같은 오류가 두 번 난다.
-        // 필드·함수·상수·시그널 앞이면 그 멤버를 private 로 두고, 상태·핸들러 앞이면 진단하고 그 토큰만 버린다
-        bool isPrivate = false;
-        if (Check(TokenKind::KwPrivate)) {
-            if (!StartsPrivateMember()) {
-                SkipMemberPrivate();
+        // 수식어(public·private·override)는 멤버 복구(Recover) 밖에서 먹는다. 안에서 먹으면 복구가 뒤 토큰에서 제자리 걸음을 못 알아봐
+        // 같은 오류가 두 번 난다. 잘못 붙은 수식어는 진단하고 그 토큰만 버려 뒤의 멤버를 살린다
+        const Token* visibility = nullptr;
+        const Token* override_ = nullptr;
+        while (IsModifier(Peek().kind)) {
+            const Token& mod = Advance();
+            const Token*& seen = mod.kind == TokenKind::KwOverride ? override_ : visibility;
+            if (seen) {
+                Report(mod, mod.kind == TokenKind::KwOverride ? "override 를 두 번 적었다"
+                                                             : "공개 범위는 public·private 가운데 하나만 적는다");
+            } else {
+                seen = &mod;
+            }
+        }
+        const TokenKind next = Peek().kind;
+        const bool named = StartsNamedMember();  // 필드·함수·상수·시그널
+        const bool replaceable = next == TokenKind::KwInitial || next == TokenKind::KwState ||
+                                 next == TokenKind::KwOn || next == TokenKind::KwUpdate;  // 상태와 모든 상태에 붙는 핸들러
+        if (!named && !replaceable) {
+            if (visibility) {
+                Report(*visibility, ModifierPlacement(visibility->kind));
+            }
+            if (override_) {
+                Report(*override_, ModifierPlacement(TokenKind::KwOverride));
+            }
+            if (visibility || override_) {
                 continue;
             }
-            Advance();
-            isPrivate = true;
+        }
+        if (visibility && !named) {
+            Report(*visibility, ModifierPlacement(visibility->kind));
+            visibility = nullptr;
+        }
+        if (override_ && (next == TokenKind::KwConst || next == TokenKind::KwSignal)) {
+            Report(*override_, std::format("{} 에는 override 를 쓸 수 없다. 스크립트의 상수와 시그널은 자손이 바꿀 수 없다",
+                                           Peek().text));
+            override_ = nullptr;
+        }
+        if (override_ && visibility) {
+            Report(*visibility, "override 에는 public·private 를 함께 적지 않는다. 공개 범위는 바꾸는 대상을 따른다");
+            visibility = nullptr;
         }
         if (StmtPtr member = Recover(&Parser::ParseScriptMember)) {
-            member->isPrivate = isPrivate;
+            // 필드·함수·상수·시그널은 public·override 를 적지 않으면 private 다. override 는 바꾸는 대상(공용)을 따른다
+            const bool namedKind = member->kind == StmtKind::Var || member->kind == StmtKind::Function ||
+                                   member->kind == StmtKind::Const || member->kind == StmtKind::ConstArray ||
+                                   member->kind == StmtKind::Signal;
+            member->isOverride = override_ != nullptr;
+            member->isPrivate =
+                namedKind && !override_ && !(visibility && visibility->kind == TokenKind::KwPublic);
             script->body.push_back(std::move(member));
         }
     }
@@ -803,12 +870,16 @@ StmtPtr Parser::ParseScriptMember() {
 StmtPtr Parser::ParseState() {
     const Token& first = Peek();
     bool initial = Match(TokenKind::KwInitial);
+    if (initial && Check(TokenKind::KwOverride)) {
+        Fail(Peek(), "override 는 initial 앞에 적는다(override initial state 이름)");
+        return nullptr;
+    }
     const Token& keyword = Expect(TokenKind::KwState, "state 가");
     StmtPtr state = MakeStmt(StmtKind::State, initial ? first : keyword);
     state->name = Expect(TokenKind::Identifier, "상태 이름이");
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
-        if (SkipMemberPrivate()) {
+        if (SkipMisplacedModifier()) {
             continue;
         }
         if (StmtPtr handler = Recover(&Parser::ParseHandler)) {

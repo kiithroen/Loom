@@ -1,7 +1,7 @@
 // 상속한 핸들러는 자손의 상태·필드·함수로 돈다. ignore 로 막은 상태에서는 스크립트 바로 아래의 on 이 돌지 않는다
 script Base {
-    int stun = 3;
-    void Cry() { print("base"); }
+    public int stun = 3;
+    public void Cry() { print("base"); }
     on Hit(int damage) {
         Log("맞았다 {0}", damage);
         go Stagger;
@@ -21,9 +21,9 @@ script Base {
     }
 }
 script Child : Base {
-    int stun = 1;
-    void Cry() { print("child"); }
-    state Idle {
+    override int stun = 1;
+    override void Cry() { print("child"); }
+    override state Idle {
         enter { print("idle"); }
     }
 }
@@ -32,4 +32,27 @@ wait 3;
 Send(1, "Died");
 wait 1;
 Send(1, "Hit", 5);
+wait 2;
+---
+// override 로 스크립트 바로 아래의 on·update 와 처음 상태를 바꾼다. 바꾸지 않은 핸들러(on Poke)는 조상의 것이 자손의 필드로 돈다
+script Base {
+    public int hp = 2;
+    on Hit(int damage) { hp -= damage; Log("base 맞았다 {0}", hp); }
+    on Poke { Log("poke {0}", hp); }
+    update { if (hp <= 0 && state != Dead) go Dead; }
+    initial state Idle { enter { print("base idle"); } }
+    state Guard { enter { print("base guard"); } }
+    state Dead { enter { print("dead"); } }
+}
+script Child : Base {
+    override int hp = 5;
+    override on Hit(int damage) { hp -= damage * 2; Log("child 맞았다 {0}", hp); }
+    override update { if (hp <= 1 && state != Dead) go Dead; }
+    override initial state Guard { enter { print("child guard"); } }
+}
+Send(0, "Hit", 1);
+Send(1, "Hit", 1);
+Send(1, "Poke");
+wait 2;
+Send(1, "Hit", 1);
 wait 2;

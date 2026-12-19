@@ -297,8 +297,8 @@ bool SameDeclType(const Symbol& base, const Symbol& over) {
 }  // namespace
 
 void Binder::LinkMemberSlots() {
-    // 핸들러는 이름이 없고, 시그널·스크립트 상수는 덮어쓰지 않아(겹치면 중복 오류) 뺀다. private 멤버는 자리를 나누지 않아(덮어쓰지도
-    // 덮어써지지도 않는다) 뺀다
+    // 핸들러는 이름이 없고, 시그널·스크립트 상수는 바꿀 수 없어(겹치면 오류) 뺀다. private 멤버(public·override 를 적지 않은 것)는
+    // 자리를 나누지 않아(바꾸지도 바뀌지도 않는다) 뺀다
     std::map<int, std::vector<int>> body;
     for (int id = 0; id < static_cast<int>(p_.symbols_.size()); id++) {
         const Symbol& m = p_.symbols_[id];
@@ -333,7 +333,8 @@ void Binder::LinkMemberSlots() {
 }
 
 // 컴파일러(CompilerScript.cpp 의 MergeScript)처럼 뿌리 조상부터 스크립트마다 한 층씩 겹쳐 쌓으며, 같은 자리(SameSlot: 필드·함수·상태는
-// 종류와 이름)인 앞 층 멤버를 덮어쓰는 멤버를 잇는다. 타입이 다르면 컴파일러가 그 멤버를 버리므로 잇지도 자리를 차지하지도 않는다.
+// 종류와 이름)인 앞 층 멤버를 바꾸는 멤버를 잇는다. override 를 빠뜨린 공용 선언도 고치는 동안 함께 다루게 잇는다.
+// 타입이 다르면 컴파일러가 그 멤버를 버리므로 잇지도 자리를 차지하지도 않는다.
 // 같은 층 안의 겹침은 잇지 않는다(중복 오류). 조상을 못 찾거나 상속이 돌면 컴파일러처럼 펼치지 않는다. 조상의 층은 자손마다 다시
 // 펼치지만 앞 층이 같아 같은 링크가 나온다
 void Binder::LinkScriptMembers(int script, const std::map<int, std::vector<int>>& body) {
@@ -594,6 +595,7 @@ void Binder::DeclareScript(const Stmt& stmt) {
                     break;
                 }
                 p_.symbols_[st].initial = member->token.kind == TokenKind::KwInitial;
+                p_.symbols_[st].isOverride = member->isOverride;
                 p_.symbols_[st].extent = ExtentFrom(member->token);
                 p_.states_[sid].emplace(p_.symbols_[st].name, st);
                 declOf_[member.get()] = st;
@@ -604,11 +606,16 @@ void Binder::DeclareScript(const Stmt& stmt) {
                 }
                 continue;
             }
-            case StmtKind::Handler: DeclareHandler(*member, sid); continue;
+            case StmtKind::Handler:
+                if (int handler = DeclareHandler(*member, sid); handler >= 0) {
+                    p_.symbols_[handler].isOverride = member->isOverride;
+                }
+                continue;
             default: continue;
         }
         if (id >= 0) {
             p_.symbols_[id].isPrivate = member->isPrivate;
+            p_.symbols_[id].isOverride = member->isOverride;
             declOf_[member.get()] = id;
             members.emplace(p_.symbols_[id].name, id);
         }

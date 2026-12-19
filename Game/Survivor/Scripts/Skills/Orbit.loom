@@ -23,7 +23,7 @@ script Orbit : RestartingSkill
     const int REHIT = 0.5s;
     const float KNOCKBACK = 90.0;  // 초당 픽셀
 
-    initial state On
+    override initial state On
     {
         enter
         {

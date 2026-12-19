@@ -5,12 +5,12 @@
 [0] int 112
 [1] 끝
 ---
-[1] 오류 33:43 정수를 0으로 나눴다
-  Mob.Ratio 33:43
+[1] 오류 33:35 정수를 0으로 나눴다
+  Mob.Ratio 33:35
   Mob.Run.enter 35:30
   인스턴스 0 (Mob, 상태 Run)
-[1] 오류 33:43 정수를 0으로 나눴다
-  Slime.Ratio 33:43
+[1] 오류 33:35 정수를 0으로 나눴다
+  Slime.Ratio 33:35
   Slime.Run.enter 35:30
   인스턴스 1 (Slime, 상태 Run)
 [2] 끝

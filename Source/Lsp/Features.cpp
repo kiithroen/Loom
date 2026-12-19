@@ -54,7 +54,9 @@ std::string ScriptName(const Project& p, int id) {
 const char* KeywordDoc(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwNamespace: return "파일 단위 네임스페이스 선언. 파일 맨 앞에서 한 번 선언하며, 이 파일의 공용 선언을 `이름.심볼` 로 격리한다.";
-        case TokenKind::KwPrivate: return "비공개 선언. 맨 바깥 선언은 이 파일 안에서만, 스크립트의 필드·함수·상수·시그널은 그 스크립트 본문에서만 보인다(자손에게도 보이지 않는다). 다른 파일·자손의 같은 이름과 따로 있다.";
+        case TokenKind::KwPrivate: return "비공개 선언. 맨 바깥 선언은 이 파일 안에서만 보이고 다른 파일의 같은 이름과 따로 있다. 스크립트의 필드·함수·상수·시그널은 적지 않아도 비공개라 그 스크립트 본문에서만 보인다(자손과 호스트에게 보이지 않는다).";
+        case TokenKind::KwPublic: return "공용 선언. 스크립트의 필드·함수·상수·시그널에 붙이면 자손이 보고 `override` 로 바꿀 수 있고, 호스트가 이름으로 찾는다. 맨 바깥 선언은 적지 않아도 공용(전역)이다.";
+        case TokenKind::KwOverride: return "조상의 자리를 바꾸는 선언에 붙인다. 공용 필드(초기값)·공용 함수·상태·스크립트 바로 아래의 `on`·`update` 가 자리다. 조상에 그 자리가 없으면 오류이고, 자리를 `override` 없이 다시 선언해도 오류다. 처음 상태는 `override initial state 이름` 순서로 적는다.";
         case TokenKind::KwScript: return "게임 오브젝트 하나에 붙는 단위. 변수·상태·함수를 가진다. `script 이름 : 조상` 으로 상속한다.";
         case TokenKind::KwState: return "상태. 한 번에 하나만 활성이고 핸들러 블록을 가진다. 식에서는 `state == 이름` 으로 지금 상태를 본다.";
         case TokenKind::KwInitial: return "스크립트가 시작할 상태에 붙인다.";
@@ -148,16 +150,120 @@ public:
         return label;
     }
 
+    // 스크립트 바로 아래의 선언인가
+    bool IsScriptMember(const Symbol& s) const {
+        return s.parent >= 0 && p_.Sym(s.parent).kind == SymbolKind::Script;
+    }
+
+    // 자손과 호스트에게 보이는 스크립트 멤버인가(public 또는 override 를 적은 필드·함수·상수·시그널)
+    bool IsPublicMember(const Symbol& s) const {
+        if (!IsScriptMember(s) || s.isPrivate) {
+            return false;
+        }
+        switch (s.kind) {
+            case SymbolKind::Field:
+            case SymbolKind::Method:
+            case SymbolKind::Const:
+            case SymbolKind::ConstArray:
+            case SymbolKind::Signal: return true;
+            default: return false;
+        }
+    }
+
+    // 지금 스크립트가 override 로 바꿀 수 있는 조상의 자리: 공용 필드·공용 함수·상태·스크립트 바로 아래의 on·update.
+    // 가까운 조상의 것이 먼저고 같은 자리는 한 번만 낸다. 지금 스크립트가 이미 선언한 자리는 뺀다
+    std::vector<int> OverridableSlots(const Binder& binder) const {
+        std::vector<int> out;
+        const std::vector<int> chain = binder.ScriptChain();
+        if (chain.size() < 2) {
+            return out;
+        }
+        auto slotOf = [&](const Symbol& s) -> std::string {
+            switch (s.kind) {
+                case SymbolKind::Field: return IsPublicMember(s) ? "f:" + s.name : std::string();
+                case SymbolKind::Method: return IsPublicMember(s) ? "m:" + s.name : std::string();
+                case SymbolKind::State: return "s:" + s.name;
+                case SymbolKind::Handler: return "h:" + s.name;
+                default: return {};
+            }
+        };
+        std::set<std::string> taken;
+        std::set<std::string> ownNames;  // 지금 스크립트의 필드·함수·상수·시그널 이름(종류와 상관없이 겹칠 수 없다)
+        for (size_t layer = 0; layer < chain.size(); layer++) {
+            for (int id = 0; id < static_cast<int>(p_.symbols_.size()); id++) {
+                const Symbol& s = p_.symbols_[id];
+                if (s.parent != chain[layer] || s.file < 0) {
+                    continue;
+                }
+                if (layer == 0) {
+                    if (s.kind == SymbolKind::State || s.kind == SymbolKind::Handler) {
+                        taken.insert(slotOf(s));
+                    } else {
+                        ownNames.insert(s.name);
+                    }
+                    continue;
+                }
+                const std::string slot = slotOf(s);
+                const bool named = s.kind == SymbolKind::Field || s.kind == SymbolKind::Method;
+                if (slot.empty() || (named && ownNames.contains(s.name)) || !taken.insert(slot).second) {
+                    continue;
+                }
+                out.push_back(id);
+            }
+        }
+        return out;
+    }
+
+    // override 뒤에 넣는 선언 한 줄(스니펫). 필드는 초기값 자리에, 나머지는 몸통 안에 커서를 둔다
+    CompletionItem OverrideItem(int id) const {
+        const Symbol& s = p_.Sym(id);
+        CompletionItem item;
+        item.kind = CompletionKindOf(s);
+        item.detail = Declaration(id);
+        item.documentation = "*" + Origin(id) + "*" + (s.doc.empty() ? "" : "\n\n" + s.doc);
+        item.snippet = true;
+        switch (s.kind) {
+            case SymbolKind::Field:
+                item.label = TypeName(s.type) + " " + s.name;
+                item.insertText = item.label + " = $0;";
+                break;
+            case SymbolKind::Method:
+                item.label = CallLabel(id, nullptr);
+                item.insertText = item.label + " {\n\t$0\n}";
+                break;
+            case SymbolKind::State:
+                item.label = "state " + s.name;
+                item.insertText = item.label + " {\n\t$0\n}";
+                break;
+            default: {
+                item.label = s.name;
+                if (!s.paramTypes.empty()) {
+                    const std::string params = CallLabel(id, nullptr);
+                    item.label += params.substr(params.find('('));
+                }
+                item.insertText = item.label + " {\n\t$0\n}";
+                break;
+            }
+        }
+        item.sortText = "0" + item.label;
+        return item;
+    }
+
     std::string Declaration(int id) const {
         const Symbol& s = p_.Sym(id);
+        // 소스에 적는 수식어. 맨 바깥 선언은 기본이 전역이라 private 만, 스크립트 멤버는 기본이 private 라 public·override 만 보인다
         std::string prefix;
-        if (s.isPrivate) {
+        if (s.isOverride) {
+            prefix = "override ";
+        } else if (IsScriptMember(s)) {
+            prefix = IsPublicMember(s) ? "public " : "";
+        } else if (s.isPrivate) {
             prefix = "private ";
         }
         switch (s.kind) {
             case SymbolKind::Namespace: return "namespace " + s.name;
             case SymbolKind::Script: return prefix + "script " + s.name + (s.valueText.empty() ? "" : " : " + s.valueText);
-            case SymbolKind::State: return std::string(s.initial ? "initial " : "") + "state " + s.name;
+            case SymbolKind::State: return prefix + (s.initial ? "initial " : "") + "state " + s.name;
             case SymbolKind::Signal: return prefix + "signal " + s.name;
             case SymbolKind::Field:
             case SymbolKind::Local:
@@ -170,14 +276,14 @@ public:
             case SymbolKind::Method: return prefix + CallLabel(id, nullptr);
             case SymbolKind::Handler: {
                 if (s.name.starts_with("on ")) {
-                    std::string label = s.name;
+                    std::string label = prefix + s.name;
                     if (!s.paramTypes.empty()) {
                         std::string params = CallLabel(id, nullptr);
                         label += params.substr(params.find('('));
                     }
                     return label;
                 }
-                return s.name;
+                return prefix + s.name;
             }
             case SymbolKind::Enum: return prefix + "enum " + s.name;
             case SymbolKind::HostEnum: return "enum " + s.name;
@@ -225,7 +331,7 @@ public:
             while (owner >= 0 && p_.Sym(owner).kind != SymbolKind::Script) {
                 owner = p_.Sym(owner).parent;
             }
-            const std::string member = std::string(s.isPrivate ? "비공개 " : "") + what;
+            const std::string member = std::string(IsPublicMember(s) ? "공용 " : "") + what;
             return owner >= 0 ? "스크립트 " + p_.Sym(owner).name + " 의 " + member : member;
         };
         switch (s.kind) {
@@ -655,6 +761,24 @@ public:
                 break;
             }
         }
+        // override 뒤에는 조상이 내주는 자리만 낸다: override on 뒤에는 조상의 on 이벤트, override [initial] state 뒤에는 조상의 상태
+        const bool overriding = level == ScopeKind::Script && ctx >= 1 &&
+                                (f.tokens[ctx - 1].kind == TokenKind::KwOverride ||
+                                 (ctxKind == TokenKind::KwState && f.tokens[ctx - 1].kind == TokenKind::KwInitial && ctx >= 2 &&
+                                  f.tokens[ctx - 2].kind == TokenKind::KwOverride));
+        if (overriding && (ctxKind == TokenKind::KwOn || ctxKind == TokenKind::KwState)) {
+            for (int id : OverridableSlots(binder)) {
+                const Symbol& s = p_.Sym(id);
+                if (ctxKind == TokenKind::KwState && s.kind == SymbolKind::State) {
+                    items.push_back(ItemFor(id, "0"));
+                } else if (ctxKind == TokenKind::KwOn && s.kind == SymbolKind::Handler && s.name.starts_with("on ")) {
+                    if (auto event = p_.events_.find(s.name.substr(3)); event != p_.events_.end()) {
+                        items.push_back(ItemFor(event->second, "0"));
+                    }
+                }
+            }
+            return items;
+        }
         if (ctxKind == TokenKind::KwOn) {
             for (const auto& [name, id] : p_.events_) {
                 items.push_back(ItemFor(id, "0"));
@@ -757,7 +881,7 @@ public:
             addTypes();
             return items;
         }
-        if (ctxKind == TokenKind::KwPrivate) {
+        if (ctxKind == TokenKind::KwPrivate || ctxKind == TokenKind::KwPublic) {
             if (level == ScopeKind::Script) {
                 keywords({"const", "signal", "void"});
             } else {
@@ -767,12 +891,24 @@ public:
             addTypes();
             return items;
         }
+        if (ctxKind == TokenKind::KwOverride) {
+            // 조상의 바꿀 수 있는 자리를 선언째 넣는다. 직접 적을 때 쓰는 키워드와 타입도 함께 낸다
+            if (level == ScopeKind::Script) {
+                for (int id : OverridableSlots(binder)) {
+                    items.push_back(OverrideItem(id));
+                }
+                keywords({"state", "initial", "on", "update", "void"});
+                types();
+                addTypes();
+            }
+            return items;
+        }
         if (level == ScopeKind::State) {
             keywords({"enter", "update", "exit", "on", "ignore"});
             return items;
         }
         if (level == ScopeKind::Script) {
-            keywords({"state", "initial", "signal", "const", "on", "update", "void", "private"});
+            keywords({"state", "initial", "signal", "const", "on", "update", "void", "public", "private", "override"});
             types();
             addTypes();
             return items;
@@ -815,7 +951,7 @@ public:
             add(id, "4");
         }
         if (level == ScopeKind::File) {
-            keywords({"namespace", "private", "script", "enum", "record", "const", "void", "var"});
+            keywords({"namespace", "private", "public", "script", "enum", "record", "const", "void", "var"});
             types();
         } else {
             keywords({"if", "else", "while", "for", "switch", "case", "default", "return", "break", "continue", "wait",

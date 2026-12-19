@@ -1,9 +1,9 @@
 // 일반 적의 공통 반응: 피격 경직, 패링 기절, 사망. 상속한 스크립트가 Chase 상태를 채우고 경직 틱을 바꾼다
 script Mob
 {
-    int _staggerTicks = 0.25s;
-    int _goldDrop = 2;  // 죽을 때 흘리는 골드. enemies.json 의 fields 로 적마다 덮어쓴다
-    float _orbDropChance = 0.08;  // 죽을 때 강화 구슬을 떨어뜨릴 확률. 구슬 종류(공격력·이동 속도)는 따로 무작위로 고른다
+    public int _staggerTicks = 0.25s;
+    public int _goldDrop = 2;  // 죽을 때 흘리는 골드. enemies.json 의 fields 로 적마다 덮어쓴다
+    public float _orbDropChance = 0.08;  // 죽을 때 강화 구슬을 떨어뜨릴 확률. 구슬 종류(공격력·이동 속도)는 따로 무작위로 고른다
 
     on Hit(int damage)
     {
@@ -22,7 +22,7 @@ script Mob
     }
 
     // 근접 공격 한 바퀴: 예고 뒤 한 번 치고 후딜 뒤 Chase 로 돌아간다. 예고·후딜 중에 맞거나 패링되면 상태 전환으로 끊긴다
-    void MeleeRound(int telegraphTicks, float range, int damage, bool unparryable, int recoveryTicks)
+    public void MeleeRound(int telegraphTicks, float range, int damage, bool unparryable, int recoveryTicks)
     {
         TelegraphedMelee(telegraphTicks, range, damage, unparryable);
         wait recoveryTicks;
@@ -30,7 +30,7 @@ script Mob
     }
 
     // 거리 맞추기 한 틱: nearRange 보다 가까우면 물러나고 farRange 보다 멀면 다가간다. 그 사이면 움직이지 않고 true 를 돌려준다
-    bool KeepDistance(float nearRange, float farRange)
+    public bool KeepDistance(float nearRange, float farRange)
     {
         float dist = Distance(self.Pos, PlayerPos());
         if (IsWithin(dist, nearRange))

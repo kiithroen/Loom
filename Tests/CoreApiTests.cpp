@@ -79,7 +79,7 @@ bool TestHostAndSchedulerApi(std::string& reason) {
 
     const char* source = R"(
 script Guard {
-    int hp = 10;
+    public int hp = 10;
     initial state Idle {
         enter {
             string r = EchoSelf("ok");
@@ -354,9 +354,9 @@ static bool TestValueTypeHostApi(std::string& reason) {
 
     const char* source = R"(
         script Unit3D {
-            vec3 _pos;
-            quat _rot;
-            color _tint;
+            public vec3 _pos;
+            public quat _rot;
+            public color _tint;
             initial state Idle {
                 enter {
                     vec3 p = EchoVec3(_pos);
@@ -907,12 +907,12 @@ int Twice(int x) {
 }
 
 script Bot {
-    int hp = 3;
+    public int hp = 3;
     signal Ready;
-    void Hurt() {
+    public void Hurt() {
         hp -= 1;
     }
-    void Leave() {
+    public void Leave() {
         go Done;
     }
     on Hit(int damage) {
@@ -1432,12 +1432,12 @@ const Step ONE = { 1 };
 const Step[] STEPS = { { 1 } };
 
 script Base {
-    const int BASE_HP = HP * 2;
-    const float[] WEIGHTS = { 0.5, 1 };
+    public const int BASE_HP = HP * 2;
+    public const float[] WEIGHTS = { 0.5, 1 };
     initial state Idle { enter { } }
 }
 script Child : Base {
-    const bool BOSS = true;
+    public const bool BOSS = true;
 }
 )";
     constexpr int kRate = 30;
