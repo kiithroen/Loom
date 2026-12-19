@@ -715,24 +715,29 @@ void CollectScript(ModuleContext& context, const ScriptEntry& entry, std::span<c
     context.scripts.push_back(std::move(script));
 }
 
-// on 핸들러의 이벤트 번호. 처음 나온 이벤트면 이벤트 표에 더한다. 인자가 앞서 나온 같은 이벤트와 다르면 오류이고 -1
+// on 핸들러의 이벤트 번호. 처음 나온 이벤트면 이벤트 표에 더한다. 인자의 타입이나 enum 타입이 앞서 나온 같은 이벤트와
+// 다르면 오류이고 -1. enum 타입은 핸들러를 선언한 파일에서 푼다(CompileHandler 와 같다)
 template <typename ErrorFn>
-int EventIndex(ScriptInfo& info, const Stmt& handler, ErrorFn& error) {
+int EventIndex(const ModuleContext& context, ScriptInfo& info, const Stmt& handler, ErrorFn& error) {
     std::vector<ValueType> params;
+    std::vector<std::string> paramEnums;
     for (const Param& param : handler.params) {
         params.push_back(param.type.kind == TokenKind::Identifier ? ValueType::Int
                                                                   : ToValueType(DeclaredType(param.type.kind)));
+        std::optional<Type> type =
+            ResolveMemberType(context, param.type, param.array, param.typeQualifier, handler.token.file, false);
+        paramEnums.emplace_back(type && type->Is(StaticType::Enum) ? context.enums[type->index].name : std::string_view{});
     }
     for (size_t i = 0; i < info.events.size(); i++) {
         if (info.events[i].name == handler.name.text) {
-            if (info.events[i].params != params) {
+            if (info.events[i].params != params || info.events[i].paramEnums != paramEnums) {
                 error(handler.name, std::format("이벤트 {} 의 인자가 다른 상태의 것과 다르다", handler.name.text));
                 return -1;
             }
             return static_cast<int>(i);
         }
     }
-    info.events.push_back({std::string(handler.name.text), std::move(params)});
+    info.events.push_back({std::string(handler.name.text), std::move(params), std::move(paramEnums)});
     return static_cast<int>(info.events.size() - 1);
 }
 
@@ -755,7 +760,7 @@ void CompileScripts(ModuleContext& context, Module& module) {
         auto addHandler = [&](StateInfo& slots, const Stmt* state, const Stmt& handler) {
             TokenKind kind = handler.token.kind;
             if (kind == TokenKind::KwOn) {
-                int event = EventIndex(info, handler, error);
+                int event = EventIndex(context, info, handler, error);
                 if (event < 0) {
                     return;
                 }

@@ -131,11 +131,14 @@ std::string Disassemble(const Module& module, const StringPool& strings) {
             out += std::format("시그널 {} {}\n", i, script.signals[i]);
         }
         for (size_t i = 0; i < script.events.size(); i++) {
+            // enum 인자는 int 대신 enum 타입 이름을 보인다
+            const EventInfo& event = script.events[i];
             std::string params;
-            for (ValueType type : script.events[i].params) {
-                params += (params.empty() ? "" : ", ") + std::string(TypeName(type));
+            for (size_t p = 0; p < event.params.size(); p++) {
+                const bool isEnum = p < event.paramEnums.size() && !event.paramEnums[p].empty();
+                params += (params.empty() ? "" : ", ") + (isEnum ? event.paramEnums[p] : std::string(TypeName(event.params[p])));
             }
-            out += std::format("이벤트 {} {}({})\n", i, script.events[i].name, params);
+            out += std::format("이벤트 {} {}({})\n", i, event.name, params);
         }
         auto handler = [](int index) { return index < 0 ? std::string("-") : std::format("f{}", index); };
         auto onList = [&](const StateInfo& state) {

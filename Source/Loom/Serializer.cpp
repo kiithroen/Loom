@@ -12,7 +12,7 @@ namespace loom {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'L', 'O', 'O', 'M'};
-constexpr uint32_t kFormatVersion = 5;
+constexpr uint32_t kFormatVersion = 6;
 
 class Writer {
 public:
@@ -446,9 +446,11 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
         w.WriteU32(static_cast<uint32_t>(script.events.size()));
         for (const EventInfo& ev : script.events) {
             w.WriteString(ev.name);
+            // 인자마다 타입과 enum 타입 이름(없으면 빈 문자열)
             w.WriteU32(static_cast<uint32_t>(ev.params.size()));
-            for (ValueType pt : ev.params) {
-                w.WriteU8(static_cast<uint8_t>(pt));
+            for (size_t p = 0; p < ev.params.size(); p++) {
+                w.WriteU8(static_cast<uint8_t>(ev.params[p]));
+                w.WriteString(p < ev.paramEnums.size() ? ev.paramEnums[p] : std::string());
             }
         }
 
@@ -643,16 +645,20 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
                 return fail("이벤트 이름이 손상되었다");
             }
             uint32_t paramCount = 0;
-            if (!r.ReadCount(paramCount, 1)) {
+            if (!r.ReadCount(paramCount, 1 + kMinString)) {
                 return fail("이벤트 인자 목록을 읽을 수 없다");
             }
             script.events[e].params.resize(paramCount);
+            script.events[e].paramEnums.resize(paramCount);
             for (uint32_t p = 0; p < paramCount; p++) {
                 uint8_t pt = 0;
                 if (!r.ReadU8(pt) || pt > static_cast<uint8_t>(ValueType::Color)) {
                     return fail("이벤트 인자 타입이 손상되었다");
                 }
                 script.events[e].params[p] = static_cast<ValueType>(pt);
+                if (!r.ReadString(script.events[e].paramEnums[p])) {
+                    return fail("이벤트 인자의 enum 타입이 손상되었다");
+                }
             }
         }
 

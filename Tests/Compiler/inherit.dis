@@ -156,3 +156,26 @@
 모든 상태 update f6 on Hit f4 on Died f5
 상태 0 Idle enter - exit - update -
 상태 1 Guard (initial) enter - exit - update -
+---
+레지스터 1, 상수 0
+0000  53:1   LOADNIL   r0
+0001  53:1   RETURN    r0
+== 핸들러 f1 Base.on Hit
+레지스터 3, 상수 0
+0000  51:5   LOADNIL   r2
+0001  51:5   RETURN    r2
+== 핸들러 f2 Child.on Hit
+레지스터 3, 상수 0
+0000  51:5   LOADNIL   r2
+0001  51:5   RETURN    r2
+== 핸들러 f3 Child.Idle.on Hit
+레지스터 3, 상수 0
+0000  55:9   LOADNIL   r2
+0001  55:9   RETURN    r2
+== 스크립트 Base
+이벤트 0 Hit(Kind, int)
+모든 상태 update - on Hit f1
+== 스크립트 Child
+이벤트 0 Hit(Kind, int)
+모든 상태 update - on Hit f2
+상태 0 Idle (initial) enter - exit - update - on Hit f3

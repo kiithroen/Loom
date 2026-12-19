@@ -128,7 +128,7 @@ Tick:
 **역직렬화 검증**: VM 은 명령을 검사 없이 돌리므로 읽을 때 막는다. 손상된 입력에도 예외 없이 오류를 돌려준다.
 
 - 읽는 동안: 개수 필드는 항목 최소 바이트 수와 곱해 남은 바이트를 넘으면 거부한다(`ReadCount`). 문자열은 표 순번을 임시 `StringId` 로 쓰다가 **검증을 통과한 뒤에** `Intern` 해 바꿔 끼운다(거부한 입력의 문자열은 풀에 남지 않는다)
-- `ValidateModule`: 번호 범위와 점프 대상(데이터 워드 금지), 흐름을 따라 defer 수·watch 중첩(`kMaxWatchNesting` 까지)이 갈림길마다 맞고 `UNWATCH`·`UNDEFER` 가 그 블록 것만 푸는지, 함수 종류(`CALL` → `Function`, `TRACK` → `Track`, `WATCH` → `Condition`, `DEFER` → `Defer`, 상태 칸 → `Handler`), 불린 함수의 `script` 가 -1 이거나 부른 쪽과 같은지, 효과 규칙(`InferEffects` 와 같다)을 본다. 멈추는 호스트 함수는 이름이 `Wait`(object 멤버는 `object.Wait`)로 시작하는 것으로 안다(호스트 등록이 그렇게 강제한다)
+- `ValidateModule`: 번호 범위와 점프 대상(데이터 워드 금지), 흐름을 따라 defer 수·watch 중첩(`kMaxWatchNesting` 까지)이 갈림길마다 맞고 `UNWATCH`·`UNDEFER` 가 그 블록 것만 푸는지, 함수 종류(`CALL` → `Function`, `TRACK` → `Track`, `WATCH` → `Condition`, `DEFER` → `Defer`, 상태 칸 → `Handler`), 불린 함수의 `script` 가 -1 이거나 부른 쪽과 같은지, enum 타입 이름을 단 이벤트 인자가 `Int` 인지, 효과 규칙(`InferEffects` 와 같다)을 본다. 멈추는 호스트 함수는 이름이 `Wait`(object 멤버는 `object.Wait`)로 시작하는 것으로 안다(호스트 등록이 그렇게 강제한다)
 - 호스트 쪽은 `Scheduler::Create` 의 `CheckHost` 가 본다. 이름 목록과 시그니처(`Host::Signature`)가 같은지, `CALLHOST` 인자 레지스터가 범위 안인지다. 다르면 `CALLHOST` 가 번호로 엉뚱한 함수를 부른다
 - 골든 `…(바이트코드)` 묶음이 모든 모듈을 직렬화했다 다시 읽어 같은 기대 파일과 견준다
 

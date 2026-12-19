@@ -44,3 +44,14 @@ script Child : Base {
     override update { }
     override initial state Guard { }
 }
+---
+// 이벤트 인자의 enum 타입은 이벤트 줄에 enum 이름으로 보인다. 상속한 핸들러와 상태의 핸들러도 같은 타입이어야 한다
+enum Kind { Slash, Pierce }
+script Base {
+    on Hit(Kind kind, int damage) { }
+}
+script Child : Base {
+    initial state Idle {
+        on Hit(Kind kind, int damage) { }
+    }
+}

@@ -493,6 +493,14 @@ std::optional<std::string> ValidateModule(const Module& m) {
                 return std::format("{} 스크립트의 {}", script.name, *error);
             }
         }
+        // enum 타입 이름은 params 와 같은 자리에 있고(읽을 때 같은 수로 채운다), enum 인자는 정수로 넘어온다
+        for (const EventInfo& event : script.events) {
+            for (size_t p = 0; p < event.params.size(); p++) {
+                if (!event.paramEnums[p].empty() && event.params[p] != ValueType::Int) {
+                    return std::format("{} 스크립트의 {} 이벤트의 enum 타입 인자가 int 가 아니다", script.name, event.name);
+                }
+            }
+        }
         for (const StateInfo& state : script.states) {
             if (auto error = ValidateState(state, s, m, true)) {
                 return error;

@@ -1049,6 +1049,14 @@ script Bot {
         reason = "잘못된 버전을 거부하지 않았다";
         return false;
     }
+    // 이벤트 인자의 enum 타입이 없던 옛 형식(버전 5)은 enum 타입을 빈 값으로 채우지 않고 거부한다
+    std::vector<uint8_t> oldVersion = bytes;
+    std::fill(oldVersion.begin() + 4, oldVersion.begin() + 8, uint8_t{0});
+    oldVersion[4] = 5;
+    if (loom::DeserializeModule(oldVersion, runtimeStrings).Ok()) {
+        reason = "옛 바이트코드 버전(5)을 거부하지 않았다";
+        return false;
+    }
     std::vector<uint8_t> truncated(bytes.begin(), bytes.begin() + bytes.size() / 2);
     if (loom::DeserializeModule(truncated, runtimeStrings).Ok()) {
         reason = "잘린 바이트코드를 거부하지 않았다";
@@ -1345,6 +1353,10 @@ Record(ToString(Twice(2)));
                    [&](loom::Module& c) { c.scripts[bot].states[done].enter = nap; });
     expectRejected("이벤트와 인자 수가 다른 on 핸들러", "인자 수",
                    [&](loom::Module& c) { c.scripts[bot].events[0].params.push_back(loom::ValueType::Int); });
+    expectRejected("enum 타입 이름을 단 float 이벤트 인자", "enum 타입 인자가 int 가 아니다", [&](loom::Module& c) {
+        c.scripts[bot].events[0].params.push_back(loom::ValueType::Float);
+        c.scripts[bot].events[0].paramEnums.push_back("Side");
+    });
     expectRejected("스크립트에 속한 main", "main", [&](loom::Module& c) { c.functions[0]->script = bot; });
     expectRejected("핸들러 종류인 main", "main", [&](loom::Module& c) { c.functions[0]->kind = ProtoKind::Handler; });
 
@@ -2198,6 +2210,113 @@ script Runner {
     return true;
 }
 
+// on 핸들러 정보(EventInfo::paramEnums)가 인자마다 enum 타입의 모듈 안 이름을 남긴다. 호스트 enum 은 등록 이름,
+// 네임스페이스 enum 은 "Ns.이름", private enum 은 내부 이름, enum 이 아닌 인자는 빈 문자열이다. 상속한 핸들러는
+// 선언한 파일에서 푼 이름이고, 같은 이벤트를 다른 enum 타입으로 받으면 컴파일 오류다. 바이트코드 왕복에도 같다
+static bool TestEventParamEnums(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    std::string err;
+    if (!host.Enum("Side", {{"Left", 0}, {"Right", 1}}, &err) || !host.Enum("Shot", {{"Soft", 0}, {"Hard", 1}}, &err)) {
+        reason = "호스트 enum 등록 실패: " + err;
+        return false;
+    }
+    const std::vector<loom::SourceUnit> units = {
+        {"base.loom", R"(
+private enum Dir { Up, Down }
+enum Kind { A, B }
+script Base {
+    on Hit(Side side, float power, Dir dir, Kind kind) { }
+}
+)",
+         0},
+        {"mod.loom", R"(
+namespace ModA;
+enum Mood { Calm, Angry }
+script Child : Base {
+    initial state Idle {
+        on Feel(Mood mood, string why) { }
+    }
+    state Other {
+        on Feel(ModA.Mood mood, string why) { }
+    }
+}
+)",
+         0},
+    };
+    loom::StringPool strings;
+    loom::CompileResult compiled = loom::CompileUnits(units, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패: " + (compiled.diagnostics.empty() ? std::string() : compiled.diagnostics[0].message);
+        return false;
+    }
+    const std::string privateDir = std::string(loom::kPrivateSymbolPrefix) + "0#Dir";
+    using loom::ValueType;
+    // 스크립트·이벤트·기대 인자 타입·기대 enum 이름
+    struct Expect {
+        const char* script;
+        const char* event;
+        std::vector<ValueType> params;
+        std::vector<std::string> enums;
+    };
+    const std::vector<Expect> expects = {
+        {"Base", "Hit", {ValueType::Int, ValueType::Float, ValueType::Int, ValueType::Int}, {"Side", "", privateDir, "Kind"}},
+        {"ModA.Child", "Hit", {ValueType::Int, ValueType::Float, ValueType::Int, ValueType::Int}, {"Side", "", privateDir, "Kind"}},
+        {"ModA.Child", "Feel", {ValueType::Int, ValueType::String}, {"ModA.Mood", ""}},
+    };
+    auto check = [&](const loom::Module& m, const char* where) {
+        for (const Expect& e : expects) {
+            const loom::ScriptInfo* script = nullptr;
+            for (const loom::ScriptInfo& s : m.scripts) {
+                script = s.name == e.script ? &s : script;
+            }
+            const loom::EventInfo* event = script ? script->FindEvent(e.event) : nullptr;
+            if (!event || event->params != e.params || event->paramEnums != e.enums) {
+                std::string got;
+                for (const std::string& name : event ? event->paramEnums : std::vector<std::string>{}) {
+                    got += "[" + name + "]";
+                }
+                reason = std::format("{}: {}.{} 의 인자 enum 이름이 다르다({})", where, e.script, e.event, got);
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!check(*compiled.module, "컴파일")) {
+        return false;
+    }
+    if (loom::DisplaySymbolName(privateDir) != "Dir") {
+        reason = "private enum 의 표시 이름은 Dir 이다";
+        return false;
+    }
+    loom::StringPool loadedStrings;
+    loom::DeserializeResult loaded = loom::DeserializeModule(loom::SerializeModule(*compiled.module, strings), loadedStrings);
+    if (!loaded.Ok() || !check(*loaded.module, "바이트코드 왕복")) {
+        if (!loaded.Ok()) {
+            reason = "바이트코드 읽기 실패: " + loaded.error;
+        }
+        return false;
+    }
+
+    // 같은 이벤트를 다른 상태·상속에서 다른 enum 타입(또는 int)으로 받으면 거부한다
+    const std::vector<std::string> rejected = {
+        "script S { initial state A { on Hit(Side s) { } } state B { on Hit(int s) { } } }\n",
+        "script S { initial state A { on Hit(Side s) { } } state B { on Hit(Shot s) { } } }\n",
+        "script S { on Hit(Side s) { } initial state A { on Hit(Shot s) { } } }\n",
+        "script P { initial state A { on Hit(Side s) { } } }\nscript S : P { on Hit(int s) { } }\n",
+    };
+    for (const std::string& src : rejected) {
+        loom::StringPool fresh;
+        loom::CompileResult res = loom::CompileSource(src, fresh, host);
+        const bool named = !res.diagnostics.empty() && res.diagnostics[0].message.find("이벤트 Hit 의 인자") != std::string::npos;
+        if (res.module || !named) {
+            reason = "이벤트 인자의 enum 타입이 다른 핸들러를 거부하지 않았다: " + src;
+            return false;
+        }
+    }
+    return true;
+}
+
 void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_and_scheduler", TestHostAndSchedulerApi, passed, failed);
     RunTest("Api/multi_file", TestMultiFileCompilation, passed, failed);
@@ -2222,5 +2341,6 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/effect_scope_matches_compiler", TestEffectScopeMatchesCompiler, passed, failed);
     RunTest("Api/host_enum_reserved_in_namespace", TestHostEnumReservedInNamespace, passed, failed);
     RunTest("Api/private_display_name", TestPrivateDisplayName, passed, failed);
+    RunTest("Api/event_param_enums", TestEventParamEnums, passed, failed);
     RunTest("Api/export_private_constants", TestExportPrivateConstants, passed, failed);
 }

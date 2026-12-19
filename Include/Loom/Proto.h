@@ -107,10 +107,14 @@ inline bool FieldAcceptsType(ValueType field, ValueType value) {
            (field == ValueType::Handle && value == ValueType::Nil);
 }
 
-// 스크립트가 받는 이벤트 하나. 모든 상태에서 인자가 같다
+// 스크립트가 받는 이벤트 하나. 모든 상태(상속한 핸들러 포함)에서 인자의 타입과 enum 타입이 같다
 struct EventInfo {
     std::string name;
     std::vector<ValueType> params;
+    // params 와 같은 자리의 enum 타입 이름. enum 이 아닌 인자는 빈 문자열이고, enum 인자의 params 는 Int 다.
+    // 이름은 컴파일러의 모듈 안 이름이다: 호스트 enum 은 등록 이름, 네임스페이스 enum 은 "Ns.이름",
+    // private enum 은 "__private#<파일 번호>#이름"(DisplaySymbolName 으로 표시 이름). 호스트 enum 이름과는 그 enum 일 때만 같다
+    std::vector<std::string> paramEnums;
 };
 
 // 모듈에 남긴 const 하나(맨 바깥·스크립트). 컴파일러는 쓰인 자리에 값을 인라인하고, 이것은 호스트·테스트가 이름으로 읽는 사본이다.
@@ -159,6 +163,15 @@ struct ScriptInfo {
     // 이름으로 찾은 스크립트 상수. 없으면 nullptr
     const ConstantInfo* FindConstant(std::string_view target) const { return FindConstantIn(constants, target); }
 
+    // 이름으로 찾은 이벤트(on 핸들러를 둔 것). 없으면 nullptr. 호스트가 핸들러의 인자 타입·enum 타입을 자기 이벤트 목록과 맞출 때 쓴다
+    const EventInfo* FindEvent(std::string_view target) const {
+        for (const EventInfo& event : events) {
+            if (event.name == target) {
+                return &event;
+            }
+        }
+        return nullptr;
+    }
     int FindState(std::string_view target) const {
         for (size_t i = 0; i < states.size(); i++) {
             if (states[i].name == target) {

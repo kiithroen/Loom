@@ -66,6 +66,21 @@ host.Property("GuardSide Side", []() -> int64_t { … });
 - `Add` 로 걸 때는 같은 표기를 이름에 적거나 `HostFunction::paramEnums`(`params` 와 같은 자리, 적지 않은 인자는 빈 문자열)·`returnEnum` 을 채운다. 둘 다 적었는데 다르면 거부한다
 - 호출 규칙은 그대로라 `Host::Signature` 와 바이트코드에 끼지 않는다. enum 타입을 적기 전에 컴파일한 모듈도 적은 뒤의 호스트에서 돈다
 
+## 이벤트 핸들러의 인자 타입
+
+호스트가 보내는 이벤트(`SendEvent`)의 인자는 스크립트의 `on` 핸들러가 정한다. 컴파일한 모듈은 스크립트마다 받는 이벤트를 `ScriptInfo::events`(`EventInfo`)로 남기므로, 호스트는 스크립트를 읽은 뒤 자기 이벤트 목록과 맞춰 이름·인자가 다른 핸들러를 거부할 수 있다.
+
+- `ScriptInfo::FindEvent(이름)` 이 그 이벤트의 `EventInfo` 를 돌려준다(on 핸들러가 없으면 `nullptr`). `params` 는 인자의 `ValueType`, `paramEnums` 는 같은 자리의 enum 타입 이름이다. enum 이 아닌 인자는 빈 문자열이고 enum 인자의 `params` 는 `Int` 다
+- enum 이름은 모듈 안 이름이다. 호스트 enum 은 등록 이름, 네임스페이스의 enum 은 `"Ns.이름"`, private enum 은 `"__private#<파일 번호>#이름"`(표시는 `DisplaySymbolName`)이다. 스크립트 enum 은 호스트 enum 과 같은 이름을 쓸 수 없으므로, 문자열이 호스트 enum 이름과 같으면 그 호스트 enum 이다
+- 한 스크립트에서 같은 이벤트는 모든 상태와 상속한 핸들러에서 인자의 타입과 enum 타입이 같아야 한다. `on Hit(StrikeKind k)` 와 `on Hit(int k)` 를 함께 두면 컴파일 오류(`이벤트 Hit 의 인자가 다른 상태의 것과 다르다`)다
+
+```cpp
+// Hit(StrikeKind kind, string chip) 을 받는 스크립트만 통과시킨다
+const loom::EventInfo* hit = script.FindEvent("Hit");
+const bool ok = !hit || (hit->params == std::vector{loom::ValueType::Int, loom::ValueType::String} &&
+                         hit->paramEnums == std::vector<std::string>{"StrikeKind", ""});
+```
+
 ## 속성
 
 - 인자 없이 값을 돌려주는 호스트 함수다(`property`). 괄호 없이 읽는다(`int here = Position;`). 이름은 지역 변수 → 상수 → 필드 → 속성 순서로 찾는다
